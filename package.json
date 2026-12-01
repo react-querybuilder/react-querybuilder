@@ -146,7 +146,7 @@
     "website:build": "bun run generate-shadcn-registry && bun run --sequential --filter website build",
     "website:build:full": "bun run generate-shadcn-registry && RQB_ALL_VERSIONS=true bun run --sequential --filter website build",
     "website:serve": "bun run --sequential --filter website serve",
-    "website:deploy": "bun run --sequential --filter website deploy",
+    "website:deploy": "bun run generate-shadcn-registry && bun run --sequential --filter website deploy",
     "website:clear": "bun run --sequential --filter website clear"
   },
   "catalog": {
