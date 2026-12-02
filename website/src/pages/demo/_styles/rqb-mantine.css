@@ -38,7 +38,7 @@
   }
 }
 
-/* BEGIN_MANTINE_STYLES v9.8.1
+/* BEGIN_MANTINE_STYLES v9.8.3
 The rest of this file was copied from node_modules/@mantine/core/styles.css.
 The "CSS reset" section (except for the `html, body` styles) and the `body` styles from
 the "Global styles" section have been commented here and copied into the `.rqb-mantine`
@@ -8058,6 +8058,11 @@ fieldset:disabled .m_38aeed47:where(:not([data-inverted])),
 
 .m_27f81bce:where([data-orientation='vertical']) {
   cursor: row-resize;
+}
+
+.m_27f81bce:where([data-disabled]) {
+  cursor: default;
+  touch-action: auto;
 }
 
 .m_22feb770 {
