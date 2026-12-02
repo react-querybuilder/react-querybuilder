@@ -40,6 +40,8 @@ bun website:build
 
 This command generates static content into the `build` directory and can be served using any static content hosting service.
 
+To reduce memory usage, skip the generated API docs with `bun website:build:lite` (sets `RQB_SKIP_API_DOCS=true`). Limiting SSG worker threads can also help, e.g. `DOCUSAURUS_SSG_WORKER_THREAD_COUNT=2 bun website:build:lite`.
+
 ## Deployment
 
 A preview of the website will be available on Netlify when a PR is submitted.

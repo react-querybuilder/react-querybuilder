@@ -48,6 +48,7 @@ bun run build
 
 - `bun web` - Serve documentation website locally
 - `bun web:skiptypedoc` - Skip TypeDoc generation for faster startup
+- `bun website:build:lite` - Build w/o API docs (`RQB_SKIP_API_DOCS=true`; lower memory)
 
 **Docs versions:**
 

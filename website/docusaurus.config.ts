@@ -16,6 +16,9 @@ import { remarkPluginImport } from './src/plugins/remark-plugin-import';
 // TypeDoc JSON (emitted w/ API markdown) → `llms-api.txt`
 const typedocJsonPath = './api/.typedoc.json';
 
+// Lite build: omit generated API docs (lower bundling memory)
+const skipApiDocs = !!process.env.RQB_SKIP_API_DOCS;
+
 const config: Config = {
   title: 'React Query Builder',
   tagline:
@@ -25,7 +28,7 @@ const config: Config = {
   // Old versioned docs (v3-v5) are excluded from the build by default (see `onlyIncludeVersions`
   // below), which causes known dead links from migrate.mdx files that reference them. Only
   // enforce strict broken-link checking when those versions are included in the build.
-  onBrokenLinks: process.env.RQB_ALL_VERSIONS ? 'throw' : 'warn',
+  onBrokenLinks: process.env.RQB_ALL_VERSIONS && !skipApiDocs ? 'throw' : 'warn',
   markdown: { hooks: { onBrokenMarkdownLinks: 'warn' } },
   favicon: 'img/react-querybuilder.png',
   organizationName: 'react-querybuilder',
@@ -92,7 +95,7 @@ const config: Config = {
     //     module: { rules: [{ resourceQuery: /raw/, type: 'asset/source' }] },
     //   }),
     // }),
-    process.env.RQB_TYPEDOC_DONE
+    process.env.RQB_TYPEDOC_DONE || skipApiDocs
       ? null
       : [
           'docusaurus-plugin-typedoc',
@@ -146,21 +149,23 @@ const config: Config = {
             plugin: ['typedoc-plugin-frontmatter', './api-gitkeep.mjs'],
           } satisfies Partial<DocusaurusPluginTypedocOptions & TypeDocOptions>,
         ],
-    [
-      'content-docs',
-      {
-        id: 'api',
-        path: 'api',
-        routeBasePath: 'api',
-        editUrl: 'https://github.com/react-querybuilder/react-querybuilder/edit/main/website/',
-        showLastUpdateAuthor: true,
-        showLastUpdateTime: true,
-        versions: { current: { label: 'Latest' } },
-        breadcrumbs: false,
-        sidebarPath: require.resolve('./sidebar-api.js'),
-      } satisfies PluginContentDocsOptions,
-    ],
-    process.env.CI ? llmsApiPlugin({ jsonPath: typedocJsonPath }) : null,
+    skipApiDocs
+      ? null
+      : [
+          'content-docs',
+          {
+            id: 'api',
+            path: 'api',
+            routeBasePath: 'api',
+            editUrl: 'https://github.com/react-querybuilder/react-querybuilder/edit/main/website/',
+            showLastUpdateAuthor: true,
+            showLastUpdateTime: true,
+            versions: { current: { label: 'Latest' } },
+            breadcrumbs: false,
+            sidebarPath: require.resolve('./sidebar-api.js'),
+          } satisfies PluginContentDocsOptions,
+        ],
+    process.env.CI && !skipApiDocs ? llmsApiPlugin({ jsonPath: typedocJsonPath }) : null,
     process.env.CI
       ? [
           '@signalwire/docusaurus-plugin-llms-txt',
@@ -315,11 +320,7 @@ const config: Config = {
           label: 'Demo',
           position: 'right',
         },
-        {
-          to: '/api',
-          label: 'API',
-          position: 'right',
-        },
+        ...(skipApiDocs ? [] : [{ to: '/api', label: 'API', position: 'right' as const }]),
         // {to: '/blog', label: 'Blog', position: 'right'},
         {
           type: 'docsVersionDropdown',
