@@ -425,12 +425,29 @@ let parserInstance: CypherCstParser | undefined;
 
 // ─── CST Visitor (CST → RuleGroupType) ──────────────────────────────────────
 
+const cypherEscapes: Record<string, string> = {
+  b: '\b',
+  f: '\f',
+  n: '\n',
+  r: '\r',
+  t: '\t',
+  "'": "'",
+  '"': '"',
+  '\\': '\\',
+};
+
+/** Unescapes a Cypher string literal body (`\\`, `\'`, `\n`, `\uXXXX`, etc.); unknown escapes are kept as-is. */
+const unescapeCypherString = (s: string): string =>
+  s.replaceAll(/\\(?:u([\dA-Fa-f]{4})|([\S\s]))/g, (m, hex: string | undefined, ch: string) =>
+    hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : (cypherEscapes[ch] ?? m)
+  );
+
 /** Resolves a literal token to a JS value. */
 const tokenToValue = (token: IToken): unknown => {
   const img = token.image;
   switch (token.tokenType) {
     case StringLiteral:
-      return img.slice(1, -1).replace(/\\'/g, "'");
+      return unescapeCypherString(img.slice(1, -1));
     case NumberLiteral:
       return Number(img);
     case NullLit:
