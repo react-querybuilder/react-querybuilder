@@ -220,6 +220,44 @@ describe('keyword-prefixed identifiers', () => {
   });
 });
 
+describe('string escapes', () => {
+  it('unescapes string literals', () => {
+    expect(
+      parseCypher(
+        String.raw`a = 'x\\y' AND b = 'x\'y' AND c = 'x\"y' AND d = '\\' AND e = 'x\\\'y'`
+      ).rules
+    ).toEqual([
+      { field: 'a', operator: '=', value: String.raw`x\y` },
+      { field: 'b', operator: '=', value: "x'y" },
+      { field: 'c', operator: '=', value: 'x"y' },
+      { field: 'd', operator: '=', value: '\\' },
+      { field: 'e', operator: '=', value: String.raw`x\'y` },
+    ]);
+    expect(
+      parseCypher(String.raw`a = '\t\b\n\r\f' AND b = 'Name: \u004Aohn' AND c = 'x\dy'`).rules
+    ).toEqual([
+      { field: 'a', operator: '=', value: '\t\b\n\r\f' },
+      { field: 'b', operator: '=', value: 'Name: John' },
+      { field: 'c', operator: '=', value: String.raw`x\dy` },
+    ]);
+  });
+
+  it('round-trips formatQuery output w/ backslashes', () => {
+    const query: DefaultRuleGroupType = {
+      combinator: 'and',
+      rules: [
+        { field: 'a', operator: '=', value: String.raw`C:\temp` },
+        { field: 'b', operator: 'contains', value: String.raw`\n` },
+        { field: 'c', operator: 'beginsWith', value: String.raw`x\'y` },
+        { field: 'd', operator: 'in', value: [String.raw`a\b`, '\\'] },
+        { field: 'e', operator: 'between', value: ['a', 'z\\'] },
+      ],
+    };
+    expect(parseCypher(formatQuery(query, 'cypher'))).toEqual(query);
+    expect(parseGQL(formatQuery(query, 'gql'))).toEqual(query);
+  });
+});
+
 describe('regex', () => {
   const query: DefaultRuleGroupType = {
     combinator: 'and',
