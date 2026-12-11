@@ -140,7 +140,8 @@
     "vite": "catalog:"
   },
   "dependencies": {
-    "@react-querybuilder/core": "8.29.0"
+    "@react-querybuilder/core": "8.29.0",
+    "@types/json-logic-js": "catalog:"
   },
   "peerDependencies": {
     "date-fns": "catalog:peer",

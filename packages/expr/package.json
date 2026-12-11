@@ -75,7 +75,6 @@
     "@tanstack/db": "catalog:test",
     "@testing-library/dom": "catalog:test",
     "@testing-library/react": "catalog:test",
-    "@types/json-logic-js": "catalog:",
     "@types/react": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "drizzle-orm": "catalog:test",
@@ -94,7 +93,8 @@
     "vite": "catalog:"
   },
   "dependencies": {
-    "@react-querybuilder/core": "8.29.0"
+    "@react-querybuilder/core": "8.29.0",
+    "@types/json-logic-js": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:peer",

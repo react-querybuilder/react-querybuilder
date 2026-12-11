@@ -61,6 +61,7 @@
   },
   "dependencies": {
     "@reduxjs/toolkit": "catalog:",
+    "@react-querybuilder/core": "8.29.0",
     "immer": "catalog:",
     "react-querybuilder": "8.29.0",
     "react-redux": "catalog:"
