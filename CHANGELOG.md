@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v8.29.1] - 2026-12-10
+
 ### Fixed
 
 - [#1166] `parseCypher`/`parseGQL` unescape string literals (`\\`, `\'`, `\"`, `\t`, `\b`, `\n`, `\r`, `\f`, `\uXXXX`), so "cypher"/"gql" output with backslashes round-trips. Previously only `\'` was unescaped, so backslashes came back doubled (`C:\temp` → `C:\\temp`). Unknown escapes (e.g. `\d`) are kept as-is.
@@ -2733,7 +2735,8 @@ _TL;DR: These are probably not breaking changes._
 
 <!-- #region Release comparison links -->
 
-[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.0...HEAD
+[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.1...HEAD
+[v8.29.1]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.0...v8.29.1
 [v8.29.0]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.28.0...v8.29.0
 [v8.28.0]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.27.1...v8.28.0
 [v8.27.1]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.27.0...v8.27.1
