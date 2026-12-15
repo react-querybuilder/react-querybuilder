@@ -27,6 +27,8 @@ if (process.env.NODE_ENV === 'production') {
 
 export const commonBuildOptions: UserConfig = {
   sourcemap: true,
+  // Builds share out dirs (dev/prod); module-id hashes would collide (rolldown/tsdown#1160)
+  hash: 'content',
   platform: 'neutral',
   dts: { oxc: {} },
   deps: {
