@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v8.29.2] - 2026-12-15
+
 ### Fixed
 
 - [#1168] CJS development builds no longer throw at `require` time (e.g. `require_defaults.__toESM is not a function`). Development and production builds now emit separate shared chunks instead of the minified production chunk overwriting the development one. Affected `react-querybuilder` and `@react-querybuilder/dnd` v8.29.1 when `NODE_ENV !== "production"`.
@@ -2740,7 +2742,8 @@ _TL;DR: These are probably not breaking changes._
 
 <!-- #region Release comparison links -->
 
-[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.1...HEAD
+[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.2...HEAD
+[v8.29.2]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.1...v8.29.2
 [v8.29.1]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.0...v8.29.1
 [v8.29.0]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.28.0...v8.29.0
 [v8.28.0]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.27.1...v8.28.0
