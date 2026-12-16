@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v8.29.3] - 2026-12-16
+
+### Fixed
+
+- [#1170] `parseSpEL` now parses negative number literals (e.g. `age > -5`, `age between {-5, 5}`) instead of dropping those rules.
+
 ## [v8.29.2] - 2026-12-15
 
 ### Fixed
@@ -2737,12 +2743,14 @@ _TL;DR: These are probably not breaking changes._
 [#1155]: https://github.com/react-querybuilder/react-querybuilder/pull/1155
 [#1166]: https://github.com/react-querybuilder/react-querybuilder/pull/1166
 [#1168]: https://github.com/react-querybuilder/react-querybuilder/pull/1168
+[#1170]: https://github.com/react-querybuilder/react-querybuilder/pull/1170
 
 <!-- #endregion -->
 
 <!-- #region Release comparison links -->
 
-[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.2...HEAD
+[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.3...HEAD
+[v8.29.3]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.2...v8.29.3
 [v8.29.2]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.1...v8.29.2
 [v8.29.1]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.0...v8.29.1
 [v8.29.0]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.28.0...v8.29.0
