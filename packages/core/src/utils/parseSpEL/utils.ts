@@ -211,6 +211,12 @@ export const processCompiledExpression = (
       : (isSpELListNode(ce) ? ce.getRaw : ce.getChildren)().map(c => processCompiledExpression(c));
   const startPosition = ce.getStartPosition();
   const endPosition = ce.getEndPosition();
+
+  // Unary minus on a number literal (`-5`) is a negative number literal
+  if (type === 'op-minus' && children.length === 1 && isSpELNumericLiteral(children[0])) {
+    return { ...children[0], value: -children[0].value, startPosition };
+  }
+
   const value = ce.getValue.length === 0 ? ce.getValue() : 'N/A';
 
   return {

@@ -214,6 +214,20 @@ it('handles "between" operators', () => {
   );
 });
 
+it('handles negative numbers', () => {
+  expectParseSpEL('f1 > -5', wrapRule({ field: 'f1', operator: '>', value: -5 }));
+  expectParseSpEL('f1 == -1.5', wrapRule({ field: 'f1', operator: '=', value: -1.5 }));
+  expectParseSpEL('-5 < f1', wrapRule({ field: 'f1', operator: '>', value: -5 }));
+  expect(parseSpEL('f1 between {-5,5}', { listsAsArrays: true })).toEqual(
+    wrapRule({ field: 'f1', operator: 'between', value: [-5, 5] })
+  );
+  const query = wrapRule([
+    { field: 'f1', operator: '<=', value: -5 },
+    { field: 'f2', operator: '!=', value: -1 },
+  ]);
+  expectParseSpEL(formatQuery(query, 'spel'), query);
+});
+
 // This is sort of a useless test. See 'handles parentheses' test below.
 it('groups only when necessary', () => {
   expectParseSpEL('(f1 == "Test" || f2 == "Test2")', {
