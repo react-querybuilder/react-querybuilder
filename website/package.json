@@ -94,7 +94,7 @@
     "docusaurus-plugin-typedoc": "^1.4.3",
     "file-loader": "^6.2.0",
     "postcss": "catalog:",
-    "postcss-prefix-selector": "^2.2.1",
+    "postcss-prefix-selector": "^2.3.0",
     "raw-loader": "^4.0.2",
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",

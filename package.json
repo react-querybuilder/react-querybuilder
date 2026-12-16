@@ -299,7 +299,7 @@
     "jsdom": "31.0.1",
     "jsdom-testing-mocks": "^1.16.0",
     "markdownlint-cli2": "^0.24.2",
-    "mssql": "12.8.4",
+    "mssql": "12.8.5",
     "oracledb": "26.1.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.98.0",
