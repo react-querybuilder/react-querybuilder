@@ -11,6 +11,12 @@ npm i react-querybuilder @react-querybuilder/prime primereact primeicons
 # OR yarn add / pnpm add / bun add
 ```
 
+> [!NOTE]
+>
+> This package is only verified to be compatible with the latest open source versions of PrimeReact (v10) and PrimeIcons (v7).
+>
+> Subsequent versions of these packages require a license and have not been tested.
+
 ## Usage
 
 To configure the query builder to use PrimeReact-compatible components, place `QueryBuilderPrime` above `QueryBuilder` in the component hierarchy.

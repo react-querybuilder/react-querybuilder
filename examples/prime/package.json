@@ -1,8 +1,8 @@
 {
   "dependencies": {
     "@react-querybuilder/prime": "8.29.3",
-    "primeicons": ">=7",
-    "primereact": ">=10",
+    "primeicons": "^7",
+    "primereact": "^10",
     "react": "^19",
     "react-dom": "^19",
     "react-querybuilder": "8.29.3"
