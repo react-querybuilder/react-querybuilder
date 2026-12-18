@@ -7,7 +7,7 @@ Official [react-querybuilder](https://npmjs.com/package/react-querybuilder) comp
 ## Installation
 
 ```bash
-npm i react-querybuilder @react-querybuilder/prime primereact primeicons
+npm i react-querybuilder @react-querybuilder/prime primereact@10 primeicons@7
 # OR yarn add / pnpm add / bun add
 ```
 
