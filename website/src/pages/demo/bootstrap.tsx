@@ -12,7 +12,13 @@ import './_styles/rqb-bootstrap.scss';
 
 const getQueryWrapper =
   ({ colorMode }: { colorMode: 'dark' | 'light' }) =>
-  ({ children }: { children: ReactNode }) => <div data-bs-theme={colorMode}>{children}</div>;
+  ({ children }: { children: ReactNode }) =>
+    (
+      // Outer "light" supplies base vars (`:root` can't match when scoped); inner sets color mode
+      <div data-bs-theme="light">
+        <div data-bs-theme={colorMode}>{children}</div>
+      </div>
+    );
 
 function ReactQueryBuilderDemo_BootstrapBrowser() {
   const { colorMode } = useColorMode();
