@@ -230,6 +230,8 @@ import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import RedoIcon from '@mui/icons-material/Redo';
 import UndoIcon from '@mui/icons-material/Undo';
+import VolumeOffIcon from '@mui/icons-material/VolumeOff';
+import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import FormControl from '@mui/material/FormControl';
@@ -268,6 +270,8 @@ const muiComponents = {
   TextareaAutosize,
   TextField, // (Use `Input` instead of `TextField` in versions lower than 7.7.1)
   UndoIcon, // (after 8.22.0)
+  VolumeOffIcon, // (after 8.29.3)
+  VolumeUpIcon, // (after 8.29.3)
 };
 // highlight-end
 

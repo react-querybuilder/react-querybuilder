@@ -5,8 +5,12 @@ import {
   DuplicateRowIcon,
   GripperDotsVerticalIcon,
   LockIcon,
+  RedoIcon,
+  UndoIcon,
   UngroupObjectIcon,
   UnlockIcon,
+  Volume3Icon,
+  VolumeDisabledIcon,
 } from '@fluentui/react-icons-mdl2';
 import * as React from 'react';
 import type {
@@ -56,8 +60,14 @@ export const fluentTranslations: Partial<Translations> = {
   lockRule: { label: <UnlockIcon /> },
   lockGroupDisabled: { label: <LockIcon /> },
   lockRuleDisabled: { label: <LockIcon /> },
+  muteGroup: { label: <Volume3Icon /> },
+  muteRule: { label: <Volume3Icon /> },
+  unmuteGroup: { label: <VolumeDisabledIcon /> },
+  unmuteRule: { label: <VolumeDisabledIcon /> },
   shiftActionDown: { label: <ChevronDownIcon /> },
   shiftActionUp: { label: <ChevronUpIcon /> },
+  undo: { label: <UndoIcon /> },
+  redo: { label: <RedoIcon /> },
 };
 
 /**

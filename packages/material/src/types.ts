@@ -8,6 +8,8 @@ import type LockIcon from '@mui/icons-material/Lock';
 import type LockOpenIcon from '@mui/icons-material/LockOpen';
 import type RedoIcon from '@mui/icons-material/Redo';
 import type UndoIcon from '@mui/icons-material/Undo';
+import type VolumeOffIcon from '@mui/icons-material/VolumeOff';
+import type VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import type Button from '@mui/material/Button';
 import type Checkbox from '@mui/material/Checkbox';
 import type FormControl from '@mui/material/FormControl';
@@ -49,6 +51,8 @@ export interface RQBMaterialComponents {
   TextField: typeof TextField;
   UndoIcon: typeof UndoIcon;
   RedoIcon: typeof RedoIcon;
+  VolumeOffIcon: typeof VolumeOffIcon;
+  VolumeUpIcon: typeof VolumeUpIcon;
 }
 
 /**

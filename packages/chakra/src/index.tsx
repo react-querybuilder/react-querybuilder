@@ -10,6 +10,8 @@ import {
   FaLockOpen,
   FaObjectUngroup,
   FaTimes,
+  FaVolumeMute,
+  FaVolumeUp,
 } from 'react-icons/fa';
 import type {
   ControlElementsProp,
@@ -52,6 +54,10 @@ export const chakraTranslations: Partial<Translations> = {
   lockRule: { label: <FaLockOpen /> },
   lockGroupDisabled: { label: <FaLock /> },
   lockRuleDisabled: { label: <FaLock /> },
+  muteGroup: { label: <FaVolumeUp /> },
+  muteRule: { label: <FaVolumeUp /> },
+  unmuteGroup: { label: <FaVolumeMute /> },
+  unmuteRule: { label: <FaVolumeMute /> },
   shiftActionDown: { label: <FaChevronDown /> },
   shiftActionUp: { label: <FaChevronUp /> },
   undo: { label: <FaArrowCircleLeft /> },

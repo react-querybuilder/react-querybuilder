@@ -75,6 +75,22 @@ const RedoIconWrapper = () => {
   const { RedoIcon } = muiComponents;
   return <RedoIcon />;
 };
+const VolumeUpIconWrapper = () => {
+  const muiComponents = React.useContext(RQBMaterialContext);
+  if (!muiComponents) {
+    return defaultTranslations.muteRule.label;
+  }
+  const { VolumeUpIcon } = muiComponents;
+  return <VolumeUpIcon />;
+};
+const VolumeOffIconWrapper = () => {
+  const muiComponents = React.useContext(RQBMaterialContext);
+  if (!muiComponents) {
+    return defaultTranslations.unmuteRule.label;
+  }
+  const { VolumeOffIcon } = muiComponents;
+  return <VolumeOffIcon />;
+};
 
 export const materialTranslations: Pick<
   Translations,
@@ -87,6 +103,10 @@ export const materialTranslations: Pick<
   | 'lockRule'
   | 'lockGroupDisabled'
   | 'lockRuleDisabled'
+  | 'muteGroup'
+  | 'muteRule'
+  | 'unmuteGroup'
+  | 'unmuteRule'
   | 'shiftActionDown'
   | 'shiftActionUp'
   | 'undo'
@@ -101,6 +121,10 @@ export const materialTranslations: Pick<
   lockRule: { label: <LockOpenIconWrapper /> },
   lockGroupDisabled: { label: <LockIconWrapper /> },
   lockRuleDisabled: { label: <LockIconWrapper /> },
+  muteGroup: { label: <VolumeUpIconWrapper /> },
+  muteRule: { label: <VolumeUpIconWrapper /> },
+  unmuteGroup: { label: <VolumeOffIconWrapper /> },
+  unmuteRule: { label: <VolumeOffIconWrapper /> },
   shiftActionDown: { label: <ShiftDownIconWrapper /> },
   shiftActionUp: { label: <ShiftUpIconWrapper /> },
   undo: { label: <UndoIconWrapper /> },
