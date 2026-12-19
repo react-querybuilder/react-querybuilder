@@ -31,6 +31,8 @@ const componentMocks = {
   TextField: () => <>TextField</>,
   UndoIcon: () => <>UndoIcon</>,
   RedoIcon: () => <>RedoIcon</>,
+  VolumeOffIcon: () => <>VolumeOffIcon</>,
+  VolumeUpIcon: () => <>VolumeUpIcon</>,
 } as unknown as RQBMaterialComponents;
 
 // We don't *actually* need to load the components, just test that
@@ -59,6 +61,8 @@ vi.mock('@mui/material/TextareaAutosize', () => ({ default: () => <>TextareaAuto
 vi.mock('@mui/material/TextField', () => ({ default: () => <>TextField</> }));
 vi.mock('@mui/icons-material/Undo', () => ({ default: () => <>UndoIcon</> }));
 vi.mock('@mui/icons-material/Redo', () => ({ default: () => <>RedoIcon</> }));
+vi.mock('@mui/icons-material/VolumeOff', () => ({ default: () => <>VolumeOffIcon</> }));
+vi.mock('@mui/icons-material/VolumeUp', () => ({ default: () => <>VolumeUpIcon</> }));
 
 it('returns the MUI components', async () => {
   let hookResult: RenderHookResult<RQBMaterialComponents | null, undefined>;

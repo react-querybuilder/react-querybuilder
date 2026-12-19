@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `@react-querybuilder/bootstrap`: mute/unmute buttons now get the `btn-secondary` class and `bootstrap-icons` labels (`bi-volume-up`/`bi-volume-mute`), like the other action buttons.
+- Mute/unmute buttons use icons from the respective icon packages in `@react-querybuilder/antd`, `@react-querybuilder/chakra`, `@react-querybuilder/fluent`, `@react-querybuilder/material`, and `@react-querybuilder/prime`. `@react-querybuilder/material` adds `VolumeUpIcon`/`VolumeOffIcon` to `RQBMaterialComponents`.
+- `@react-querybuilder/fluent`: undo/redo buttons use `UndoIcon`/`RedoIcon`.
+
 ## [v8.29.3] - 2026-12-16
 
 ### Fixed

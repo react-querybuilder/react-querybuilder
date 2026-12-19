@@ -12,6 +12,8 @@ import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import RedoIcon from '@mui/icons-material/Redo';
 import UndoIcon from '@mui/icons-material/Undo';
+import VolumeOffIcon from '@mui/icons-material/VolumeOff';
+import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import { createTheme, ThemeProvider } from '@mui/material';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -54,6 +56,8 @@ const muiComponents = {
   TextareaAutosize,
   TextField,
   UndoIcon,
+  VolumeOffIcon,
+  VolumeUpIcon,
 };
 
 function ReactQueryBuilderDemo_MaterialBrowser() {

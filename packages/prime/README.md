@@ -7,9 +7,15 @@ Official [react-querybuilder](https://npmjs.com/package/react-querybuilder) comp
 ## Installation
 
 ```bash
-npm i react-querybuilder @react-querybuilder/prime primereact primeicons
+npm i react-querybuilder @react-querybuilder/prime primereact@10 primeicons@7
 # OR yarn add / pnpm add / bun add
 ```
+
+> [!NOTE]
+>
+> This package is only verified to be compatible with the latest open source versions of PrimeReact (v10) and PrimeIcons (v7).
+>
+> Subsequent versions of these packages require a license and have not been tested.
 
 ## Usage
 

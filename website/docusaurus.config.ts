@@ -45,7 +45,8 @@ const config: Config = {
     v4: true,
   },
   plugins: [
-    'docusaurus-plugin-sass',
+    // No BOM/@charset; mid-bundle BOM drops 1st rule of sheet (e.g. bootstrap-icons @font-face)
+    ['docusaurus-plugin-sass', { sassOptions: { charset: false } }],
     [
       '@docusaurus/plugin-client-redirects',
       {

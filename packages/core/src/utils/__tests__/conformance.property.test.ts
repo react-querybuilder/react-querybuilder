@@ -23,7 +23,7 @@
  * Deliberately `.ts` with no React imports, so it runs under both `bun test:bun` and Vitest.
  */
 
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type { Op, OpSeed, RunOptions } from '../../../../../utils/testing/queryFixtures';
 import {
   actionsSupport,

@@ -19,7 +19,7 @@ See each component package in action by selecting the "Style library" option on 
 | [Fluent UI](https://github.com/microsoft/fluentui/) | [@react-querybuilder/fluent](https://www.npmjs.com/package/@react-querybuilder/fluent)       | [Demo](/demo/fluent)                         | [CodeSandbox](/sandbox?t=fluent)    | [StackBlitz](/sandbox?p=sb&t=fluent)    |
 | [Mantine](https://mantine.dev/)                     | [@react-querybuilder/mantine](https://www.npmjs.com/package/@react-querybuilder/mantine)     | [Demo](/demo/mantine)                        | [CodeSandbox](/sandbox?t=mantine)   | [StackBlitz](/sandbox?p=sb&t=mantine)   |
 | [MUI](https://mui.com/)                             | [@react-querybuilder/material](https://www.npmjs.com/package/@react-querybuilder/material)   | [Demo](/demo/material)                       | [CodeSandbox](/sandbox?t=material)  | [StackBlitz](/sandbox?p=sb&t=material)  |
-| [PrimeReact](https://primereact.org/)               | [@react-querybuilder/prime](https://www.npmjs.com/package/@react-querybuilder/prime)         | [Demo](/demo/prime)                          | [CodeSandbox](/sandbox?t=prime)     | [StackBlitz](/sandbox?p=sb&t=prime)     |
+| [PrimeReact](https://primereact.org/)[^prime]       | [@react-querybuilder/prime](https://www.npmjs.com/package/@react-querybuilder/prime)         | [Demo](/demo/prime)                          | [CodeSandbox](/sandbox?t=prime)     | [StackBlitz](/sandbox?p=sb&t=prime)     |
 | [React Native](https://reactnative.dev/)            | [@react-querybuilder/native](https://www.npmjs.com/package/@react-querybuilder/native)       | [Expo Snack](/sandbox?p=snack&t=native-expo) | [CodeSandbox](/sandbox?t=native)    | [StackBlitz](/sandbox?p=sb&t=native)    |
 | [Tremor](https://www.tremor.so/)                    | [@react-querybuilder/tremor](https://www.npmjs.com/package/@react-querybuilder/tremor)       | [Demo](/demo/tremor)                         | [CodeSandbox](/sandbox?t=tremor)    | [StackBlitz](/sandbox?p=sb&t=tremor)    |
 
@@ -230,6 +230,8 @@ import LockIcon from '@mui/icons-material/Lock';
 import LockOpenIcon from '@mui/icons-material/LockOpen';
 import RedoIcon from '@mui/icons-material/Redo';
 import UndoIcon from '@mui/icons-material/Undo';
+import VolumeOffIcon from '@mui/icons-material/VolumeOff';
+import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import FormControl from '@mui/material/FormControl';
@@ -268,6 +270,8 @@ const muiComponents = {
   TextareaAutosize,
   TextField, // (Use `Input` instead of `TextField` in versions lower than 7.7.1)
   UndoIcon, // (after 8.22.0)
+  VolumeOffIcon, // (after 8.29.3)
+  VolumeUpIcon, // (after 8.29.3)
 };
 // highlight-end
 
@@ -331,3 +335,5 @@ export function App() {
   return <QueryBuilder controlElements={shadcnControlElements} fields={fields} />;
 }
 ```
+
+[^prime]: Verified with PrimeReact v10 and PrimeIcons v7 only (the latest open source versions). Later versions require a license and are untested.
