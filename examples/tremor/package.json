@@ -17,7 +17,7 @@
     "@vitejs/plugin-react": "^6",
     "autoprefixer": "^10.7.1",
     "postcss": "^8.5.35",
-    "sass": "^2.1.0",
+    "sass": "^1.109.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7",
     "vite": "^8"

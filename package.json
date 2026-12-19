@@ -195,7 +195,7 @@
     "react-dom": "^19.3.1",
     "react-redux": "^9.3.0",
     "rollup-plugin-visualizer": "^7.3.0",
-    "sass": "^2.1.0",
+    "sass": "^1.109.0",
     "spel2js": "^0.2.9",
     "tailwindcss": "^4.3.5",
     "type-fest": "^6.0.3",
