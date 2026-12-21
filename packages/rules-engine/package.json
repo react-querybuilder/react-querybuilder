@@ -1,7 +1,7 @@
 {
   "name": "@react-querybuilder/rules-engine",
   "description": "Rules engine extension for react-querybuilder",
-  "version": "8.29.3",
+  "version": "8.29.4",
   "type": "commonjs",
   "publishConfig": {
     "access": "public"
@@ -60,10 +60,10 @@
     "typecheck:watch": "../../node_modules/typescript/bin/tsc --noEmit --watch"
   },
   "dependencies": {
-    "@react-querybuilder/core": "8.29.3",
+    "@react-querybuilder/core": "8.29.4",
     "@reduxjs/toolkit": "catalog:",
     "immer": "catalog:",
-    "react-querybuilder": "8.29.3",
+    "react-querybuilder": "8.29.4",
     "react-redux": "catalog:"
   },
   "devDependencies": {

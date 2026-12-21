@@ -1,7 +1,7 @@
 {
   "name": "@react-querybuilder/expr",
   "description": "Arithmetic and function expression support for react-querybuilder",
-  "version": "8.29.3",
+  "version": "8.29.4",
   "type": "commonjs",
   "publishConfig": {
     "access": "public"
@@ -84,7 +84,7 @@
     "mongoose": "catalog:test",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "react-querybuilder": "8.29.3",
+    "react-querybuilder": "8.29.4",
     "rollup-plugin-visualizer": "catalog:",
     "sass": "catalog:",
     "sequelize": "catalog:test",
@@ -93,12 +93,12 @@
     "vite": "catalog:"
   },
   "dependencies": {
-    "@react-querybuilder/core": "8.29.3",
+    "@react-querybuilder/core": "8.29.4",
     "@types/json-logic-js": "catalog:"
   },
   "peerDependencies": {
     "react": "catalog:peer",
-    "react-querybuilder": "8.29.3"
+    "react-querybuilder": "8.29.4"
   },
   "peerDependenciesMeta": {
     "react": {
