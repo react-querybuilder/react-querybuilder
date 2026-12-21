@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v8.29.4] - 2026-12-21
+
 ### Fixed
 
-- `@react-querybuilder/bootstrap`: mute/unmute buttons now get the `btn-secondary` class and `bootstrap-icons` labels (`bi-volume-up`/`bi-volume-mute`), like the other action buttons.
-- Mute/unmute buttons use icons from the respective icon packages in `@react-querybuilder/antd`, `@react-querybuilder/chakra`, `@react-querybuilder/fluent`, `@react-querybuilder/material`, and `@react-querybuilder/prime`. `@react-querybuilder/material` adds `VolumeUpIcon`/`VolumeOffIcon` to `RQBMaterialComponents`.
-- `@react-querybuilder/fluent`: undo/redo buttons use `UndoIcon`/`RedoIcon`.
+- [#1171] `@react-querybuilder/bootstrap`: mute/unmute buttons now get the `btn-secondary` class and `bootstrap-icons` labels (`bi-volume-up`/`bi-volume-mute`), like the other action buttons.
+- [#1171] Mute/unmute buttons use icons from the respective icon packages in `@react-querybuilder/antd`, `@react-querybuilder/chakra`, `@react-querybuilder/fluent`, `@react-querybuilder/material`, and `@react-querybuilder/prime`. `@react-querybuilder/material` adds `VolumeUpIcon`/`VolumeOffIcon` to `RQBMaterialComponents`.
+- [#1171] `@react-querybuilder/fluent`: undo/redo buttons use `UndoIcon`/`RedoIcon`.
 
 ## [v8.29.3] - 2026-12-16
 
@@ -2750,12 +2752,14 @@ _TL;DR: These are probably not breaking changes._
 [#1166]: https://github.com/react-querybuilder/react-querybuilder/pull/1166
 [#1168]: https://github.com/react-querybuilder/react-querybuilder/pull/1168
 [#1170]: https://github.com/react-querybuilder/react-querybuilder/pull/1170
+[#1171]: https://github.com/react-querybuilder/react-querybuilder/pull/1171
 
 <!-- #endregion -->
 
 <!-- #region Release comparison links -->
 
-[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.3...HEAD
+[unreleased]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.4...HEAD
+[v8.29.4]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.3...v8.29.4
 [v8.29.3]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.2...v8.29.3
 [v8.29.2]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.1...v8.29.2
 [v8.29.1]: https://github.com/react-querybuilder/react-querybuilder/compare/v8.29.0...v8.29.1
