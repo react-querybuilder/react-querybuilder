@@ -38,6 +38,7 @@ bun run build
 **Quality:**
 
 - `bun test ...` when React and DOM not involved (much faster than Vitest)
+- `bun test:bun:dom` - Quick local check: all DOM-centric tests except `native` run with Bun (no coverage; not run in CI)
 - `bunx vitest run --coverage` - Run Vitest tests with 100% coverage check
 - `bun lint` - Type-aware linting and typechecking
 - `bun fmt` - Format (run after changes)
