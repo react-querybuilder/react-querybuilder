@@ -443,8 +443,28 @@ formatQuery(query, 'cel');
 Output (string):
 
 ```
-firstName = "Steve" && lastName = "Vai"
+firstName == "Steve" && lastName == "Vai"
 ```
+
+:::note
+
+CEL raises a "no such key" error when an expression accesses a missing map key, e.g. `item.age < 20` when `item` has no `age`. `formatQuery` does not guard against this. If your data may have missing keys, use a custom [rule processor](#rule-processor) to add CEL's `has()` macro:
+
+```ts
+formatQuery(query, {
+  format: 'cel',
+  ruleProcessor: (rule, options) => {
+    const cel = defaultRuleProcessorCEL(rule, options);
+    // `has()` only accepts field selections like `item.age`, not bare identifiers like `age`
+    return cel && rule.field.includes('.') ? `(has(${rule.field}) && ${cel})` : cel;
+  },
+});
+// e.g. `(has(item.age) && item.age < 20)`
+```
+
+With this processor, a rule evaluates to `false` when its key is missing, even for operators like "null" and "!=". It only checks the last segment of `rule.field`: parent objects in nested paths (`item.address.city`) and fields referenced by `value` need their own checks.
+
+:::
 
 ### Spring Expression Language
 

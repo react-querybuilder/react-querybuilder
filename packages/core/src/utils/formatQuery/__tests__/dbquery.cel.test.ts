@@ -26,7 +26,10 @@ if (celEvaluator) {
   describe('CEL', () => {
     describe('common', () => {
       const data = superUsers('cel');
-      for (const [name, { query: originalQuery, expectedResult, fqOptions }] of Object.entries(
+      for (const [
+        name,
+        { query: originalQuery, expectedResult, fqOptions, guardAgainstNull = [] },
+      ] of Object.entries(
         dbTests(data)
         // CEL evaluator doesn't play well with nulls yet
       ).filter(([testName]) => testName !== 'null/notNull')) {
@@ -38,7 +41,9 @@ if (celEvaluator) {
           }),
         });
         test(name, async () => {
-          const cel = formatQuery(query, { format: 'cel', parseNumbers: true, ...fqOptions });
+          const baseCEL = formatQuery(query, { format: 'cel', parseNumbers: true, ...fqOptions });
+          // `has()` avoids "no such key" for missing fields
+          const cel = [...guardAgainstNull.map(f => `has(item.${f})`), `(${baseCEL})`].join(' && ');
           const result = await celEvaluator({ data, cel, typemap });
           expect(result).toEqual(expectedResult.length > 0 ? expectedResult : null);
         });
