@@ -183,13 +183,17 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
     expect(handleOnChange).toHaveBeenCalledWith(121_402);
   });
 
-  it('renders value editor as select', () => {
-    render(<MantineValueEditor {...props} type="select" />);
+  it('renders value editor as select', async () => {
+    await act(async () => {
+      render(<MantineValueEditor {...props} type="select" />);
+    });
     expect(screen.getByTestId(TestID.valueEditor)).toBeInTheDocument();
   });
 
-  it('renders value editor as multiselect', () => {
-    render(<MantineValueEditor {...props} type="multiselect" />);
+  it('renders value editor as multiselect', async () => {
+    await act(async () => {
+      render(<MantineValueEditor {...props} type="multiselect" />);
+    });
     expect(screen.getByTestId(TestID.valueEditor)).toBeInTheDocument();
   });
 
@@ -501,13 +505,16 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
   });
 });
 
-it('renders with composition', () => {
-  render(
-    <MantineProvider>
-      <QueryBuilderMantine>
-        <QueryBuilder />
-      </QueryBuilderMantine>
-    </MantineProvider>
-  );
+it('renders with composition', async () => {
+  // Flush async Popover positioning
+  await act(async () => {
+    render(
+      <MantineProvider>
+        <QueryBuilderMantine>
+          <QueryBuilder />
+        </QueryBuilderMantine>
+      </MantineProvider>
+    );
+  });
   expect(screen.getByTestId(TestID.addRule)).toHaveClass('mantine-Button-root');
 });
