@@ -294,11 +294,7 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       />
     );
     await user.click(await screen.findByText('14'));
-    // TODO: Figure out why this doesn't work in React < 19
-    if (Number.parseInt(React.version, 10) >= 19) {
-      // oxlint-disable-next-line no-conditional-expect
-      expect(handleOnChange).toHaveBeenCalledWith([`${dateStub}12`, `${dateStub}14`]);
-    }
+    expect(handleOnChange).toHaveBeenCalledWith([`${dateStub}12`, `${dateStub}14`]);
   });
 
   it('handles preloaded values as date range editor', async () => {
@@ -420,10 +416,9 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       await user.click(betweenInputs[0]);
       await user.click(await screen.findByText('12'));
       await user.click(betweenInputs[1]);
-      await user.click((await screen.findAllByText('14'))[1]);
+      await user.click(await screen.findByText('14'));
       expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}12T00:00:00,${dateStub}20T00:00:00`);
-      // TODO: Figure out why this is flaky
-      // expect(handleOnChange).toHaveBeenCalledWith(`not a date,${dateStub}14T00:00:00`);
+      expect(handleOnChange).toHaveBeenCalledWith(`not a date,${dateStub}14T00:00:00`);
     });
 
     it('assumes empty string as the second value if not provided', async () => {
@@ -456,13 +451,12 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       await user.click(betweenInputs[0]);
       await user.click(await screen.findByText('12'));
       await user.click(betweenInputs[1]);
-      await user.click((await screen.findAllByText('14'))[1]);
+      await user.click(await screen.findByText('14'));
       expect(handleOnChange).toHaveBeenCalledWith([
         `${dateStub}12T00:00:00`,
         `${dateStub}20T00:00:00`,
       ]);
-      // TODO: Figure out why this is flaky
-      // expect(handleOnChange).toHaveBeenCalledWith([`not a date`, `${dateStub}14T00:00:00`]);
+      expect(handleOnChange).toHaveBeenCalledWith([`not a date`, `${dateStub}14T00:00:00`]);
     });
 
     it('is disabled by the disabled prop', async () => {
