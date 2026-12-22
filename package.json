@@ -53,7 +53,7 @@
     "lint": "bunx oxlint && bunx markdownlint-cli2",
     "test": "bun generate-prisma-client; bun run test:bun && bun run test:coverage",
     "test:bun": "bun test --randomize ./packages/{core,datetime,expr,mcp,rules-engine} ./utils/conformance ./utils/recipes.test.ts ./utils/vector-format-tables.test.ts ./skills",
-    "test:bun:dom": "bun test --parallel --environment=jsdom --globals=vitest --preload ./utils/testing/vitestSetup.mts --timeout 30000 --only-failures --path-ignore-patterns 'packages/{core,mcp,native}/**' --path-ignore-patterns 'packages/{datetime,expr,rules-engine}/**/*.ts' ./packages",
+    "test:bun:dom": "bun test --parallel --environment=jsdom --globals=vitest --preload ./utils/testing/vitestSetup.mts --timeout 30000 --path-ignore-patterns 'packages/{core,mcp,native}/**' --path-ignore-patterns 'packages/{datetime,expr,rules-engine}/**/*.ts' ./packages",
     "test:dbintegration": "bun test --randomize dbquery.sql.mssql dbquery.sql.oracle dbquery.sql.mysql dbquery.mssql dbquery.oracle dbquery.mysql",
     "test:dbintegration:vector": "bun test --randomize dbquery.qdrant dbquery.chroma dbquery.weaviate dbquery.milvus dbquery.pinecone",
     "test:watch": "vitest",
