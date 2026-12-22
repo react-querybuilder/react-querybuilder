@@ -1,4 +1,4 @@
-import { createTheme, MantineProvider } from '@mantine/core';
+import { MantineProvider } from '@mantine/core';
 import {
   basicSchema,
   findInput,
@@ -7,7 +7,6 @@ import {
   testShiftActions,
   testValueEditor,
   userEventSetup,
-  waitABeat,
 } from '@rqb-testing';
 import type { RenderOptions } from '@testing-library/react';
 import { act, render as render_original, screen } from '@testing-library/react';
@@ -30,12 +29,10 @@ import { MantineValueSelector } from './MantineValueSelector';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const theme = createTheme({ respectReducedMotion: true });
-
 // oxlint-disable-next-line typescript/no-explicit-any
 const generateWrapper = (RQBComponent: React.ComponentType<any>) => {
   const Wrapper = (props: ComponentPropsWithoutRef<typeof RQBComponent>) => (
-    <MantineProvider theme={theme}>
+    <MantineProvider env="test">
       <RQBComponent {...props} />
     </MantineProvider>
   );
@@ -57,7 +54,7 @@ const render = (
   options: RenderOptions = {}
 ): ReturnType<typeof render_original> =>
   render_original(ui, {
-    wrapper: ({ children }) => <MantineProvider>{children}</MantineProvider>,
+    wrapper: ({ children }) => <MantineProvider env="test">{children}</MantineProvider>,
     ...options,
   });
 
@@ -227,8 +224,7 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
     const handleOnChange = vi.fn();
     render(<MantineValueEditor {...props} inputType="date" handleOnChange={handleOnChange} />);
     await user.click(screen.getByTestId(TestID.valueEditor));
-    await waitABeat(500);
-    await user.click(screen.getByText('10'));
+    await user.click(await screen.findByText('10'));
     expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}10`);
   });
 
@@ -245,10 +241,8 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
     );
     const button = screen.getByText(dayjs(dateString).format('MMMM D, YYYY'));
     await user.click(button);
-    await waitABeat(500);
-    const day = screen.getByText('16');
+    const day = await screen.findByText('16');
     await user.click(day);
-    await waitABeat(500);
     expect(handleOnChange).toHaveBeenCalledWith('2002-12-16');
   });
 
@@ -263,8 +257,7 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       />
     );
     await user.click(screen.getByTestId(TestID.valueEditor));
-    await waitABeat(500);
-    await user.click(screen.getByText('10'));
+    await user.click(await screen.findByText('10'));
     expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}10,`);
     rerender(
       <MantineValueEditor
@@ -275,11 +268,8 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
         value={[`${dateStub}10`, '']}
       />
     );
-    await act(async () => {
-      await user.click(screen.getByTestId(TestID.valueEditor));
-      await waitABeat(500);
-      await user.click(screen.getByText('20'));
-    });
+    // Popover stays open until range is complete
+    await user.click(await screen.findByText('20'));
     expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}10,${dateStub}20`);
     rerender(
       <MantineValueEditor
@@ -290,12 +280,20 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
         handleOnChange={handleOnChange}
       />
     );
-    await act(async () => {
-      await user.click(screen.getByTestId(TestID.valueEditor));
-      await waitABeat(500);
-      await user.click(screen.getByText('12'));
-      await user.click(screen.getByText('14'));
-    });
+    await user.click(screen.getByTestId(TestID.valueEditor));
+    await user.click(await screen.findByText('12'));
+    expect(handleOnChange).toHaveBeenCalledWith([`${dateStub}12`, '']);
+    rerender(
+      <MantineValueEditor
+        {...props}
+        listsAsArrays
+        inputType="date"
+        operator="between"
+        handleOnChange={handleOnChange}
+        value={[`${dateStub}12`, '']}
+      />
+    );
+    await user.click(await screen.findByText('14'));
     // TODO: Figure out why this doesn't work in React < 19
     if (Number.parseInt(React.version, 10) >= 19) {
       // oxlint-disable-next-line no-conditional-expect
@@ -315,8 +313,7 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       />
     );
     await user.click(screen.getByTestId(TestID.valueEditor));
-    await waitABeat(500);
-    await user.click(screen.getByText('16'));
+    await user.click(await screen.findByText('16'));
     expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}16,`);
   });
 
@@ -381,8 +378,7 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
     await act(async () => {
       await user.click(screen.getByTestId(TestID.valueEditor));
     });
-    await waitABeat(500);
-    await user.click(screen.getByText('10'));
+    await user.click(await screen.findByText('10'));
     expect(screen.getByTestId(TestID.valueEditor)).toHaveTextContent('');
     expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}10T00:00:00`);
     rerender(
@@ -422,16 +418,9 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       const betweenInputs = screen.getAllByRole('button');
       expect(betweenInputs).toHaveLength(2);
       await user.click(betweenInputs[0]);
-      await waitABeat(500);
-      await act(async () => {
-        await user.click(screen.getByText('12'));
-        await waitABeat(500);
-      });
+      await user.click(await screen.findByText('12'));
       await user.click(betweenInputs[1]);
-      await act(async () => {
-        await user.click(screen.getAllByText('14')[1]);
-        await waitABeat(500);
-      });
+      await user.click((await screen.findAllByText('14'))[1]);
       expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}12T00:00:00,${dateStub}20T00:00:00`);
       // TODO: Figure out why this is flaky
       // expect(handleOnChange).toHaveBeenCalledWith(`not a date,${dateStub}14T00:00:00`);
@@ -449,8 +438,7 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       const betweenInputs = screen.getAllByRole('button');
       expect(betweenInputs).toHaveLength(2);
       await user.click(betweenInputs[0]);
-      await waitABeat(500);
-      await user.click(screen.getByText('12'));
+      await user.click(await screen.findByText('12'));
       expect(handleOnChange).toHaveBeenCalledWith(`${dateStub}12T00:00:00,`);
     });
 
@@ -466,17 +454,9 @@ describe('MantineValueEditor as numeric editor, select, date picker', () => {
       const betweenInputs = screen.getAllByRole('button');
       expect(betweenInputs).toHaveLength(2);
       await user.click(betweenInputs[0]);
-      await waitABeat(500);
-      await act(async () => {
-        await user.click(screen.getByText('12'));
-        await waitABeat(500);
-      });
+      await user.click(await screen.findByText('12'));
       await user.click(betweenInputs[1]);
-      await waitABeat(500);
-      await act(async () => {
-        await user.click(screen.getAllByText('14')[1]);
-        await waitABeat(500);
-      });
+      await user.click((await screen.findAllByText('14'))[1]);
       expect(handleOnChange).toHaveBeenCalledWith([
         `${dateStub}12T00:00:00`,
         `${dateStub}20T00:00:00`,
