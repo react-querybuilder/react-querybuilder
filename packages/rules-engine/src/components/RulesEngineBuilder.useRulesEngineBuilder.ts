@@ -280,13 +280,15 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   // passing back the parameter from the `onRulesEngineChange` callback.
   const candidateRulesEngine =
     rulesEngineProp ?? storeRulesEngine ?? defaultRulesEngineProp ?? fallbackRulesEngine;
-  // Memoized so that generated `id`s are stable across renders.
+  // Memoized so that generated `id`s are stable across renders. `idGenerator` is omitted from
+  // the deps so that an inline generator doesn't regenerate them.
   const rootRE = useMemo(
     (): RulesEngineAny =>
       candidateRulesEngine.id
         ? candidateRulesEngine
         : prepareRulesEngine(candidateRulesEngine, { idGenerator }),
-    [candidateRulesEngine, idGenerator]
+    // oxlint-disable-next-line react/memo-dependencies, react/exhaustive-deps
+    [candidateRulesEngine]
   );
 
   // const [initialRulesEngine] = useState(rootRE);
@@ -410,12 +412,16 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         return;
       }
       const newCondition = nextCondition === true ? condition : nextCondition;
+      const newConditionPath = [
+        ...parentConditionPath,
+        findConditionPath(parentConditionPath, reLocal)?.conditions?.length ?? 0,
+      ];
       const conditionToAdd =
         addConsequentToNewConditions && !newCondition.consequent
           ? {
               ...newCondition,
               consequent: {
-                type: getDefaultConsequentType(parentConditionPath, newCondition.antecedent),
+                type: getDefaultConsequentType(newConditionPath, newCondition.antecedent),
               },
             }
           : newCondition;

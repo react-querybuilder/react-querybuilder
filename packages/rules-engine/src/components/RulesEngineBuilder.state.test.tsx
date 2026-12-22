@@ -80,6 +80,27 @@ describe('generated ids', () => {
     expect(probe.ids).toEqual(ids);
   });
 
+  it('keeps ids stable with an inline idGenerator', () => {
+    const { probe, components } = makeProbe();
+    const re = makeRE('log', 'warn');
+    let n = 0;
+    const renderRE = (rulesEngine: RulesEngine, prefix: string) => (
+      <RulesEngineBuilder
+        rulesEngine={rulesEngine}
+        components={components}
+        idGenerator={() => `${prefix}${n++}`}
+      />
+    );
+    const { rerender } = render(renderRE(re, 'a'));
+    const ids = [...probe.ids];
+    expect(ids.every(id => id?.startsWith('a'))).toBe(true);
+    rerender(renderRE(re, 'b'));
+    expect(probe.ids).toEqual(ids);
+    // New rules engine is prepared with the latest generator
+    rerender(renderRE(makeRE('log', 'warn'), 'c'));
+    expect(probe.ids.every(id => id?.startsWith('c'))).toBe(true);
+  });
+
   it('retains ids on the first update when the mount change is disabled', () => {
     const { probe, components } = makeProbe();
     const onChange = vi.fn<(re: RulesEngine) => void>();
@@ -212,5 +233,57 @@ describe('getConsequentTypes', () => {
         .map(o => o.textContent);
     expect(optionsOf('Custom')).toEqual(['Custom']);
     expect(optionsOf('Log')).toEqual(['Log', 'Warn']);
+  });
+
+  it('seeds new conditions based on the path where they are inserted', () => {
+    const { probe, components } = makeProbe();
+    const getConsequentTypes: RulesEngineProps['getConsequentTypes'] = path => [
+      { name: `t${path.join('-')}`, label: 'T' },
+    ];
+    render(
+      <RulesEngineBuilder
+        defaultRulesEngine={makeRE('t0')}
+        components={components}
+        getConsequentTypes={getConsequentTypes}
+        addConsequentToNewConditions
+      />
+    );
+    act(() => probe.schema.addCondition([]));
+    act(() => probe.schema.addCondition([0]));
+    act(() => probe.schema.addCondition([0]));
+    const { conditions } = storedREs()[0];
+    expect(conditions[1].consequent?.type).toBe('t1');
+    expect(conditions[0].conditions?.map(c => c.consequent?.type)).toEqual(['t0-0', 't0-1']);
+  });
+
+  it('renders default consequents with the same list used to create them', () => {
+    const getConsequentTypes: RulesEngineProps['getConsequentTypes'] = path => [
+      {
+        name: `custom${path.length}`,
+        label: `Custom ${path.length}`,
+        properties: [{ name: 'message', label: `Message ${path.length}` }],
+      },
+    ];
+    const antecedent = { combinator: 'and', rules: [] };
+    render(
+      <Controlled
+        initial={{
+          conditions: [
+            { antecedent, conditions: [{ antecedent }], defaultConsequent: { type: 'custom1' } },
+          ],
+        }}
+        consequentTypes={consequentTypes}
+        getConsequentTypes={getConsequentTypes}
+      />
+    );
+    expect(screen.getByDisplayValue('Custom 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Message 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('+ Else'));
+    expect(screen.getByDisplayValue('Custom 0')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Message 0'), { target: { value: 'hi' } });
+    expect(storedREs()[0].defaultConsequent).toEqual({
+      type: 'custom0',
+      params: { message: 'hi' },
+    });
   });
 });
