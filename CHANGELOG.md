@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- [#1173] `@react-querybuilder/rules-engine`:
+  - Controlled `RulesEngineBuilder` with a rules engine lacking `id`s no longer generates new `id`s on every render, which caused an infinite loop in React 18.
+  - Multiple condition updates in the same tick no longer overwrite each other.
+  - `onRulesEngineChange` is called once on mount instead of once more per condition, and not at all on mount when `enableMountRulesEngineChange` is `false`.
+  - State is removed from the internal store when `RulesEngineBuilder` unmounts.
+  - The `getConsequentTypes` prop is no longer ignored. It takes precedence over `consequentTypes`, which is the fallback when it returns `null` or `undefined`.
+- [#1173] Rule groups with a missing `combinator` are no longer deep cloned during render, which threw an error if a rule contained a function.
+- [#1173] Undo/redo history from `react-querybuilder/history` no longer merges a change into the previous undo step when the system clock has moved backwards, matching `QueryManager`.
+
 ## [v8.29.4] - 2026-12-21
 
 ### Fixed
@@ -2753,6 +2764,7 @@ _TL;DR: These are probably not breaking changes._
 [#1168]: https://github.com/react-querybuilder/react-querybuilder/pull/1168
 [#1170]: https://github.com/react-querybuilder/react-querybuilder/pull/1170
 [#1171]: https://github.com/react-querybuilder/react-querybuilder/pull/1171
+[#1173]: https://github.com/react-querybuilder/react-querybuilder/pull/1173
 
 <!-- #endregion -->
 

@@ -8,6 +8,10 @@ export interface SetRulesEngineStateParams {
   rulesEngine: RulesEngineAny;
 }
 
+export interface UnsetRulesEngineStateParams {
+  reId: string;
+}
+
 const initialState: RulesEngineSliceState = {};
 
 const name = 'rulesEngines';
@@ -18,6 +22,10 @@ export const rulesEngineSlice: Slice<
     setRulesEngineState: (
       state: RulesEngineSliceState,
       action: PayloadAction<SetRulesEngineStateParams>
+    ) => void;
+    unsetRulesEngineState: (
+      state: RulesEngineSliceState,
+      action: PayloadAction<UnsetRulesEngineStateParams>
     ) => void;
   },
   typeof name,
@@ -31,6 +39,9 @@ export const rulesEngineSlice: Slice<
   reducers: {
     setRulesEngineState: (state, { payload: { reId, rulesEngine } }) => {
       state[reId] = rulesEngine;
+    },
+    unsetRulesEngineState: (state, { payload: { reId } }) => {
+      delete state[reId];
     },
   },
   selectors: {

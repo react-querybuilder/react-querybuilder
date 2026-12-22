@@ -594,9 +594,7 @@ export const useRuleGroup = (props: RuleGroupProps): UseRuleGroup => {
       if (ruleGroupProp.combinator === combinator || independentCombinators) {
         return ruleGroupProp;
       }
-      const newRG = structuredClone(ruleGroupProp);
-      newRG.combinator = combinator;
-      return newRG;
+      return { ...ruleGroupProp, combinator } as RuleGroupTypeAny;
     }
     return { rules: rulesProp, not: notProp } as RuleGroupTypeIC;
   }, [combinator, independentCombinators, notProp, ruleGroupProp, rulesProp]);

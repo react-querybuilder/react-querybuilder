@@ -230,9 +230,8 @@ jobs:
           # Minor tweak for Mantine 8
           sed -i -E "s/screen\.getByRole\('combobox'\)/screen.getByRole('textbox')/g" ./packages/mantine/src/Mantine.test.tsx
 
-          # RNTL 14 does not support React 18, and the rules-engine package has a React 18
-          # infinite-loop issue, so exclude both packages from the Vitest projects
-          sed -i "s|Object.entries(projects)|Object.entries(projects).filter(([dir]) => dir !== 'native' \&\& dir !== 'rules-engine')|" ./vitest.config.mts
+          # RNTL 14 does not support React 18, so exclude the native package from the Vitest projects
+          sed -i "s|Object.entries(projects)|Object.entries(projects).filter(([dir]) => dir !== 'native')|" ./vitest.config.mts
 
           bun install
 

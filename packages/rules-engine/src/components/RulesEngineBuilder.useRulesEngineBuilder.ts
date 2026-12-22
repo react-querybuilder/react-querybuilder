@@ -11,7 +11,7 @@ import {
   mergeAnyTranslations,
   prepareOptionList,
 } from '@react-querybuilder/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   defaultPlaceholderLabel,
   defaultPlaceholderName,
@@ -58,6 +58,8 @@ const returnTrue = () => true;
 // Stable empty-object default; a fresh `{}` literal default would break the
 // `translations` memo (new identity every render) and cascade into `schema`.
 const emptyObject = {} as const;
+// Avoids React 18's `useLayoutEffect` SSR warning
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 queryBuilderStore.addSlice(rulesEngineSlice);
 
@@ -228,11 +230,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   const getConsequentTypesMain = useCallback(
     (conditionPath: Path, antecedent: RuleGroupTypeAny, context?: unknown) =>
       prepareOptionList<FullConsequentTypeOption>({
-        optionList:
-          consequentTypes ??
-          getConsequentTypes?.(conditionPath, antecedent, context) ??
-          consequentTypesProp ??
-          [],
+        optionList: getConsequentTypes?.(conditionPath, antecedent, context) ?? consequentTypes,
         placeholder: {
           placeholderName: defaultPlaceholderName,
           placeholderLabel: defaultPlaceholderLabel,
@@ -240,7 +238,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         },
         autoSelectOption: autoSelectConsequentType,
       }).optionList,
-    [consequentTypesProp, getConsequentTypes, consequentTypes, autoSelectConsequentType]
+    [getConsequentTypes, consequentTypes, autoSelectConsequentType]
   );
   // #endregion
 
@@ -282,9 +280,14 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   // passing back the parameter from the `onRulesEngineChange` callback.
   const candidateRulesEngine =
     rulesEngineProp ?? storeRulesEngine ?? defaultRulesEngineProp ?? fallbackRulesEngine;
-  const rootRE: RulesEngineAny = candidateRulesEngine.id
-    ? candidateRulesEngine
-    : prepareRulesEngine(candidateRulesEngine, { idGenerator });
+  // Memoized so that generated `id`s are stable across renders.
+  const rootRE = useMemo(
+    (): RulesEngineAny =>
+      candidateRulesEngine.id
+        ? candidateRulesEngine
+        : prepareRulesEngine(candidateRulesEngine, { idGenerator }),
+    [candidateRulesEngine, idGenerator]
+  );
 
   // const [initialRulesEngine] = useState(rootRE);
   // const rqbContext = useMemo(
@@ -293,17 +296,21 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   // );
 
   // If a new `rulesEngine` prop is passed in that doesn't match the rulesEngine in the store,
-  // update the store to match the prop _without_ calling `onRulesEngineChange`.
-  useEffect(() => {
-    if (!!rulesEngineProp && !Object.is(rulesEngineProp, storeRulesEngine)) {
+  // update the store to match the prop _without_ calling `onRulesEngineChange`. The prepared
+  // version is stored so that updates based on the store retain generated `id`s. This must be a
+  // layout effect: nested query builders dispatch from their passive mount effects, which run
+  // before this component's, and would otherwise base their updates on the previous rules engine.
+  // Initial seeding is left to the mount effect below.
+  useIsomorphicLayoutEffect(() => {
+    if (rulesEngineProp && storeRulesEngine && !Object.is(rootRE, storeRulesEngine)) {
       queryBuilderDispatch(
         _RQB_INTERNAL_dispatchThunk({
-          payload: { reId, rulesEngine: rulesEngineProp },
+          payload: { reId, rulesEngine: rootRE },
           onRulesEngineChange: undefined,
         })
       );
     }
-  }, [rulesEngineProp, reId, storeRulesEngine, queryBuilderDispatch]);
+  }, [rulesEngineProp, rootRE, reId, storeRulesEngine, queryBuilderDispatch]);
 
   const antecedent1 = rootRE.conditions[0]?.antecedent;
   const independentCombinators = useMemo(() => isRuleGroupTypeIC(antecedent1), [antecedent1]);
@@ -323,6 +330,29 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
       })
     );
   }, [enableMountRulesEngineChange, onRulesEngineChange, reId, queryBuilderDispatch, rootRE]);
+
+  // Ref keeps `rootRE` out of the teardown effect's deps
+  const rootRERef = useRef(rootRE);
+  useEffect(() => {
+    rootRERef.current = rootRE;
+  }, [rootRE]);
+
+  // Remove this instance's state from the store on unmount.
+  useEffect(() => {
+    // Re-seed after StrictMode's simulated unmount; the mount effect above only dispatches once.
+    if (!getRulesEngine()) {
+      queryBuilderDispatch(
+        _RQB_INTERNAL_dispatchThunk({
+          payload: { reId, rulesEngine: rootRERef.current },
+          onRulesEngineChange: undefined,
+        })
+      );
+    }
+
+    return () => {
+      queryBuilderDispatch(rulesEngineSlice.actions.unsetRulesEngineState({ reId }));
+    };
+  }, [getRulesEngine, queryBuilderDispatch, reId]);
 
   /**
    * Updates the redux-based rulesEngine, then calls `onRulesEngineChange` with the updated
@@ -456,10 +486,13 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
 
   const updateCondition = useCallback(
     (conditionPath: Path, property: string, value: unknown) => {
-      const newRE = updateRE(rulesEngine, property, value, conditionPath);
+      const reLocal = getRulesEngineSelectorById(reId)(qbStore.getState());
+      // Nested query builders' mount effects run before the store is seeded
+      if (!reLocal) return;
+      const newRE = updateRE(reLocal, property, value, conditionPath);
       dispatchRulesEngine(newRE);
     },
-    [dispatchRulesEngine, rulesEngine]
+    [dispatchRulesEngine, reId, qbStore]
   );
   // #endregion
 
