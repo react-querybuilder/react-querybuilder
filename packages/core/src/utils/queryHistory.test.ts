@@ -89,6 +89,15 @@ describe('recordHistory', () => {
     expect(recordHistory(second, q3, 1200).past).toEqual([noIDs, q2]);
   });
 
+  it('does not coalesce edits to a rule whose `id` resembles the path of another', () => {
+    const rule = { field: 'f1', operator: '=', value: '' };
+    const query: RuleGroupType = { combinator: 'and', rules: [{ ...rule, id: '[1]' }, rule] };
+    const q1 = update(query, 'value', 'x', [0]);
+    const q2 = update(q1, 'value', 'y', [1]);
+    const first = recordHistory({ ...initial, present: query }, q1, 1000);
+    expect(recordHistory(first, q2, 1100).past).toEqual([query, q1]);
+  });
+
   it('discards the redo stack', () => {
     const undone = undoHistory(recordHistory(initial, addRule(q0), 1000));
     expect(undone.future).toHaveLength(1);
