@@ -9,6 +9,7 @@ import {
   generateID,
   getFirstOption,
   mergeAnyTranslations,
+  objectKeys,
   prepareOptionList,
 } from '@react-querybuilder/core';
 import {
@@ -25,6 +26,7 @@ import {
   defaultPlaceholderName,
   isRuleGroupTypeIC,
   queryBuilderStore,
+  useReusedValue,
 } from 'react-querybuilder';
 import { defaultClassnamesRE, defaultTranslationsRE, standardClassnamesRE } from '../defaults';
 import { useMergeComponents } from '../hooks';
@@ -73,6 +75,10 @@ import {
 const defaultConditionIC: REConditionIC = { antecedent: { rules: [] } };
 const defaultCondition: RECondition = { antecedent: { combinator: 'and', rules: [] } };
 const returnTrue = () => true;
+
+const reuseClassnames = (prev: ClassnamesRE, next: ClassnamesRE): ClassnamesRE =>
+  prev === next || objectKeys(next).every(key => prev[key] === next[key]) ? prev : next;
+
 // Stable empty-object default; a fresh `{}` literal default would break the
 // `translations` memo (new identity every render) and cascade into `schema`.
 const emptyObject = {} as const;
@@ -141,50 +147,8 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     () => mergeClassnamesRE(classnamesProp),
     [classnamesProp]
   );
-  const classnames = useMemo(
-    (): ClassnamesRE => ({
-      blockLabel: classnamesMerged.blockLabel,
-      blockLabelElse: classnamesMerged.blockLabelElse,
-      blockLabelIf: classnamesMerged.blockLabelIf,
-      blockLabelIfElse: classnamesMerged.blockLabelIfElse,
-      blockLabelThen: classnamesMerged.blockLabelThen,
-      blockLabelWhen: classnamesMerged.blockLabelWhen,
-      blockLabelAlways: classnamesMerged.blockLabelAlways,
-      conditionBuilder: classnamesMerged.conditionBuilder,
-      conditionBuilderBody: classnamesMerged.conditionBuilderBody,
-      conditionBuilderHeader: classnamesMerged.conditionBuilderHeader,
-      consequentBuilder: classnamesMerged.consequentBuilder,
-      consequentBuilderBody: classnamesMerged.consequentBuilderBody,
-      consequentBuilderHeader: classnamesMerged.consequentBuilderHeader,
-      consequentBuilderStandalone: classnamesMerged.consequentBuilderStandalone,
-      rulesEngineBuilder: classnamesMerged.rulesEngineBuilder,
-      rulesEngineHeader: classnamesMerged.rulesEngineHeader,
-      rulesEngineBody: classnamesMerged.rulesEngineBody,
-      evaluationMode: classnamesMerged.evaluationMode,
-      shiftActions: classnamesMerged.shiftActions,
-    }),
-    [
-      classnamesMerged.blockLabel,
-      classnamesMerged.blockLabelElse,
-      classnamesMerged.blockLabelIf,
-      classnamesMerged.blockLabelIfElse,
-      classnamesMerged.blockLabelThen,
-      classnamesMerged.blockLabelWhen,
-      classnamesMerged.blockLabelAlways,
-      classnamesMerged.conditionBuilder,
-      classnamesMerged.conditionBuilderBody,
-      classnamesMerged.conditionBuilderHeader,
-      classnamesMerged.consequentBuilder,
-      classnamesMerged.consequentBuilderBody,
-      classnamesMerged.consequentBuilderHeader,
-      classnamesMerged.consequentBuilderStandalone,
-      classnamesMerged.rulesEngineBuilder,
-      classnamesMerged.rulesEngineHeader,
-      classnamesMerged.rulesEngineBody,
-      classnamesMerged.evaluationMode,
-      classnamesMerged.shiftActions,
-    ]
-  );
+  // Compare the output since inline array/object classnames are never equal
+  const classnames = useReusedValue(classnamesMerged, reuseClassnames);
   const headerClassName = useMemo(
     () =>
       clsx(

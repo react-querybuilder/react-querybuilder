@@ -26,6 +26,19 @@ describe('useRulesEngineBuilder memoization', () => {
     rerender();
     expect(result.current.classnames).toBe(first);
   });
+
+  it('only updates classnames when inline values change', () => {
+    const { result, rerender } = renderHook(
+      ({ cn }) => useRulesEngineBuilder({ classnames: { blockLabel: ['a', { [cn]: true }] } }),
+      { wrapper, initialProps: { cn: 'b' } }
+    );
+    const first = result.current.classnames;
+    expect(first.blockLabel).toBe('a b');
+    rerender({ cn: 'b' });
+    expect(result.current.classnames).toBe(first);
+    rerender({ cn: 'c' });
+    expect(result.current.classnames.blockLabel).toBe('a c');
+  });
 });
 
 describe('useRulesEngineBuilder callbacks', () => {
