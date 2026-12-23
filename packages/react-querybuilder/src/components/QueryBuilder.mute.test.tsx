@@ -57,6 +57,36 @@ describe('mute functionality', () => {
   });
 
   describe('muting inheritance behavior', () => {
+    it('stops propagation when toggling a subquery', async () => {
+      const onClick = vi.fn();
+      const onQueryChange = vi.fn();
+      render(
+        <div onClick={onClick}>
+          <QueryBuilder
+            fields={[{ name: 'f1', label: 'F1', matchModes: true }]}
+            getSubQueryBuilderProps={() => ({ showMuteButtons: true })}
+            onQueryChange={onQueryChange}
+            defaultQuery={{
+              combinator: 'and',
+              rules: [
+                {
+                  field: 'f1',
+                  operator: '=',
+                  value: { combinator: 'and', rules: [] },
+                  match: { mode: 'all' },
+                },
+              ],
+            }}
+          />
+        </div>
+      );
+
+      await user.click(screen.getByTestId(TestID.muteGroup));
+
+      expect(onQueryChange.mock.lastCall![0].rules[0].value).toMatchObject({ muted: true });
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
     it('sets muted property only on the clicked group', async () => {
       const onQueryChange = vi.fn<(q: RuleGroupType) => void>();
       render(

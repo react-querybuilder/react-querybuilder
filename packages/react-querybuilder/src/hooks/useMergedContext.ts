@@ -8,6 +8,7 @@ import {
   defaultTranslations,
   mergeAnyTranslation,
   mergeClassnames,
+  objectKeys,
   preferFlagProps,
   preferProp,
 } from '@react-querybuilder/core';
@@ -24,6 +25,7 @@ import type {
   TranslationsFull,
   ValueEditorProps,
 } from '../types';
+import { useReusedValue } from './useReusedValue';
 
 export type UseMergedContextParams<
   F extends FullField = FullField,
@@ -59,6 +61,9 @@ const nullFwdComp: ForwardRefExoticComponent<DragHandleProps & RefAttributes<HTM
   /* @__PURE__ */ forwardRef(nullComp);
 const emptyObject = {} as const;
 
+const reuseFlags = (prev: QueryBuilderFlags, next: QueryBuilderFlags): QueryBuilderFlags =>
+  objectKeys(next).every(key => prev[key] === next[key]) ? prev : next;
+
 /**
  * Merges inherited context values with props, giving precedence to props.
  *
@@ -74,9 +79,10 @@ export const useMergedContext = <
 }: UseMergedContextParams<F, O, Finalize>): UseMergedContext<F, O, Finalize> => {
   const rqbContext: QueryBuilderContextProps<F, O> = useContext(QueryBuilderContext);
 
-  const queryBuilderFlags = useMemo(
-    () => preferFlagProps(props, rqbContext, finalize),
-    [props, rqbContext, finalize]
+  // `props` is new on every render, so compare the resulting primitives instead of memoizing
+  const queryBuilderFlags = useReusedValue(
+    preferFlagProps(props, rqbContext, finalize),
+    reuseFlags
   );
 
   // Drag-and-drop should be disabled if context sets it to false because
@@ -768,13 +774,26 @@ export const useMergedContext = <
     ]
   ) as Finalize extends true ? TranslationsFull : Partial<Translations>;
 
-  return {
-    ...queryBuilderFlags,
-    controlClassnames,
-    controlElements,
-    enableDragAndDrop,
-    translations,
-    initialQuery: props.initialQuery,
-    qbId: props.qbId,
-  };
+  const { initialQuery, qbId } = props;
+
+  return useMemo(
+    () => ({
+      ...queryBuilderFlags,
+      controlClassnames,
+      controlElements,
+      enableDragAndDrop,
+      translations,
+      initialQuery,
+      qbId,
+    }),
+    [
+      controlClassnames,
+      controlElements,
+      enableDragAndDrop,
+      initialQuery,
+      qbId,
+      queryBuilderFlags,
+      translations,
+    ]
+  );
 };

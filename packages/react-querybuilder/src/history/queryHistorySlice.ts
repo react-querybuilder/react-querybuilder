@@ -1,5 +1,5 @@
-import type { RuleGroupTypeAny } from '@react-querybuilder/core';
-import { shouldCoalesce, signatureOf, unchangedSignature } from '@react-querybuilder/core';
+import type { QueryHistoryState, RuleGroupTypeAny } from '@react-querybuilder/core';
+import { clearHistory, recordHistory, redoHistory, undoHistory } from '@react-querybuilder/core';
 import type { PayloadAction, Slice } from '@reduxjs/toolkit';
 import { createSlice, original } from '@reduxjs/toolkit';
 import type { SetQueryStateAction } from '../redux/queriesSlice';
@@ -28,49 +28,21 @@ const initialState: QueryHistorySliceState = {};
 const sliceName = 'queryHistory';
 
 /**
- * Records a change, either as a new history entry or by absorbing it into the current one.
+ * Applies a pure history function to `entry`.
  *
- * Coalescing (rather than debouncing) is what makes typing produce a single undo step: the
- * pre-edit query is pushed onto `past` when the burst _starts_ and left untouched by the rest
- * of the burst, so the boundary snapshot is preserved by construction.
- *
- * `present` must be the _original_ (undrafted) query—see the note in `extraReducers`.
+ * The function receives the _original_ (undrafted) entry because a draft is never reference-equal
+ * to the plain object it wraps. Coalescing depends entirely on reference equality (Immer's
+ * structural sharing is what makes untouched subtrees identifiable), so reading drafts would make
+ * every change to a query with more than one rule look structural, silently disabling coalescing.
  */
-const record = (
+const applyToEntry = (
   entry: QueryHistoryEntry,
-  present: RuleGroupTypeAny | undefined,
-  query: RuleGroupTypeAny,
-  timestamp: number
+  fn: (history: QueryHistoryState) => QueryHistoryState
 ): void => {
-  // Seed. Also swallows the query builder's mount dispatch, so there is no spurious first entry.
-  if (present === undefined) {
-    entry.present = query;
-    return;
-  }
-
-  // No-op edits (e.g. removing the root group) return the same query object.
-  if (present === query) return;
-
-  const sig = signatureOf(present, query);
-
-  // The query object changed but nothing observable did. Track the new reference without
-  // creating a history entry that would appear to do nothing when undone.
-  if (sig === unchangedSignature) {
-    entry.present = query;
-    return;
-  }
-
-  const canCoalesce = shouldCoalesce(entry.lastSig, sig, entry.lastAt, timestamp, entry.coalesceMs);
-
-  if (!canCoalesce) {
-    entry.past.push(present);
-    if (entry.past.length > entry.maxHistory) entry.past.shift();
-    entry.future = [];
-  }
-
-  entry.present = query;
-  entry.lastSig = sig;
-  entry.lastAt = timestamp;
+  // `present` is only undefined before the first change is recorded, when both stacks are empty
+  const base = original(entry) as QueryHistoryState;
+  const next = fn(base);
+  if (next !== base) Object.assign(entry, next);
 };
 
 export const queryHistorySlice: Slice<
@@ -129,31 +101,15 @@ export const queryHistorySlice: Slice<
     },
     undo: (state, { payload: { qbId } }) => {
       const entry = state[qbId];
-      if (!entry || entry.past.length === 0) return;
-      // Read through `original` so that queries are stored by reference rather than as drafts.
-      const base = original(entry);
-      // `past` is non-empty, so `present` is necessarily defined.
-      entry.future.unshift(base.present!);
-      entry.present = base.past.at(-1);
-      entry.past.pop();
-      // Prevent the next edit from coalescing into the restored entry.
-      entry.lastSig = undefined;
+      if (entry) applyToEntry(entry, undoHistory);
     },
     redo: (state, { payload: { qbId } }) => {
       const entry = state[qbId];
-      if (!entry || entry.future.length === 0) return;
-      const base = original(entry);
-      entry.past.push(base.present!);
-      entry.present = base.future[0];
-      entry.future.shift();
-      entry.lastSig = undefined;
+      if (entry) applyToEntry(entry, redoHistory);
     },
     clear: (state, { payload: { qbId } }) => {
       const entry = state[qbId];
-      if (!entry) return;
-      entry.past = [];
-      entry.future = [];
-      entry.lastSig = undefined;
+      if (entry) applyToEntry(entry, clearHistory);
     },
   },
   selectors: {
@@ -168,12 +124,17 @@ export const queryHistorySlice: Slice<
         (state, action: SetQueryStateAction) => {
           const entry = state[action.payload.qbId];
           if (!entry) return;
-          // `entry.present` would be an Immer draft, and a draft is never reference-equal to
-          // the plain object it wraps. Since coalescing depends entirely on reference equality
-          // (Immer's structural sharing is what makes untouched subtrees identifiable), reading
-          // the draft would make every change to a query with more than one rule look
-          // structural, silently disabling coalescing. `original` yields the undrafted value.
-          record(entry, original(entry)?.present, action.payload.query, action.meta.timestamp);
+          const { query } = action.payload;
+          // Seed. Also swallows the query builder's mount dispatch, so there is no spurious
+          // first entry.
+          if (entry.present === undefined) {
+            entry.present = query;
+            return;
+          }
+          const { maxHistory, coalesceMs } = entry;
+          applyToEntry(entry, history =>
+            recordHistory(history, query, action.meta.timestamp, { maxHistory, coalesceMs })
+          );
         }
       )
       // Discard history when the query itself is torn down on unmount.

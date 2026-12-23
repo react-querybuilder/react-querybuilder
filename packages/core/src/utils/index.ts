@@ -47,12 +47,14 @@ export * from './pathUtils';
 export * from './preferProp';
 export * from './prepareQueryObjects';
 export * from './queryActions';
+export * from './queryHistory';
 export * from './queryTools';
 export * from './QueryManager';
 export * from './regenerateIDs';
 export * from './ruleFactory';
 export * from './signature';
 export * from './transformQuery';
+export * from './validationMapsAreEqual';
 
 // To reduce bundle size, these are only available as
 // separate exports as of v7.

@@ -7,7 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- [#1174] Fewer re-renders in large queries:
+  - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.
+  - Adding or removing a rule or group no longer re-renders siblings that haven't moved. `usePathsMemo` reuses entries that haven't changed.
+  - A `validator` that returns a new but equal validation map no longer causes every rule to re-render. `schema.validationMap` keeps its previous reference in that case.
+  - `useMergedContext` returns the same object when nothing has changed, so consumers of `QueryBuilderContext` no longer re-render every time the parent does.
+- [#1174] `@react-querybuilder/rules-engine`: `onRulesEngineChange`, `onAddCondition`, `onRemoveCondition`, and `onMoveCondition` no longer need a stable reference, and adding or removing a condition no longer re-renders siblings that haven't moved.
+
+### Added
+
+- [#1174] `recordHistory`, `undoHistory`, `redoHistory`, and `clearHistory`: pure functions for managing undo/redo state, plus the `QueryHistoryState` type. Used by both `QueryManager` and `react-querybuilder/history`.
+- [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
+- [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
+
 ### Fixed
+
+- [#1174] The mute button for a subquery group now stops event propagation like the other action buttons.
 
 - [#1173] `@react-querybuilder/rules-engine`:
   - Controlled `RulesEngineBuilder` with a rules engine lacking `id`s no longer generates new `id`s on every render, which caused an infinite loop in React 18.
@@ -2771,6 +2788,7 @@ _TL;DR: These are probably not breaking changes._
 [#1170]: https://github.com/react-querybuilder/react-querybuilder/pull/1170
 [#1171]: https://github.com/react-querybuilder/react-querybuilder/pull/1171
 [#1173]: https://github.com/react-querybuilder/react-querybuilder/pull/1173
+[#1174]: https://github.com/react-querybuilder/react-querybuilder/pull/1174
 
 <!-- #endregion -->
 

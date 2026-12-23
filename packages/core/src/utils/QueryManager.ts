@@ -31,6 +31,7 @@ import type {
   ParameterizedSQL,
   Path,
   QueryHistoryOptions,
+  QueryHistoryState,
   QueryValidator,
   RQBJsonLogic,
   RuleGroupProcessor,
@@ -48,7 +49,6 @@ import type {
   ValueSources,
 } from '../types';
 import { strictAbortReasonSet } from './abortReasons';
-import { shouldCoalesce } from './coalesce';
 import { convertFromIC, convertToIC } from './convertQuery';
 import { defaultValidator } from './defaultValidator';
 import type { RuleContext, RuleGroupContext } from './deriveRuleContext';
@@ -78,6 +78,7 @@ import { optionsEqual } from './optionsEqual';
 import type { FindPathReturnType } from './pathUtils';
 import { findPath, getParentPath, pathIsDisabled } from './pathUtils';
 import { prepareRuleGroup } from './prepareQueryObjects';
+import { clearHistory, recordHistory, redoHistory, undoHistory } from './queryHistory';
 import type {
   AbortInfo,
   AbortReason,
@@ -93,7 +94,7 @@ import type {
 import { add, group, insert, move, remove, ungroup, update } from './queryTools';
 import { regenerateIDs } from './regenerateIDs';
 import { createRule, createRuleGroup } from './ruleFactory';
-import { signatureOf, unchangedSignature } from './signature';
+import { signatureOf } from './signature';
 import type { TransformQueryOptions } from './transformQuery';
 import { transformQuery } from './transformQuery';
 
@@ -802,36 +803,27 @@ export class QueryManager<
     this.notify(queryChange);
   }
 
-  /**
-   * Records a change, either as a new history entry or by absorbing it into the current one.
-   * Mirrors the recording semantics of the `react-querybuilder/history` entry point.
-   */
+  /** Records a change in the history stacks, if history is enabled. */
   private record(prev: RG, next: RG): void {
     if (!this.state.historyEnabled) return;
-
-    const sig = signatureOf(prev, next);
-
-    // The query object changed but nothing observable did, so an entry here would appear to do
-    // nothing when undone.
-    if (sig === unchangedSignature) return;
-
-    const now = this.state.now();
-    const canCoalesce = shouldCoalesce(
-      this.state.lastSig,
-      sig,
-      this.state.lastAt,
-      now,
-      this.state.coalesceMs
+    const { maxHistory, coalesceMs } = this.state;
+    this.applyHistory(
+      recordHistory(this.historyFrom(prev), next, this.state.now(), { maxHistory, coalesceMs })
     );
+  }
 
-    if (!canCoalesce) {
-      this.state.past.push(prev);
-      if (this.state.past.length > this.state.maxHistory) this.state.past.shift();
-      this.state.future = [];
-    }
+  /** The current history, with `present` as the current query. */
+  private historyFrom(present: RG): QueryHistoryState<RG> {
+    const { past, future, lastSig, lastAt } = this.state;
+    return { past, present, future, lastSig, lastAt };
+  }
 
-    this.state.lastSig = sig;
-    this.state.lastAt = now;
+  private applyHistory({ past, present, future, lastSig, lastAt }: QueryHistoryState<RG>): void {
+    this.state.past = past;
+    this.state.query = present;
+    this.state.future = future;
+    this.state.lastSig = lastSig;
+    this.state.lastAt = lastAt;
   }
 
   private notify(change: SubscriptionChange): void {
@@ -1204,9 +1196,7 @@ export class QueryManager<
         this.state.past.splice(0, this.state.past.length - this.state.maxHistory);
       }
     } else {
-      this.state.past = [];
-      this.state.future = [];
-      this.state.lastSig = undefined;
+      this.applyHistory(clearHistory(this.historyFrom(this.state.query)));
     }
   }
 
@@ -1370,10 +1360,7 @@ export class QueryManager<
   undo(): this {
     if (this.state.past.length === 0) return this;
 
-    this.state.future.unshift(this.state.query);
-    this.state.query = this.state.past.pop()!;
-    // Prevent the next change from coalescing into the restored entry.
-    this.state.lastSig = undefined;
+    this.applyHistory(undoHistory(this.historyFrom(this.state.query)));
     this.markHistoryBypassed();
     // Within a batch, the outermost call notifies once for everything.
     if (this.state.batchDepth === 0) this.notify(queryChange);
@@ -1385,9 +1372,7 @@ export class QueryManager<
   redo(): this {
     if (this.state.future.length === 0) return this;
 
-    this.state.past.push(this.state.query);
-    this.state.query = this.state.future.shift()!;
-    this.state.lastSig = undefined;
+    this.applyHistory(redoHistory(this.historyFrom(this.state.query)));
     this.markHistoryBypassed();
     if (this.state.batchDepth === 0) this.notify(queryChange);
 
@@ -1397,9 +1382,7 @@ export class QueryManager<
   /** Discards all undo/redo history without changing the current query. */
   clearHistory(): this {
     this.markHistoryBypassed();
-    this.state.past = [];
-    this.state.future = [];
-    this.state.lastSig = undefined;
+    this.applyHistory(clearHistory(this.historyFrom(this.state.query)));
     return this;
   }
 
