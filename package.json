@@ -324,6 +324,7 @@
   },
   "patchedDependencies": {
     "spel2js@0.2.9": "patches/spel2js@0.2.9.patch",
-    "react-dnd-test-utils@16.0.1": "patches/react-dnd-test-utils@16.0.1.patch"
+    "react-dnd-test-utils@16.0.1": "patches/react-dnd-test-utils@16.0.1.patch",
+    "typedoc-ts7@0.28.21": "patches/typedoc-ts7@0.28.21.patch"
   }
 }

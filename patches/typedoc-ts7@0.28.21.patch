@@ -1,0 +1,299 @@
+diff --git a/dist/index.js b/dist/index.js
+index 57534c6e7d3ea5a3313372a8164020118eee42aa..589dc8cf20f24c434c9b92c09ddb36aee80a7671 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -85,10 +85,12 @@ import {
+   AbstractComponent as AbstractComponent5,
+   createProgram,
+   diagnostics,
++  disposeProgram,
+   EntryPointStrategy,
+   FancyConsoleLogger,
+   getCommonDirectory as getCommonDirectory2,
+   getEntryPoints,
++  getLivePrograms,
+   getLoadedPaths,
+   getPackageDirectories,
+   getPreEmitDiagnostics,
+@@ -103,6 +105,7 @@ import {
+   Options,
+   PackageJsonReader,
+   rootPackageOptions,
++  setTypeScriptServerPath,
+   SUPPORTED_TYPESCRIPT_VERSIONS,
+   TSConfigReader,
+   TYPEDOC_VERSION,
+@@ -14504,6 +14507,7 @@ var en_default = {
+   tsconfig_file_0_does_not_exist: `The tsconfig file {0} does not exist`,
+   tsconfig_file_specifies_options_file: `"typedocOptions" in tsconfig file specifies an option file to read but the option file has already been read. This is likely a misconfiguration`,
+   tsconfig_file_specifies_tsconfig_file: `"typedocOptions" in tsconfig file may not specify a tsconfig file to read`,
++  tsserverPath_0_ignored_compiler_already_started: `The tsserverPath option ({0}) was set after the TypeScript compiler process started and will be ignored. Set it on the command line, in a TypeDoc config file, or with the TYPEDOC_TSSERVER_PATH environment variable`,
+   tags_0_defined_in_typedoc_json_overwritten_by_tsdoc_json: `The {0} defined in typedoc.json will be overwritten by configuration in tsdoc.json`,
+   failed_read_tsdoc_json_0: `Failed to read tsdoc.json file at {0}`,
+   invalid_tsdoc_json_0: `The file {0} is not a valid tsdoc.json file`,
+@@ -14517,6 +14521,7 @@ var en_default = {
+   help_options: "Specify a json option file that should be loaded. If not specified TypeDoc will look for 'typedoc.json' in the current directory",
+   help_tsconfig: "Specify a TypeScript config file that should be loaded. If not specified TypeDoc will look for 'tsconfig.json' in the current directory",
+   help_compilerOptions: "Selectively override the TypeScript compiler options used by TypeDoc",
++  help_tsserverPath: "Path to the TypeScript 7 compiler executable TypeDoc should start. Defaults to the bundled tsc, or TYPEDOC_TSSERVER_PATH if set",
+   help_lang: "Sets the language to be used in generation and in TypeDoc's messages",
+   help_locales: "Add translations for a specified locale. This option is primarily intended to be used as a stopgap while waiting for official locale support to be added to TypeDoc",
+   help_packageOptions: "Set options which will be set within each package when entryPointStrategy is set to packages",
+@@ -17167,6 +17172,12 @@ var _Application = class _Application extends (_a17 = AbstractComponent5, _lang_
+     if (this.files instanceof ValidatingFileRegistry) {
+       this.files.basePath = this.options.getValue("basePath");
+     }
++    const tsserverPath = this.options.getValue("tsserverPath");
++    if (!setTypeScriptServerPath(tsserverPath)) {
++      this.logger.warn(
++        i18n39.tsserverPath_0_ignored_compiler_already_started(nicePath6(tsserverPath))
++      );
++    }
+     for (const [lang, locales] of Object.entries(
+       this.options.getValue("locales")
+     )) {
+@@ -17374,7 +17385,7 @@ var _Application = class _Application extends (_a17 = AbstractComponent5, _lang_
+       }
+       building = true;
+       rebuildQueued = false;
+-      program?.dispose();
++      if (program) disposeProgram(program);
+       const current = createProgram({
+         rootNames: this.options.getFileNames(),
+         options: this.options.getCompilerOptions(this.logger),
+@@ -17413,7 +17424,7 @@ var _Application = class _Application extends (_a17 = AbstractComponent5, _lang_
+       }
+       building = false;
+       if (restarting) {
+-        current.dispose();
++        disposeProgram(current);
+         exitWatch(true);
+       } else if (rebuildQueued) {
+         void build();
+@@ -17436,7 +17447,7 @@ var _Application = class _Application extends (_a17 = AbstractComponent5, _lang_
+             restarting = true;
+             this.clearWatches();
+             if (!building) {
+-              program?.dispose();
++              if (program) disposeProgram(program);
+               exitWatch(true);
+             }
+             return;
+@@ -17597,14 +17608,22 @@ var _Application = class _Application extends (_a17 = AbstractComponent5, _lang_
+       this.logger.info(i18n39.converting_project_at_0(nicePath6(dir)));
+       this.options = options;
+       this.files = new ValidatingFileRegistry(options.getValue("basePath"));
+-      let project = await this.convert();
+-      if (project) {
+-        this.validate(project);
+-        const serialized = this.serializer.projectToObject(
+-          project,
+-          normalizePath8(process.cwd())
+-        );
+-        projects.push(serialized);
++      const existingPrograms = getLivePrograms();
++      let project;
++      try {
++        project = await this.convert();
++        if (project) {
++          this.validate(project);
++          const serialized = this.serializer.projectToObject(
++            project,
++            normalizePath8(process.cwd())
++          );
++          projects.push(serialized);
++        }
++      } finally {
++        for (const program of getLivePrograms()) {
++          if (!existingPrograms.has(program)) disposeProgram(program);
++        }
+       }
+       project = void 0;
+       this.files = void 0;
+diff --git a/dist/node-utils.js b/dist/node-utils.js
+index f0aededf17382eea429d842042935124773c9cd7..5e9ac1a66e0e9c70f650c6ba187f92678f942de0 100644
+--- a/dist/node-utils.js
++++ b/dist/node-utils.js
+@@ -1085,6 +1085,7 @@ var CommentStyle = {
+ };
+ var rootPackageOptions = [
+   // Configuration Options
++  "tsserverPath",
+   "plugin",
+   // Input Options
+   "packageOptions",
+@@ -1460,11 +1461,25 @@ function valueIsWithinBounds(value, minValue, maxValue) {
+ 
+ // src/lib/utils/compiler.ts
+ var api;
++var requestedServerPath;
++var apiServerPath;
++function setTypeScriptServerPath(path) {
++  requestedServerPath = path || void 0;
++  return !api || resolveServerPath() === apiServerPath;
++}
++function resolveServerPath() {
++  const path = requestedServerPath || process.env["TYPEDOC_TSSERVER_PATH"];
++  return path ? resolve(process.cwd(), path) : void 0;
++}
+ function getTypeScriptApi() {
+-  api ??= new ts_exports.API({ cwd: process.cwd() });
++  if (!api) {
++    apiServerPath = resolveServerPath();
++    api = new ts_exports.API({ cwd: process.cwd(), tsserverPath: apiServerPath });
++  }
+   return api;
+ }
+ var rootNames = /* @__PURE__ */ new WeakMap();
++var livePrograms = /* @__PURE__ */ new Set();
+ function createProgram(options) {
+   const program = getTypeScriptApi().createProgram(
+     options.rootNames,
+@@ -1472,8 +1487,16 @@ function createProgram(options) {
+     { projectReferences: options.projectReferences }
+   );
+   rootNames.set(program, options.rootNames);
++  livePrograms.add(program);
+   return program;
+ }
++function disposeProgram(program) {
++  livePrograms.delete(program);
++  program.dispose();
++}
++function getLivePrograms() {
++  return new Set(livePrograms);
++}
+ function getRootFileNames(program) {
+   return rootNames.get(program) ?? program.getProject().parsedCommandLine.fileNames;
+ }
+@@ -2306,6 +2329,13 @@ function addTypeDocOptions(options) {
+     hint: 0 /* File */,
+     defaultValue: ""
+   });
++  options.addDeclaration({
++    type: 1 /* Path */,
++    name: "tsserverPath",
++    help: () => i18n5.help_tsserverPath(),
++    hint: 0 /* File */,
++    defaultValue: ""
++  });
+   options.addDeclaration({
+     name: "compilerOptions",
+     help: () => i18n5.help_compilerOptions(),
+@@ -3906,6 +3936,9 @@ var TSConfigReader = class {
+     fileToRead = normalizePath(resolve9(fileToRead));
+     logger.verbose(`Reading tsconfig at ${nicePath(fileToRead)}`);
+     this.addTagsFromTsdocJson(container, logger, resolve9(fileToRead));
++    if (container.isSet("tsserverPath")) {
++      setTypeScriptServerPath(container.getValue("tsserverPath"));
++    }
+     const parsed = readTsConfig(fileToRead, logger);
+     if (!parsed) {
+       return;
+@@ -7247,6 +7280,7 @@ export {
+   discoverFiles,
+   discoverInParentDirExactMatch,
+   discoverPackageJson,
++  disposeProgram,
+   findAncestor,
+   findPackageForPath,
+   findTsConfigFile,
+@@ -7261,6 +7295,7 @@ export {
+   getExpandedEntryPointsForPaths,
+   getHumanName,
+   getJSDocStart,
++  getLivePrograms,
+   getLoadedPaths,
+   getPackageDirectories,
+   getPreEmitDiagnostics,
+@@ -7304,6 +7339,7 @@ export {
+   readTsConfig,
+   resolveDeclarationMaps,
+   rootPackageOptions,
++  setTypeScriptServerPath,
+   splitGlobToPathAndSpecial,
+   writeFile,
+   writeFileSync2 as writeFileSync
+diff --git a/dist/types/internationalization/locales/en.d.ts b/dist/types/internationalization/locales/en.d.ts
+index 0fd731df854b55ce9ebc653b0cb1c2efab0e7a4c..43b611ddd0b957e274df740514dbaeed611ea16f 100644
+--- a/dist/types/internationalization/locales/en.d.ts
++++ b/dist/types/internationalization/locales/en.d.ts
+@@ -139,6 +139,7 @@ declare const _default: {
+     readonly tsconfig_file_0_does_not_exist: `The tsconfig file {0} does not exist`;
+     readonly tsconfig_file_specifies_options_file: `"typedocOptions" in tsconfig file specifies an option file to read but the option file has already been read. This is likely a misconfiguration`;
+     readonly tsconfig_file_specifies_tsconfig_file: `"typedocOptions" in tsconfig file may not specify a tsconfig file to read`;
++    readonly tsserverPath_0_ignored_compiler_already_started: `The tsserverPath option ({0}) was set after the TypeScript compiler process started and will be ignored. Set it on the command line, in a TypeDoc config file, or with the TYPEDOC_TSSERVER_PATH environment variable`;
+     readonly tags_0_defined_in_typedoc_json_overwritten_by_tsdoc_json: `The {0} defined in typedoc.json will be overwritten by configuration in tsdoc.json`;
+     readonly failed_read_tsdoc_json_0: `Failed to read tsdoc.json file at {0}`;
+     readonly invalid_tsdoc_json_0: `The file {0} is not a valid tsdoc.json file`;
+@@ -150,6 +151,7 @@ declare const _default: {
+     readonly help_options: "Specify a json option file that should be loaded. If not specified TypeDoc will look for 'typedoc.json' in the current directory";
+     readonly help_tsconfig: "Specify a TypeScript config file that should be loaded. If not specified TypeDoc will look for 'tsconfig.json' in the current directory";
+     readonly help_compilerOptions: "Selectively override the TypeScript compiler options used by TypeDoc";
++    readonly help_tsserverPath: "Path to the TypeScript 7 compiler executable TypeDoc should start. Defaults to the bundled tsc, or TYPEDOC_TSSERVER_PATH if set";
+     readonly help_lang: "Sets the language to be used in generation and in TypeDoc's messages";
+     readonly help_locales: "Add translations for a specified locale. This option is primarily intended to be used as a stopgap while waiting for official locale support to be added to TypeDoc";
+     readonly help_packageOptions: "Set options which will be set within each package when entryPointStrategy is set to packages";
+diff --git a/dist/types/utils/compiler.d.ts b/dist/types/utils/compiler.d.ts
+index beddc416ecb5e38d894715fd2fcc0c74b34c7738..88aef67f7a921b7795c5145a72cf141bbae30490 100644
+--- a/dist/types/utils/compiler.d.ts
++++ b/dist/types/utils/compiler.d.ts
+@@ -1,4 +1,9 @@
+ import * as ts from "../ts.js";
++/**
++ * Set the compiler executable used when the TypeScript API process is started.
++ * Returns false if the process has already been started with a different executable.
++ */
++export declare function setTypeScriptServerPath(path: string | undefined): boolean;
+ /**
+  * Get the TypeScript API, which starts a compiler process the first time it is
+  * used. All programs in this process share it.
+@@ -10,5 +15,12 @@ export interface CreateProgramOptions {
+     projectReferences?: readonly ts.ProjectReference[] | undefined;
+ }
+ export declare function createProgram(options: CreateProgramOptions): ts.Program;
++/**
++ * Programs are held by the compiler process until disposed, so unlike TS 6,
++ * dropping all references to a program does not release its memory.
++ */
++export declare function disposeProgram(program: ts.Program): void;
++/** Snapshot of programs created by {@link createProgram} and not yet disposed. */
++export declare function getLivePrograms(): Set<ts.Program>;
+ export declare function getRootFileNames(program: ts.Program): readonly string[];
+ export declare function getPreEmitDiagnostics(program: ts.Program): ts.Diagnostic[];
+diff --git a/dist/types/utils/options/declaration.d.ts b/dist/types/utils/options/declaration.d.ts
+index c683b17865e332217ff7b81fafa2987ef1515289..a130c38f4b6c3b82c06bcd2b4d46d52dcbc801ec 100644
+--- a/dist/types/utils/options/declaration.d.ts
++++ b/dist/types/utils/options/declaration.d.ts
+@@ -34,7 +34,7 @@ export type OutputSpecification = {
+  * List of option names which, with `entryPointStrategy` set to `packages`
+  * should only be set at the root level.
+  */
+-export declare const rootPackageOptions: readonly ["plugin", "packageOptions", "outputs", "out", "html", "json", "pretty", "theme", "router", "lightHighlightTheme", "darkHighlightTheme", "highlightLanguages", "ignoredHighlightLanguages", "typePrintWidth", "customCss", "customJs", "customFooterHtml", "customFooterHtmlDisableWrapper", "markdownItOptions", "markdownItLoader", "cname", "favicon", "sourceLinkExternal", "markdownLinkExternal", "lang", "locales", "githubPages", "cacheBust", "hideGenerator", "searchInComments", "searchInDocuments", "cleanOutputDir", "titleLink", "navigationLinks", "sidebarLinks", "navigation", "headings", "sluggerConfiguration", "navigationLeaves", "visibilityFilters", "searchCategoryBoosts", "searchGroupBoosts", "hostedBaseUrl", "useHostedBaseUrlForAbsoluteLinks", "useFirstParagraphOfCommentAsSummary", "includeHierarchySummary", "notRenderedTags", "treatWarningsAsErrors", "treatValidationWarningsAsErrors", "watch", "preserveWatchOutput", "help", "version", "showConfig", "logLevel"];
++export declare const rootPackageOptions: readonly ["tsserverPath", "plugin", "packageOptions", "outputs", "out", "html", "json", "pretty", "theme", "router", "lightHighlightTheme", "darkHighlightTheme", "highlightLanguages", "ignoredHighlightLanguages", "typePrintWidth", "customCss", "customJs", "customFooterHtml", "customFooterHtmlDisableWrapper", "markdownItOptions", "markdownItLoader", "cname", "favicon", "sourceLinkExternal", "markdownLinkExternal", "lang", "locales", "githubPages", "cacheBust", "hideGenerator", "searchInComments", "searchInDocuments", "cleanOutputDir", "titleLink", "navigationLinks", "sidebarLinks", "navigation", "headings", "sluggerConfiguration", "navigationLeaves", "visibilityFilters", "searchCategoryBoosts", "searchGroupBoosts", "hostedBaseUrl", "useHostedBaseUrlForAbsoluteLinks", "useFirstParagraphOfCommentAsSummary", "includeHierarchySummary", "notRenderedTags", "treatWarningsAsErrors", "treatValidationWarningsAsErrors", "watch", "preserveWatchOutput", "help", "version", "showConfig", "logLevel"];
+ /**
+  * An interface describing all TypeDoc specific options. Generated from a
+  * map which contains more information about each option for better types when
+@@ -79,6 +79,7 @@ export interface TypeDocPackageOptions extends Omit<TypeDocOptions, typeof rootP
+ export interface TypeDocOptionMap {
+     options: NormalizedPath;
+     tsconfig: NormalizedPath;
++    tsserverPath: NormalizedPath;
+     compilerOptions: unknown;
+     plugin: NormalizedPathOrModuleOrFunction[];
+     lang: string;
+diff --git a/typedoc-config.schema.json b/typedoc-config.schema.json
+index 1e2cb1e7af39a275924956aebb7cd4d935aa22c9..51c14f56d0982f27d898849c68ed9fcafb02bf15 100644
+--- a/typedoc-config.schema.json
++++ b/typedoc-config.schema.json
+@@ -11,6 +11,10 @@
+ 			"description": "Specify a TypeScript config file that should be loaded. If not specified TypeDoc will look for 'tsconfig.json' in the current directory",
+ 			"type": "string"
+ 		},
++		"tsserverPath": {
++			"description": "Path to the TypeScript 7 compiler executable TypeDoc should start. Defaults to the bundled tsc, or TYPEDOC_TSSERVER_PATH if set",
++			"type": "string"
++		},
+ 		"compilerOptions": {
+ 			"description": "Selectively override the TypeScript compiler options used by TypeDoc",
+ 			"type": "object",
