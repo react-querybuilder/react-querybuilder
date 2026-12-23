@@ -1,3 +1,5 @@
+import type { RuleGroupTypeAny } from './ruleGroupsIC';
+
 /**
  * Options controlling how query changes are recorded for undo/redo.
  *
@@ -21,4 +23,21 @@ export interface QueryHistoryOptions {
    * @default 500
    */
   coalesceMs?: number;
+}
+
+/**
+ * Undo/redo history for a single query, as managed by {@link recordHistory}, {@link undoHistory},
+ * {@link redoHistory}, and {@link clearHistory}.
+ */
+export interface QueryHistoryState<RG extends RuleGroupTypeAny = RuleGroupTypeAny> {
+  /** Previous queries, oldest first. The last element is what {@link undoHistory} restores. */
+  past: RG[];
+  /** The current query. */
+  present: RG;
+  /** Undone queries, newest first. The first element is what {@link redoHistory} restores. */
+  future: RG[];
+  /** Signature of the most recent change, used to decide whether the next one can coalesce. */
+  lastSig: string | undefined;
+  /** Timestamp of the most recent change, used to decide whether the next one can coalesce. */
+  lastAt: number;
 }

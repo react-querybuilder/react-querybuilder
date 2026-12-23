@@ -30,13 +30,24 @@ const changedProps = (prev: object, next: object): string[] => {
   return changed.toSorted();
 };
 
+/** Matches `id`s that could be mistaken for a path key or a quoted `id`. */
+const ambiguousIdRegex = /^(?:$|["[])/;
+
+/**
+ * Identifies a node by `id`, or by path if it doesn't have one. The root's path is empty.
+ * Ambiguous `id`s are quoted so they never match another node's key.
+ */
+const nodeKey = ({ id }: { id?: string }, path: number[]): string => {
+  if (id === undefined || id === null) return path.length > 0 ? `[${path.join(',')}]` : '';
+  return ambiguousIdRegex.test(id) ? JSON.stringify(id) : id;
+};
+
 const signatureOfNode = (
   prev: RuleGroupTypeAny | RuleType | string,
   next: RuleGroupTypeAny | RuleType | string,
-  /** Identifier of the parent group, used to describe independent combinator changes. */
-  parentId: string,
-  /** Index within the parent's `rules` array, used to describe independent combinator changes. */
-  index: number
+  /** Key of the parent group, used to describe independent combinator changes. */
+  parentKey: string,
+  path: number[]
 ): string => {
   // Immer's structural sharing means untouched subtrees keep their identity, so reference
   // equality prunes the walk to the single mutated path.
@@ -44,7 +55,9 @@ const signatureOfNode = (
 
   // Independent combinators are plain strings in the `rules` array.
   if (typeof prev === 'string' || typeof next === 'string') {
-    return typeof prev === typeof next ? `${parentId}:combinator[${index}]` : structuralSignature;
+    return typeof prev === typeof next
+      ? `${parentKey}:combinator[${path.at(-1)}]`
+      : structuralSignature;
   }
 
   const prevIsGroup = isRuleGroup(prev);
@@ -54,7 +67,7 @@ const signatureOfNode = (
 
   if (!prevIsGroup || !nextIsGroup) {
     const props = changedProps(prev, next);
-    return props.length === 0 ? unchangedSignature : `${next.id ?? ''}:${props.join(',')}`;
+    return props.length === 0 ? unchangedSignature : `${nodeKey(next, path)}:${props.join(',')}`;
   }
 
   // Adding or removing children is structural.
@@ -72,19 +85,19 @@ const signatureOfNode = (
   }
 
   if (changedIndex === -1) {
-    return ownProps.length === 0 ? unchangedSignature : `${next.id ?? ''}:${ownProps.join(',')}`;
+    return ownProps.length === 0
+      ? unchangedSignature
+      : `${nodeKey(next, path)}:${ownProps.join(',')}`;
   }
 
   // Both this group's own properties and one of its children changed, which no single edit
   // does—treat it as structural rather than attributing it to either.
   if (ownProps.length > 0) return structuralSignature;
 
-  return signatureOfNode(
-    prev.rules[changedIndex],
-    next.rules[changedIndex],
-    next.id ?? '',
-    changedIndex
-  );
+  return signatureOfNode(prev.rules[changedIndex], next.rules[changedIndex], nodeKey(next, path), [
+    ...path,
+    changedIndex,
+  ]);
 };
 
 /**
@@ -93,7 +106,9 @@ const signatureOfNode = (
  * be recognized and coalesced into a single history entry.
  *
  * Returns {@link structuralSignature} for changes to the shape of the query, {@link unchangedSignature} when the
- * two queries differ by reference only, and `"<id>:<props>"` otherwise.
+ * two queries differ by reference only, and `"<id>:<props>"` otherwise. Nodes without an `id` are
+ * identified by path instead, e.g. `"[0,1]:value"`. An `id` that is empty or starts with `[` or `"`
+ * is JSON-quoted to distinguish it from a path.
  *
  * The walk prunes on reference equality, so it costs O(depth) rather than O(size) for the
  * single-node edits that make up the overwhelming majority of changes.
@@ -107,4 +122,4 @@ const signatureOfNode = (
  * will not benefit from coalescing.
  */
 export const signatureOf = (prev: RuleGroupTypeAny, next: RuleGroupTypeAny): string =>
-  signatureOfNode(prev, next, '', -1);
+  signatureOfNode(prev, next, '', []);

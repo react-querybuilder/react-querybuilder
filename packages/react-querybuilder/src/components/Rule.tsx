@@ -412,37 +412,29 @@ export const RuleComponentsWithSubQuery: React.MemoExoticComponent<
   const addGroup = useStopEventPropagation(subQuery.addGroup);
   const cloneGroup = useStopEventPropagation(subQuery.cloneGroup);
   const toggleLockGroup = useStopEventPropagation(subQuery.toggleLockGroup);
+  const toggleMuteGroup = useStopEventPropagation(subQuery.toggleMuteGroup);
   const removeGroup = useStopEventPropagation(subQuery.removeGroup);
   const shiftGroupUp = useStopEventPropagation(subQuery.shiftGroupUp);
   const shiftGroupDown = useStopEventPropagation(subQuery.shiftGroupDown);
-  const memoizedSubQuery = useMemo(
-    () => ({
-      ...subQuery,
-      addGroup,
-      addRule,
-      cloneGroup,
-      removeGroup,
-      shiftGroupDown,
-      shiftGroupUp,
-      toggleLockGroup,
-    }),
-    [
-      addGroup,
-      addRule,
-      cloneGroup,
-      removeGroup,
-      shiftGroupDown,
-      shiftGroupUp,
-      subQuery,
-      toggleLockGroup,
-    ]
-  );
+  // Memoizing would be pointless since `useRuleGroup` returns a new object on every render
+  // oxlint-disable-next-line jsx-no-new-object-as-prop
+  const subQueryProps = {
+    ...subQuery,
+    addGroup,
+    addRule,
+    cloneGroup,
+    removeGroup,
+    shiftGroupDown,
+    shiftGroupUp,
+    toggleLockGroup,
+    toggleMuteGroup,
+  };
 
   return (
     <RuleComponents
       {...r}
       groupComponentsWrapper={r.groupComponentsWrapper ?? RuleWithSubQueryGroupComponentsWrapper}
-      subQuery={memoizedSubQuery}
+      subQuery={subQueryProps}
     />
   );
 });

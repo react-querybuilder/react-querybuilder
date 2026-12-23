@@ -77,34 +77,40 @@ Every query tool accepts `freeze: false`, which skips the deep freeze applied to
 
 | Export                                       | Purpose                                                             |
 | -------------------------------------------- | ------------------------------------------------------------------- |
+| `recordHistory`                              | Records a change, coalescing it into the current entry if possible. |
+| `undoHistory` / `redoHistory`                | Restores the previous or next query.                                |
+| `clearHistory`                               | Empties both stacks without changing the current query.             |
 | `signatureOf`                                | Describes what changed between two queries.                         |
 | `structuralSignature` / `unchangedSignature` | Sentinel signatures: shape changed / nothing observable changed.    |
 | `shouldCoalesce`                             | Whether a change should be absorbed into the current history entry. |
 | `defaultCoalesceMs` / `defaultMaxHistory`    | Defaults for the coalescing window and stack depth.                 |
 
-`shouldCoalesce` is the same predicate `QueryManager` applies internally, so a port that owns its own `past`/`future` stacks records history identically without duplicating the rule:
+`recordHistory`, `undoHistory`, `redoHistory`, and `clearHistory` are pure functions that take and return a plain `QueryHistoryState` object. `QueryManager` uses the same functions internally, so a port that owns its own state records history identically without duplicating the rules:
 
 ```ts
-import { shouldCoalesce, signatureOf, unchangedSignature } from '@react-querybuilder/core';
-import type { RuleGroupTypeAny } from '@react-querybuilder/core';
+import { recordHistory, redoHistory, undoHistory } from '@react-querybuilder/core';
+import type { QueryHistoryState, RuleGroupTypeAny } from '@react-querybuilder/core';
 
-let past: RuleGroupTypeAny[] = [];
-let future: RuleGroupTypeAny[] = [];
-let lastSig = '';
-let lastAt = 0;
+let history: QueryHistoryState = {
+  past: [],
+  present: { combinator: 'and', rules: [] },
+  future: [],
+  lastSig: undefined,
+  lastAt: 0,
+};
 
-const record = (prev: RuleGroupTypeAny, next: RuleGroupTypeAny) => {
-  const sig = signatureOf(prev, next);
-  // A change with no observable difference is never recorded at all.
-  if (sig === unchangedSignature) return;
-  if (!shouldCoalesce(lastSig, sig, lastAt, Date.now())) {
-    past.push(prev);
-    future = [];
-  }
-  lastSig = sig;
-  lastAt = Date.now();
+const onChange = (query: RuleGroupTypeAny) => {
+  history = recordHistory(history, query, Date.now(), { maxHistory: 100 });
+};
+const undo = () => {
+  history = undoHistory(history);
+};
+const redo = () => {
+  history = redoHistory(history);
 };
 ```
+
+Pass plain query objects, not framework proxies or drafts. Changes are identified by reference equality, so a proxied query makes every change look structural and prevents coalescing.
 
 ## Configuration
 

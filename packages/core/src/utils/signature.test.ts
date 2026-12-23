@@ -149,6 +149,54 @@ describe('signatureOf', () => {
   it('handles nodes without ids', () => {
     const before = { combinator: 'and', rules: [{ field: 'f1', operator: '=', value: 'v1' }] };
     const after = { combinator: 'and', rules: [{ field: 'f1', operator: '=', value: 'v2' }] };
-    expect(signatureOf(before as never, after as never)).toBe(':value');
+    expect(signatureOf(before as never, after as never)).toBe('[0]:value');
+  });
+
+  it('distinguishes nodes without ids by path', () => {
+    const r = { field: 'f1', operator: '=', value: 'v1' };
+    const changed = { ...r, value: 'v2' };
+    const g = (...rules: unknown[]) => ({ combinator: 'and', rules }) as never;
+    expect(signatureOf(g(r, r), g(changed, r))).toBe('[0]:value');
+    expect(signatureOf(g(r, r), g(r, changed))).toBe('[1]:value');
+    expect(signatureOf(g(r, g(r, r)), g(r, g(r, changed)))).toBe('[1,1]:value');
+    expect(signatureOf(g(r, g(r, 'and', r)), g(r, g(r, 'or', r)))).toBe('[1]:combinator[1]');
+  });
+
+  describe('ids that resemble paths', () => {
+    const g = (...rules: unknown[]) => ({ combinator: 'and', rules }) as never;
+
+    it('distinguishes rules', () => {
+      const withId = rule('[1]');
+      const { id: _id, ...withoutId } = rule('');
+      const before = g(withId, withoutId);
+      expect(signatureOf(before, g({ ...withId, value: 'v2' }, withoutId))).toBe('"[1]":value');
+      expect(signatureOf(before, g(withId, { ...withoutId, value: 'v2' }))).toBe('[1]:value');
+    });
+
+    it('distinguishes groups', () => {
+      const rules = [rule('r1')];
+      expect(signatureOf(g(group('[1]', rules)), g(group('[1]', rules, { not: true })))).toBe(
+        '"[1]":not'
+      );
+    });
+
+    it('distinguishes independent combinators', () => {
+      const r1 = rule('r1');
+      const r2 = rule('r2');
+      const before = { id: '[1]', rules: [r1, 'and', r2] } as never;
+      const after = { id: '[1]', rules: [r1, 'or', r2] } as never;
+      expect(signatureOf(before, after)).toBe('"[1]":combinator[1]');
+    });
+
+    it('distinguishes empty ids from the root path', () => {
+      const rules = [rule('r1')];
+      expect(signatureOf(group('', rules), group('', rules, { not: true }))).toBe('"":not');
+    });
+
+    it('distinguishes ids that resemble quoted ids', () => {
+      expect(signatureOf(g(rule('"[1]"')), g(rule('"[1]"', 'f1', 'v2')))).toBe(
+        String.raw`"\"[1]\"":value`
+      );
+    });
   });
 });

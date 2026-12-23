@@ -28,6 +28,7 @@ import {
 } from 'react-querybuilder';
 import { defaultClassnamesRE, defaultTranslationsRE, standardClassnamesRE } from '../defaults';
 import { useMergeComponents } from '../hooks';
+import { useStableCallback } from '../hooks/useStableCallback';
 import { getRulesEngineSelectorById, useRulesEngineBuilderSelector } from '../redux';
 import {
   _RQB_INTERNAL_dispatchThunk,
@@ -115,15 +116,23 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     showShiftActions = false,
     addConsequentToNewConditions = false,
     onRulesEngineChange,
-    onAddCondition = returnTrue,
-    onRemoveCondition = returnTrue,
-    onMoveCondition = returnTrue,
+    onAddCondition: onAddConditionProp = returnTrue,
+    onRemoveCondition: onRemoveConditionProp = returnTrue,
+    onMoveCondition: onMoveConditionProp = returnTrue,
     classnames: classnamesProp = defaultClassnamesRE,
     components: componentsProp,
     translations: translationsProp = emptyObject,
     queryBuilderProps,
     idGenerator = generateID,
   } = props;
+
+  // #region Event callbacks
+  // Stable identities, so that inline functions don't invalidate `schema`
+  const onAddCondition = useStableCallback(onAddConditionProp);
+  const onRemoveCondition = useStableCallback(onRemoveConditionProp);
+  const onMoveCondition = useStableCallback(onMoveConditionProp);
+  const handleRulesEngineChange = useStableCallback((re: RulesEngine) => onRulesEngineChange?.(re));
+  // #endregion
 
   // #region Classnames
   const classnamesMerged = useMemo(
@@ -397,9 +406,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
 
   /**
    * Updates the redux-based rulesEngine, then calls `onRulesEngineChange` with the updated
-   * rulesEngine object. NOTE: `useCallback` is only effective here when the user's
-   * `onRulesEngineChange` handler is undefined or has a stable reference, which usually
-   * means that it's wrapped in its own `useCallback`.
+   * rulesEngine object.
    */
   const dispatchRulesEngine = useCallback(
     (newRulesEngine: RulesEngineAny) => {
@@ -415,18 +422,18 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
       // Don't put state back in the store after unmount
       if (isUnmounted.current) {
         pendingRulesEngine.current = newRulesEngine;
-        onRulesEngineChange?.(newRulesEngine as RulesEngine);
+        handleRulesEngineChange(newRulesEngine as RulesEngine);
         return;
       }
       pendingRulesEngine.current = undefined;
       queryBuilderDispatch(
         _RQB_INTERNAL_dispatchThunk({
           payload: { reId, rulesEngine: newRulesEngine },
-          onRulesEngineChange,
+          onRulesEngineChange: handleRulesEngineChange,
         })
       );
     },
-    [getOrigins, onRulesEngineChange, reId, queryBuilderDispatch]
+    [getOrigins, handleRulesEngineChange, reId, queryBuilderDispatch]
   );
   // #endregion
 

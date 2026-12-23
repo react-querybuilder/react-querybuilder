@@ -13,6 +13,8 @@ npm i react-querybuilder @react-querybuilder/native
 # OR yarn add / pnpm add / bun add
 ```
 
+React Native 0.89 or later is recommended. Earlier versions need polyfills for `structuredClone` and possibly `Array.prototype.toSorted` ([details](https://react-querybuilder.js.org/docs/compat#react-native)).
+
 ## Usage
 
 To render a React Native-compatible query builder, use `QueryBuilderNative`.

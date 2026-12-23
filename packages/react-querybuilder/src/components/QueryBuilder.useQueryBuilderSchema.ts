@@ -20,9 +20,12 @@ import {
   generateAccessibleDescription,
   isRuleGroupTypeIC,
   resolveCandidateQuery,
+  validationMapsAreEqual,
 } from '@react-querybuilder/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useControlledOrUncontrolled, useDeprecatedProps, useUndoRedoWarning } from '../hooks/';
+import { useReusedValue } from '../hooks/useReusedValue';
+import { useStableCallback } from '../hooks/useStableCallback';
 import { getQuerySelectorById, useQueryBuilderSelector } from '../redux';
 import {
   _RQB_INTERNAL_dispatchThunk,
@@ -40,6 +43,8 @@ import type { UseQueryBuilderSetup } from './QueryBuilder.useQueryBuilderSetup';
 
 const defaultValidationResult: ReturnType<QueryValidator> = {};
 const defaultValidationMap: ValidationMap = {};
+const reuseValidationMap = (prev: ValidationMap, next: ValidationMap): ValidationMap =>
+  validationMapsAreEqual(prev, next) ? prev : next;
 const defaultDisabledPaths: Path[] = [];
 const icCombinatorPropObject = {} as const;
 const defaultGetValueEditorSeparator = () => null;
@@ -92,14 +97,14 @@ export function useQueryBuilderSchema<
     getValueEditorSeparator = defaultGetValueEditorSeparator,
     getRuleClassname = defaultGetRuleOrGroupClassname,
     getRuleGroupClassname = defaultGetRuleOrGroupClassname,
-    onAddRule = defaultOnAddMoveRemove,
-    onAddGroup = defaultOnAddMoveRemove,
-    onMoveRule = defaultOnAddMoveRemove,
-    onMoveGroup = defaultOnAddMoveRemove,
-    onGroupRule = defaultOnAddMoveRemove,
-    onGroupGroup = defaultOnAddMoveRemove,
-    onUngroup = defaultOnAddMoveRemove,
-    onRemove = defaultOnAddMoveRemove,
+    onAddRule: onAddRuleProp = defaultOnAddMoveRemove,
+    onAddGroup: onAddGroupProp = defaultOnAddMoveRemove,
+    onMoveRule: onMoveRuleProp = defaultOnAddMoveRemove,
+    onMoveGroup: onMoveGroupProp = defaultOnAddMoveRemove,
+    onGroupRule: onGroupRuleProp = defaultOnAddMoveRemove,
+    onGroupGroup: onGroupGroupProp = defaultOnAddMoveRemove,
+    onUngroup: onUngroupProp = defaultOnAddMoveRemove,
+    onRemove: onRemoveProp = defaultOnAddMoveRemove,
     onQueryChange,
     showCombinatorsBetweenRules: showCombinatorsBetweenRulesProp = false,
     showNotToggle: showNotToggleProp = false,
@@ -181,14 +186,25 @@ export function useQueryBuilderSchema<
   // oxlint-enable typescript/no-unnecessary-type-conversion
   // #endregion
 
-  const log = useCallback(
-    (...params: unknown[]) => {
-      if (debugMode) {
-        onLog(...params);
-      }
-    },
-    [debugMode, onLog]
+  // #region Event callbacks
+  // Stable identities, so that inline functions don't invalidate `schema` and `actions`
+  const onAddRule = useStableCallback(onAddRuleProp);
+  const onAddGroup = useStableCallback(onAddGroupProp);
+  const onMoveRule = useStableCallback(onMoveRuleProp);
+  const onMoveGroup = useStableCallback(onMoveGroupProp);
+  const onGroupRule = useStableCallback(onGroupRuleProp);
+  const onGroupGroup = useStableCallback(onGroupGroupProp);
+  const onUngroup = useStableCallback(onUngroupProp);
+  const onRemove = useStableCallback(onRemoveProp);
+  const handleQueryChange = useStableCallback((query: RuleGroupTypeAny) =>
+    onQueryChange?.(query as never)
   );
+  const log = useStableCallback((...params: unknown[]) => {
+    if (debugMode) {
+      onLog(...params);
+    }
+  });
+  // #endregion
 
   useUndoRedoWarning(showUndoRedo, !!controls.undoRedoActions);
 
@@ -323,31 +339,28 @@ export function useQueryBuilderSchema<
 
   /**
    * Updates the redux-based query, then calls `onQueryChange` with the updated
-   * query object. NOTE: `useCallback` is only effective here when the user's
-   * `onQueryChange` handler is undefined or has a stable reference, which usually
-   * means that it's wrapped in its own `useCallback`.
+   * query object.
    */
   const dispatchQuery = useCallback(
     (newQuery: RuleGroupTypeAny, options?: SetQueryStateOptions) => {
       queryBuilderDispatch(
-        _RQB_INTERNAL_dispatchThunk({ payload: { qbId, query: newQuery }, onQueryChange, options })
+        _RQB_INTERNAL_dispatchThunk({
+          payload: { qbId, query: newQuery },
+          onQueryChange: handleQueryChange,
+          options,
+        })
       );
     },
-    [onQueryChange, qbId, queryBuilderDispatch]
+    [handleQueryChange, qbId, queryBuilderDispatch]
   );
 
   // Publish `dispatchQuery` so that code outside this component tree (e.g. an external toolbar
   // or the undo/redo hook from `react-querybuilder/history`) can apply a query to this query
-  // builder addressed only by its `qbId`. A stable wrapper is registered so that the identity
-  // of `dispatchQuery`—which changes whenever `onQueryChange` does—never causes churn.
-  const dispatchQueryRef = useRef(dispatchQuery);
+  // builder addressed only by its `qbId`.
   useEffect(() => {
-    dispatchQueryRef.current = dispatchQuery;
-  }, [dispatchQuery]);
-  useEffect(() => {
-    registerDispatchQuery(qbId, (query, options) => dispatchQueryRef.current(query, options));
+    registerDispatchQuery(qbId, dispatchQuery);
     return () => unregisterDispatchQuery(qbId);
-  }, [qbId]);
+  }, [dispatchQuery, qbId]);
   // #endregion
 
   // #region Query update methods
@@ -482,12 +495,16 @@ export function useQueryBuilderSchema<
   // #endregion
 
   // #region Validation
-  const { validationResult, validationMap } = useMemo(() => {
-    const vr =
-      typeof validator === 'function' && rootGroup ? validator(rootGroup) : defaultValidationResult;
-    const valMap = typeof vr === 'boolean' ? defaultValidationMap : vr;
-    return { validationResult: vr, validationMap: valMap };
-  }, [rootGroup, validator]);
+  const validationResult = useMemo(
+    () =>
+      typeof validator === 'function' && rootGroup ? validator(rootGroup) : defaultValidationResult,
+    [rootGroup, validator]
+  );
+  // Validators usually return a new map every time, which would invalidate `schema`
+  const validationMap = useReusedValue(
+    typeof validationResult === 'boolean' ? defaultValidationMap : validationResult,
+    reuseValidationMap
+  );
   // #endregion
 
   // #region Miscellaneous

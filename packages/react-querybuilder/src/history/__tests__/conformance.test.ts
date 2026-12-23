@@ -2,10 +2,10 @@
  * History conformance: `queryHistorySlice` vs. `QueryManager`.
  *
  * `<QueryBuilder>` does not use `QueryManager`. Query state lives in `queriesSlice` and history
- * is recorded by `queryHistorySlice`, whose semantics `QueryManager.#record` says it "mirrors."
- * `QueryManager` is the designated substrate for non-React ports, so two implementations of undo
- * coalescing that nobody compares will drift, and a port would be the one to discover it. This
- * file pins them together.
+ * is recorded by `queryHistorySlice`. Both delegate to the same pure functions in core
+ * (`recordHistory`, etc.), but each wraps them differently: the slice has to undraft its state
+ * and seed `present`, and `QueryManager` has to handle batching. This file pins the wrappers
+ * together.
  *
  * The harness drives one operation sequence through both: each mutation is applied to a
  * `QueryManager`, and the query it produces is dispatched into the slice as a `setQueryState`
