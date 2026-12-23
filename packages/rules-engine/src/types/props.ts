@@ -61,6 +61,11 @@ export interface SchemaRE {
    * condition has been moved since then, the change follows it. If it has been removed, the change
    * is ignored unless a condition added since then is now at that path, in which case the change
    * applies to the new condition.
+   *
+   * To use a path from `getRulesEngine()` instead, which may include changes that haven't been
+   * rendered yet, pass the updated rules engine to `dispatchRulesEngine`, e.g.
+   * `dispatchRulesEngine(removeRE(getRulesEngine(), path))`. This bypasses the `onAddCondition`,
+   * `onRemoveCondition`, and `onMoveCondition` callbacks.
    */
   addCondition: (parentConditionPath: Path, condition?: REConditionAny) => void;
   /** Removes the condition rendered at `conditionPath`. */

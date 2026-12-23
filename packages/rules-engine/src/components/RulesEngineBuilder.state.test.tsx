@@ -4,6 +4,7 @@ import * as React from 'react';
 import { queryBuilderStore } from 'react-querybuilder';
 import type { RqbState } from '../redux/types';
 import type { ConditionProps, RulesEngine, RulesEngineProps, SchemaRE } from '../types';
+import { removeRE } from '../utils';
 import { RulesEngineBuilder } from './RulesEngineBuilder';
 
 const consequentTypes = [
@@ -293,6 +294,111 @@ describe('updateCondition', () => {
         probe.schema.updateCondition([1], 'consequent', { type: 'edited' });
       });
       expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['a', 'edited']);
+    });
+
+    it('updates a re-added condition at the path of a removed one', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      const b = storedREs()[0].conditions[1];
+      act(() => {
+        probe.schema.removeCondition([1]);
+        probe.schema.removeCondition([0]);
+        probe.schema.addCondition([], b);
+        probe.schema.updateCondition([0], 'id', 'new-b');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(storedREs()[0].conditions).toHaveLength(1);
+      expect(storedREs()[0].conditions[0]).toMatchObject({
+        id: 'new-b',
+        consequent: { type: 'edited' },
+      });
+    });
+
+    it('updates a rendered condition nested in a re-added one', () => {
+      const { probe, components } = makeProbe();
+      const [a, b] = makeRE('a', 'b').conditions;
+      const initial: RulesEngine = {
+        conditions: [
+          { ...a, conditions: makeRE('a0').conditions },
+          { ...b, conditions: makeRE('b0').conditions },
+        ],
+      };
+      render(<RulesEngineBuilder defaultRulesEngine={initial} components={components} />);
+      const readded = storedREs()[0].conditions[1];
+      act(() => {
+        probe.schema.removeCondition([1]);
+        probe.schema.removeCondition([0]);
+        probe.schema.addCondition([], readded);
+        probe.schema.updateCondition([0, 0], 'consequent', { type: 'edited' });
+      });
+      expect(storedREs()[0].conditions[0].conditions?.[0].consequent?.type).toBe('edited');
+    });
+
+    it('follows a moved condition after its id changes', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.updateCondition([0], 'id', 'temp-id');
+        probe.schema.updateCondition([0], 'id', 'new-id');
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'edited']);
+      expect(storedREs()[0].conditions[1].id).toBe('new-id');
+      act(() => probe.schema.updateCondition([0], 'consequent', { type: 'edited-b' }));
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['edited-b', 'edited']);
+    });
+
+    it('follows conditions that swap ids', () => {
+      const { probe, components } = makeProbe();
+      const initial = makeRE('a', 'b');
+      initial.conditions[0].id = 'a';
+      initial.conditions[1].id = 'b';
+      render(<RulesEngineBuilder defaultRulesEngine={initial} components={components} />);
+      act(() => {
+        probe.schema.updateCondition([0], 'id', 'temp');
+        probe.schema.updateCondition([1], 'id', 'a');
+        probe.schema.updateCondition([0], 'id', 'b');
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited-a' });
+        probe.schema.updateCondition([1], 'consequent', { type: 'edited-b' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['edited-b', 'edited-a']);
+    });
+
+    it('ignores an update to a removed condition when its replacement has a new id', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.updateCondition([1], 'id', 'new-b');
+        probe.schema.removeCondition([0]);
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b']);
+    });
+
+    it('forgets an id change that the host rejected', () => {
+      const { probe, components } = makeProbe();
+      const re = makeRE('a', 'b');
+      render(<RulesEngineBuilder rulesEngine={re} components={components} />);
+      act(() => probe.schema.updateCondition([0], 'id', 'rejected'));
+      const onDispatch = vi.fn<(types: (string | undefined)[]) => void>();
+      act(() => {
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+        onDispatch(typesOf(probe.schema.getRulesEngine() as RulesEngine));
+      });
+      expect(onDispatch).toHaveBeenCalledWith(['b', 'edited']);
+    });
+
+    it('accepts unrendered paths by way of dispatchRulesEngine', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.dispatchRulesEngine(removeRE(probe.schema.getRulesEngine(), [1]));
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b']);
     });
 
     it('updates a dispatched rules engine without ids', () => {
