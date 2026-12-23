@@ -57,7 +57,7 @@
     "@traqula/parser-sparql-1-2": "catalog:",
     "chevrotain": "catalog:",
     "jsonata": "catalog:",
-    "minisearch": "^7.2.0",
+    "minisearch": "^7.3.0",
     "spel2js": "catalog:"
   },
   "devDependencies": {
