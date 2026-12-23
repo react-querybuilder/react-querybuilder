@@ -7,15 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- [#1174] Fewer re-renders in large queries:
-  - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.
-  - Adding or removing a rule or group no longer re-renders siblings that haven't moved, unless their position-dependent props change (e.g. `shiftDownDisabled` for the previously last rule). `usePathsMemo` reuses entries that haven't changed.
-  - A `validator` that returns a new but equal validation map no longer causes every rule to re-render. `schema.validationMap` keeps its previous reference in that case.
-  - `useMergedContext` returns the same object when nothing has changed, so consumers of `QueryBuilderContext` no longer re-render every time the parent does.
-- [#1174] `@react-querybuilder/rules-engine`: `onRulesEngineChange`, `onAddCondition`, `onRemoveCondition`, and `onMoveCondition` no longer need a stable reference, and adding or removing a condition no longer re-renders siblings that haven't moved, unless their position-dependent props change.
-
 ### Added
 
 - [#1174] `recordHistory`, `undoHistory`, `redoHistory`, and `clearHistory`: pure functions for managing undo/redo state, plus the `QueryHistoryState` type. Used by both `QueryManager` and `react-querybuilder/history`.
@@ -24,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1174] Unnecessary re-renders in large queries:
+  - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.
+  - Adding or removing a rule or group no longer re-renders siblings that haven't moved, unless their position-dependent props change (e.g. `shiftDownDisabled` for the previously last rule). `usePathsMemo` reuses entries that haven't changed.
+  - A `validator` that returns a new but equal validation map no longer causes every rule to re-render. `schema.validationMap` keeps its previous reference in that case.
+  - `useMergedContext` returns the same object when nothing has changed, so consumers of `QueryBuilderContext` no longer re-render every time the parent does.
+- [#1174] `@react-querybuilder/rules-engine`: `onRulesEngineChange`, `onAddCondition`, `onRemoveCondition`, and `onMoveCondition` no longer need a stable reference, and adding or removing a condition no longer re-renders siblings that haven't moved, unless their position-dependent props change.
 - [#1174] The mute button for a subquery group now stops event propagation like the other action buttons.
 - [#1174] `signatureOf` identifies rules and groups without `id`s by path, so consecutive edits to different ones are no longer merged into a single undo step.
 - [#1173] `@react-querybuilder/rules-engine`:
