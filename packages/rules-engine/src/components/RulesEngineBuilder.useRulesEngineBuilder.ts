@@ -345,7 +345,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     );
   }, [enableMountRulesEngineChange, onRulesEngineChange, reId, queryBuilderDispatch, rulesEngine]);
 
-  // Ref keeps `rulesEngine` out of the teardown effect's deps
+  // Ref keeps `rulesEngine` out of the deps of the teardown effect and change callbacks
   const rulesEngineRef = useRef(rulesEngine);
   useEffect(() => {
     rulesEngineRef.current = rulesEngine;
@@ -391,18 +391,21 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   // #region Actions
   const onChange = useCallback(
     (conditions: REConditionCascade<RG>) => {
-      const newRE = { ...rulesEngine, conditions } as RulesEngine;
+      // Store is empty until the mount effect runs
+      const reLocal = getRulesEngine() ?? rulesEngineRef.current;
+      const newRE = { ...reLocal, conditions } as RulesEngine;
       dispatchRulesEngine(newRE);
     },
-    [dispatchRulesEngine, rulesEngine]
+    [dispatchRulesEngine, getRulesEngine]
   );
 
   const onDefaultConsequentChange = useCallback(
     (defaultConsequent?: Consequent) => {
-      const newRE = { ...rulesEngine, defaultConsequent };
+      const reLocal = getRulesEngine() ?? rulesEngineRef.current;
+      const newRE = { ...reLocal, defaultConsequent };
       dispatchRulesEngine(newRE);
     },
-    [dispatchRulesEngine, rulesEngine]
+    [dispatchRulesEngine, getRulesEngine]
   );
 
   const addCondition = useCallback(

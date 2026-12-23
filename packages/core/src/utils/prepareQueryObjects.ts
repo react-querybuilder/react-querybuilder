@@ -26,7 +26,7 @@ export const prepareRule = (
 ): RuleType => {
   const needsId = !rule.id;
   const value = processMatchMode(rule) ? prepareRuleGroup(rule.value, { idGenerator }) : rule.value;
-  const valueChanged = value !== rule.value;
+  const valueChanged = !Object.is(value, rule.value);
 
   if (!needsId && !valueChanged) {
     return rule;

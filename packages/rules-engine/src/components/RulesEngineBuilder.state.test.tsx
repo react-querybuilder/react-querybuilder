@@ -178,6 +178,25 @@ describe('generated ids', () => {
     render(<RulesEngineBuilder defaultRulesEngine={re} components={components} />);
     expect(storedREs()[0]).toBe(re);
   });
+
+  it('does not replace a prepared rules engine containing NaN values', () => {
+    const re: RulesEngine = {
+      id: 'root',
+      conditions: [
+        {
+          id: 'c0',
+          antecedent: {
+            id: 'g0',
+            combinator: 'and',
+            rules: [{ id: 'r0', field: 'f', operator: '=', value: Number.NaN }],
+          },
+        },
+      ],
+    };
+    const { components } = makeProbe();
+    render(<RulesEngineBuilder defaultRulesEngine={re} components={components} />);
+    expect(storedREs()[0]).toBe(re);
+  });
 });
 
 describe('updateCondition', () => {

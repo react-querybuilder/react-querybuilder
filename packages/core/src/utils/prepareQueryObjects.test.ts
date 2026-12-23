@@ -45,6 +45,11 @@ describe('prepareRule', () => {
     expect(prepareRule(rule)).toBe(rule);
   });
 
+  it('should return the same object if already prepared with a NaN value', () => {
+    const rule: RuleType = { id: 'r-12345', field: 'f', operator: '=', value: Number.NaN };
+    expect(prepareRule(rule)).toBe(rule);
+  });
+
   it('should preserve meta property', () => {
     const meta = { subject: '?person', tripleRole: 'pattern' as const };
     const preparedRule = prepareRule({ field: 'foaf:name', operator: '=', value: 'Test', meta });

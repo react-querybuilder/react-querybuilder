@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1173] `@react-querybuilder/rules-engine`:
   - Controlled `RulesEngineBuilder` with a rules engine lacking `id`s no longer generates new `id`s on every render, which caused an infinite loop in React 18.
   - Conditions lacking `id`s are now assigned them even if the rules engine itself has an `id`.
-  - Multiple condition updates in the same tick no longer overwrite each other.
+  - Multiple updates in the same tick no longer overwrite each other, including those made with `onChange` and `onDefaultConsequentChange` from `useRulesEngineBuilder`.
   - Updates dispatched from a custom component's layout effect no longer revert a newly supplied `rulesEngine` prop.
   - `onRulesEngineChange` is called once on mount instead of once more per condition, and not at all on mount when `enableMountRulesEngineChange` is `false`.
   - State is removed from the internal store when `RulesEngineBuilder` unmounts.
