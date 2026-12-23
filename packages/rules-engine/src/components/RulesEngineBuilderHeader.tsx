@@ -1,11 +1,8 @@
-import { clsx, type RuleGroupTypeAny } from '@react-querybuilder/core';
+import { clsx } from '@react-querybuilder/core';
 import * as React from 'react';
 import { standardClassnamesRE } from '../defaults';
 import type { RulesEngineBuilderHeaderProps } from '../types';
-
-// The root default consequent has no antecedent; consequent-type resolution falls back to the
-// global default for an empty group.
-const emptyAntecedent: RuleGroupTypeAny = { combinator: 'and', rules: [] };
+import { emptyAntecedent } from './emptyAntecedent';
 
 /**
  * Default header component for {@link RulesEngineBuilder}.

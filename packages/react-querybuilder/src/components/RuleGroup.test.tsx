@@ -1,4 +1,4 @@
-import type { RuleGroupICArray, RuleGroupTypeIC } from '@react-querybuilder/core';
+import type { RuleGroupICArray, RuleGroupType, RuleGroupTypeIC } from '@react-querybuilder/core';
 import {
   TestID,
   add,
@@ -543,6 +543,18 @@ it('sets default combinator when ruleGroup does not have one', () => {
       combinator="or"
     />
   );
+  expect(screen.getByTestId(TestID.combinators)).toHaveValue('and');
+});
+
+it('handles a missing combinator without cloning rules', () => {
+  const rule = { ...createRule(1), fn: () => {} };
+  render(
+    <RuleGroup
+      {...getRuleGroupProps()}
+      ruleGroup={{ rules: [rule, createRule(2)] } as unknown as RuleGroupType}
+    />
+  );
+  expect(screen.getAllByTestId(TestID.rule)).toHaveLength(2);
   expect(screen.getByTestId(TestID.combinators)).toHaveValue('and');
 });
 

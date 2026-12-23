@@ -1,5 +1,5 @@
 import type { RuleGroupTypeAny } from '@react-querybuilder/core';
-import { signatureOf, structuralSignature, unchangedSignature } from '@react-querybuilder/core';
+import { shouldCoalesce, signatureOf, unchangedSignature } from '@react-querybuilder/core';
 import type { PayloadAction, Slice } from '@reduxjs/toolkit';
 import { createSlice, original } from '@reduxjs/toolkit';
 import type { SetQueryStateAction } from '../redux/queriesSlice';
@@ -60,10 +60,7 @@ const record = (
     return;
   }
 
-  const canCoalesce =
-    sig !== structuralSignature &&
-    sig === entry.lastSig &&
-    timestamp - entry.lastAt < entry.coalesceMs;
+  const canCoalesce = shouldCoalesce(entry.lastSig, sig, entry.lastAt, timestamp, entry.coalesceMs);
 
   if (!canCoalesce) {
     entry.past.push(present);

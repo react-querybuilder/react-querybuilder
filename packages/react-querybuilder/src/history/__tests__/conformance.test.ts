@@ -323,6 +323,10 @@ describe('coalescing', () => {
     });
   });
 
+  it('does not coalesce when the clock goes backwards', () => {
+    expectConformance([type_('a'), type_('ab', -10)], queries.flat);
+  });
+
   it('agrees when a no-op edit separates two coalescing candidates', () => {
     // An edit that returns the same query object must not affect whether the changes on either
     // side of it coalesce.

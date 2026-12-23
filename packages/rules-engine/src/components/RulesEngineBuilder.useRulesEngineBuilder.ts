@@ -11,7 +11,15 @@ import {
   mergeAnyTranslations,
   prepareOptionList,
 } from '@react-querybuilder/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useInsertionEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   defaultPlaceholderLabel,
   defaultPlaceholderName,
@@ -51,6 +59,15 @@ import {
   removeRE,
   updateRE,
 } from '../utils';
+import type { ConditionOrigin } from './conditionOrigins';
+import {
+  addOrigin,
+  createOrigins,
+  moveOrigin,
+  reconcileOrigins,
+  removeOrigin,
+  resolveConditionPath,
+} from './conditionOrigins';
 
 const defaultConditionIC: REConditionIC = { antecedent: { rules: [] } };
 const defaultCondition: RECondition = { antecedent: { combinator: 'and', rules: [] } };
@@ -58,6 +75,8 @@ const returnTrue = () => true;
 // Stable empty-object default; a fresh `{}` literal default would break the
 // `translations` memo (new identity every render) and cascade into `schema`.
 const emptyObject = {} as const;
+// Avoids React 18's `useLayoutEffect` SSR warning
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 queryBuilderStore.addSlice(rulesEngineSlice);
 
@@ -228,11 +247,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   const getConsequentTypesMain = useCallback(
     (conditionPath: Path, antecedent: RuleGroupTypeAny, context?: unknown) =>
       prepareOptionList<FullConsequentTypeOption>({
-        optionList:
-          consequentTypes ??
-          getConsequentTypes?.(conditionPath, antecedent, context) ??
-          consequentTypesProp ??
-          [],
+        optionList: getConsequentTypes?.(conditionPath, antecedent, context) ?? consequentTypes,
         placeholder: {
           placeholderName: defaultPlaceholderName,
           placeholderLabel: defaultPlaceholderLabel,
@@ -240,7 +255,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         },
         autoSelectOption: autoSelectConsequentType,
       }).optionList,
-    [consequentTypesProp, getConsequentTypes, consequentTypes, autoSelectConsequentType]
+    [getConsequentTypes, consequentTypes, autoSelectConsequentType]
   );
   // #endregion
 
@@ -266,10 +281,9 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
 
   const rulesEngineSelector = useMemo(() => getRulesEngineSelectorById(reId), [reId]);
   const storeRulesEngine = useRulesEngineBuilderSelector(rulesEngineSelector);
-  const getRulesEngine = useCallback(
-    () => rulesEngineSelector(qbStore.getState()),
-    [qbStore, rulesEngineSelector]
-  );
+  // Rules engine that has been committed (or retained on unmount) but not yet synced to the store
+  const pendingRulesEngine = useRef<RulesEngineAny>(undefined);
+  const isUnmounted = useRef(false);
 
   // const fallbackRulesEngine = useMemo(() => createRulesEngine(), [createRulesEngine]);
   const fallbackRulesEngine = useMemo<RulesEngine>(
@@ -277,35 +291,74 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     []
   );
 
-  // We assume here that if the rulesEngine has an `id` property, the rulesEngine has already
-  // been prepared. If `candidateRulesEngine === rulesEngine`, the user is probably just
-  // passing back the parameter from the `onRulesEngineChange` callback.
   const candidateRulesEngine =
     rulesEngineProp ?? storeRulesEngine ?? defaultRulesEngineProp ?? fallbackRulesEngine;
-  const rootRE: RulesEngineAny = candidateRulesEngine.id
-    ? candidateRulesEngine
-    : prepareRulesEngine(candidateRulesEngine, { idGenerator });
+  // Returns the same object if already prepared, e.g. when the user passes back the parameter from
+  // the `onRulesEngineChange` callback. Memoized so that generated `id`s are stable across renders.
+  // `idGenerator` is omitted from the deps so that an inline generator doesn't regenerate them.
+  const rulesEngine = useMemo(
+    (): RulesEngineAny => prepareRulesEngine(candidateRulesEngine, { idGenerator }),
+    // oxlint-disable-next-line react/memo-dependencies, react/exhaustive-deps
+    [candidateRulesEngine]
+  );
 
-  // const [initialRulesEngine] = useState(rootRE);
-  // const rqbContext = useMemo(
-  //   () => ({ ...incomingRqbContext, initialRulesEngine }),
-  //   [incomingRqbContext, initialRulesEngine]
-  // );
+  // Last committed rules engine, i.e. the one that descendants' props are based on. Updated in an
+  // insertion effect so that it's current when descendants' layout effects run.
+  const rulesEngineRef = useRef(rulesEngine);
+  useInsertionEffect(() => {
+    rulesEngineRef.current = rulesEngine;
+  }, [rulesEngine]);
 
-  // If a new `rulesEngine` prop is passed in that doesn't match the rulesEngine in the store,
-  // update the store to match the prop _without_ calling `onRulesEngineChange`.
-  useEffect(() => {
-    if (!!rulesEngineProp && !Object.is(rulesEngineProp, storeRulesEngine)) {
-      queryBuilderDispatch(
-        _RQB_INTERNAL_dispatchThunk({
-          payload: { reId, rulesEngine: rulesEngineProp },
-          onRulesEngineChange: undefined,
-        })
-      );
+  // Also reset when only the store has changed, i.e. when the host rejected an update
+  const trackedRef = useRef<{ rulesEngine: RulesEngineAny; origins: ConditionOrigin }>(undefined);
+  useInsertionEffect(() => {
+    trackedRef.current = undefined;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [rulesEngine, storeRulesEngine]);
+
+  const getOrigins = useCallback((): ConditionOrigin => {
+    trackedRef.current ??= {
+      rulesEngine: rulesEngineRef.current,
+      origins: createOrigins(rulesEngineRef.current, []),
+    };
+    return trackedRef.current.origins;
+  }, []);
+
+  const getRulesEngine = useCallback(
+    (): RulesEngineAny =>
+      pendingRulesEngine.current ??
+      rulesEngineSelector(qbStore.getState()) ??
+      // Store is empty until the mount effect runs
+      rulesEngineRef.current,
+    [qbStore, rulesEngineSelector]
+  );
+
+  // If the prepared rules engine doesn't match the one in the store (usually because a new
+  // `rulesEngine` prop was passed in), update the store _without_ calling `onRulesEngineChange`.
+  // Descendants' effects run before this component's, so the replacement is exposed to them in an
+  // insertion effect (which precedes all layout effects, but can't dispatch) and then stored in a
+  // layout effect (which precedes all passive effects). If a descendant dispatches an update in
+  // between, that update is already based on the replacement and must not be overwritten.
+  // Initial seeding is left to the mount effect below.
+  useInsertionEffect(() => {
+    if (storeRulesEngine && rulesEngine !== storeRulesEngine) {
+      pendingRulesEngine.current = rulesEngine;
     }
-  }, [rulesEngineProp, reId, storeRulesEngine, queryBuilderDispatch]);
+  }, [rulesEngine, storeRulesEngine]);
+  useIsomorphicLayoutEffect(() => {
+    isUnmounted.current = false;
+    const pending = pendingRulesEngine.current;
+    if (!pending) return;
+    pendingRulesEngine.current = undefined;
+    queryBuilderDispatch(
+      _RQB_INTERNAL_dispatchThunk({
+        payload: { reId, rulesEngine: pending },
+        onRulesEngineChange: undefined,
+      })
+    );
+  }, [rulesEngine, reId, storeRulesEngine, queryBuilderDispatch]);
 
-  const antecedent1 = rootRE.conditions[0]?.antecedent;
+  const antecedent1 = rulesEngine.conditions[0]?.antecedent;
   const independentCombinators = useMemo(() => isRuleGroupTypeIC(antecedent1), [antecedent1]);
 
   const hasRunMountRulesEngineChange = useRef(false);
@@ -314,7 +367,8 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     hasRunMountRulesEngineChange.current = true;
     queryBuilderDispatch(
       _RQB_INTERNAL_dispatchThunk({
-        payload: { reId, rulesEngine: rootRE },
+        // Descendants' effects may have already dispatched an update
+        payload: { reId, rulesEngine: getRulesEngine() },
         onRulesEngineChange:
           // Leave `onRulesEngineChange` undefined if `enableMountRulesEngineChange` is disabled
           enableMountRulesEngineChange && typeof onRulesEngineChange === 'function'
@@ -322,7 +376,24 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
             : undefined,
       })
     );
-  }, [enableMountRulesEngineChange, onRulesEngineChange, reId, queryBuilderDispatch, rootRE]);
+  }, [
+    enableMountRulesEngineChange,
+    getRulesEngine,
+    onRulesEngineChange,
+    reId,
+    queryBuilderDispatch,
+  ]);
+
+  // Remove this instance's state from the store on unmount. Keep it as pending so that the layout
+  // effect above restores it, including any updates, after StrictMode's simulated unmount.
+  useEffect(
+    () => () => {
+      pendingRulesEngine.current = getRulesEngine();
+      isUnmounted.current = true;
+      queryBuilderDispatch(rulesEngineSlice.actions.unsetRulesEngineState({ reId }));
+    },
+    [getRulesEngine, queryBuilderDispatch, reId]
+  );
 
   /**
    * Updates the redux-based rulesEngine, then calls `onRulesEngineChange` with the updated
@@ -332,6 +403,22 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
    */
   const dispatchRulesEngine = useCallback(
     (newRulesEngine: RulesEngineAny) => {
+      const origins = getOrigins();
+      const { rulesEngine: trackedRulesEngine } = trackedRef.current!;
+      // Condition methods have already tracked their own changes
+      if (newRulesEngine !== trackedRulesEngine) {
+        trackedRef.current = {
+          rulesEngine: newRulesEngine,
+          origins: reconcileOrigins(origins, trackedRulesEngine, newRulesEngine),
+        };
+      }
+      // Don't put state back in the store after unmount
+      if (isUnmounted.current) {
+        pendingRulesEngine.current = newRulesEngine;
+        onRulesEngineChange?.(newRulesEngine as RulesEngine);
+        return;
+      }
+      pendingRulesEngine.current = undefined;
       queryBuilderDispatch(
         _RQB_INTERNAL_dispatchThunk({
           payload: { reId, rulesEngine: newRulesEngine },
@@ -339,37 +426,42 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         })
       );
     },
-    [onRulesEngineChange, reId, queryBuilderDispatch]
+    [getOrigins, onRulesEngineChange, reId, queryBuilderDispatch]
   );
-
-  const rulesEngine = useMemo(() => (rootRE.id ? rootRE : prepareRulesEngine(rootRE)), [rootRE]);
   // #endregion
 
   // #region Actions
   const onChange = useCallback(
     (conditions: REConditionCascade<RG>) => {
-      const newRE = { ...rootRE, conditions } as RulesEngine;
+      const reLocal = getRulesEngine();
+      const newRE = { ...reLocal, conditions } as RulesEngine;
       dispatchRulesEngine(newRE);
     },
-    [dispatchRulesEngine, rootRE]
+    [dispatchRulesEngine, getRulesEngine]
   );
 
   const onDefaultConsequentChange = useCallback(
     (defaultConsequent?: Consequent) => {
-      const newRE = { ...rootRE, defaultConsequent };
+      const reLocal = getRulesEngine();
+      const newRE = { ...reLocal, defaultConsequent };
       dispatchRulesEngine(newRE);
     },
-    [dispatchRulesEngine, rootRE]
+    [dispatchRulesEngine, getRulesEngine]
   );
 
   const addCondition = useCallback(
     (
-      parentConditionPath: Path,
+      renderedParentPath: Path,
       condition: REConditionAny = independentCombinators ? defaultConditionIC : defaultCondition
     ) => {
-      const reLocal = getRulesEngineSelectorById(reId)(qbStore.getState());
-      // v8 ignore if
-      if (!reLocal) return;
+      const reLocal = getRulesEngine();
+      const origins = getOrigins();
+      const parentConditionPath = resolveConditionPath(
+        renderedParentPath,
+        rulesEngineRef.current,
+        origins
+      );
+      if (!parentConditionPath) return;
       // if (pathIsDisabled(parentConditionPath, reLocal) || rulesEngineDisabled) {
       //   log({ reId, type: LogType.parentPathDisabled, condition, parentConditionPath, rulesEngine: reLocal });
       //   return;
@@ -380,18 +472,29 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         return;
       }
       const newCondition = nextCondition === true ? condition : nextCondition;
+      const newConditionPath = [
+        ...parentConditionPath,
+        findConditionPath(parentConditionPath, reLocal)?.conditions?.length ?? 0,
+      ];
       const conditionToAdd =
         addConsequentToNewConditions && !newCondition.consequent
           ? {
               ...newCondition,
               consequent: {
-                type: getDefaultConsequentType(parentConditionPath, newCondition.antecedent),
+                type: getDefaultConsequentType(newConditionPath, newCondition.antecedent),
               },
             }
           : newCondition;
       const newRulesEngine = addRE(reLocal, conditionToAdd, parentConditionPath, {
         idGenerator,
       });
+      const addedCondition = findConditionPath(newConditionPath, newRulesEngine);
+      if (addedCondition) {
+        trackedRef.current = {
+          rulesEngine: newRulesEngine,
+          origins: addOrigin(origins, parentConditionPath, addedCondition as REConditionAny),
+        };
+      }
       // log({ reId, type: LogType.add, rulesEngine: reLocal, newRulesEngine, newCondition, parentConditionPath });
       dispatchRulesEngine(newRulesEngine);
     },
@@ -399,19 +502,20 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
       addConsequentToNewConditions,
       dispatchRulesEngine,
       getDefaultConsequentType,
+      getOrigins,
+      getRulesEngine,
       idGenerator,
       independentCombinators,
       onAddCondition,
-      qbStore,
-      reId,
     ]
   );
 
   const removeCondition = useCallback(
-    (conditionPath: Path) => {
-      const reLocal = getRulesEngineSelectorById(reId)(qbStore.getState());
-      // v8 ignore if
-      if (!reLocal) return;
+    (renderedPath: Path) => {
+      const reLocal = getRulesEngine();
+      const origins = getOrigins();
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, origins);
+      if (!conditionPath) return;
       // if (pathIsDisabled(path, reLocal) || rulesEngineDisabled) {
       //   log({ reId, type: LogType.pathDisabled, path, rulesEngine: reLocal });
       //   return;
@@ -422,20 +526,28 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         if (onRemoveCondition(condition as REConditionAny, conditionPath, reLocal)) {
           const newRE = removeRE(reLocal, conditionPath);
           // log({ reId, type: LogType.remove, rulesEngine: reLocal, newRE, path: conditionPath, condition });
+          // Root can't be removed
+          if (newRE !== reLocal) {
+            trackedRef.current = {
+              rulesEngine: newRE,
+              origins: removeOrigin(origins, conditionPath),
+            };
+          }
           dispatchRulesEngine(newRE);
         } //else {
         //   log({ reId, type: LogType.onRemoveFalse, condition, path: conditionPath, rulesEngine: reLocal });
         // }
       }
     },
-    [dispatchRulesEngine, onRemoveCondition, reId, qbStore]
+    [dispatchRulesEngine, getOrigins, getRulesEngine, onRemoveCondition]
   );
 
   const moveCondition = useCallback(
-    (conditionPath: Path, direction: 'up' | 'down') => {
-      const reLocal = getRulesEngineSelectorById(reId)(qbStore.getState());
-      // v8 ignore if
-      if (!reLocal) return;
+    (renderedPath: Path, direction: 'up' | 'down') => {
+      const reLocal = getRulesEngine();
+      const origins = getOrigins();
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, origins);
+      if (!conditionPath) return;
       const condition = findConditionPath(conditionPath, reLocal);
       // v8 ignore else
       if (condition) {
@@ -448,18 +560,33 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
           newRE
         );
         if (!nextRE) return;
+        // No-op at the first/last position
+        if (newRE !== reLocal) {
+          trackedRef.current = {
+            rulesEngine: newRE,
+            origins: moveOrigin(origins, conditionPath, direction),
+          };
+        }
         dispatchRulesEngine(nextRE === true ? newRE : nextRE);
       }
     },
-    [dispatchRulesEngine, onMoveCondition, reId, qbStore]
+    [dispatchRulesEngine, getOrigins, getRulesEngine, onMoveCondition]
   );
 
   const updateCondition = useCallback(
-    (conditionPath: Path, property: string, value: unknown) => {
-      const newRE = updateRE(rulesEngine, property, value, conditionPath);
+    (renderedPath: Path, property: string, value: unknown) => {
+      const reLocal = getRulesEngine();
+      const origins = getOrigins();
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, origins);
+      if (!conditionPath) return;
+      const newRE = updateRE(reLocal, property, value, conditionPath);
+      // Nested query builders report their unchanged query on mount
+      if (newRE === reLocal) return;
+      // Other properties don't affect the structure
+      if (property !== 'conditions') trackedRef.current = { rulesEngine: newRE, origins };
       dispatchRulesEngine(newRE);
     },
-    [dispatchRulesEngine, rulesEngine]
+    [dispatchRulesEngine, getOrigins, getRulesEngine]
   );
   // #endregion
 

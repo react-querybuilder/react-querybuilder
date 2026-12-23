@@ -2,6 +2,7 @@ import type { Path, RuleGroupTypeAny } from '@react-querybuilder/core';
 import * as React from 'react';
 import { usePathsMemo } from 'react-querybuilder';
 import type { ConditionCascadeProps, Consequent } from '../types';
+import { emptyAntecedent } from './emptyAntecedent';
 
 // TODO: Temporary until disabled/etc. are implemented
 const disabledPaths: Path[] = [];
@@ -22,8 +23,15 @@ export const ConditionCascade: React.MemoExoticComponent<
     consequentTypes,
     autoSelectConsequentType,
     allowDefaultConsequents,
+    getConsequentTypes,
     components: { conditionBuilder: ConditionBuilder, consequentBuilder: ConsequentBuilder },
   } = schema;
+
+  const showDefaultConsequent = allowDefaultConsequents && !!defaultConsequent;
+  const defaultConsequentTypes = React.useMemo(
+    () => (showDefaultConsequent ? getConsequentTypes(conditionPath, emptyAntecedent) : undefined),
+    [conditionPath, getConsequentTypes, showDefaultConsequent]
+  );
 
   const onDefaultConsequentChange = React.useCallback(
     (defConsequent?: Consequent) =>
@@ -60,12 +68,12 @@ export const ConditionCascade: React.MemoExoticComponent<
           />
         );
       })}
-      {allowDefaultConsequents && defaultConsequent && (
+      {showDefaultConsequent && (
         <ConsequentBuilder
           key="defaultConsequent"
           conditionPath={conditionPath}
           schema={schema}
-          consequentTypes={consequentTypes}
+          consequentTypes={defaultConsequentTypes}
           consequent={defaultConsequent}
           standalone
           onConsequentChange={onDefaultConsequentChange}
