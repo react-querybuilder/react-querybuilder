@@ -53,26 +53,38 @@ describe('useRulesEngineBuilder callbacks', () => {
     }
   );
 
-  it('accepts updates before the store is seeded', () => {
-    const onRulesEngineChange = vi.fn<(re: RulesEngine) => void>();
-    renderHook(
-      () => {
-        const { onChange, onDefaultConsequentChange } = useRulesEngineBuilder({
-          defaultRulesEngine: { id: 'root', conditions: [] },
-          enableMountRulesEngineChange: false,
-          onRulesEngineChange,
-        });
-        React.useLayoutEffect(() => {
-          onChange(conditions);
-          onDefaultConsequentChange(defaultConsequent);
-        }, [onChange, onDefaultConsequentChange]);
-      },
-      { wrapper }
-    );
-    expect(onRulesEngineChange).toHaveBeenLastCalledWith({
-      id: 'root',
-      conditions,
-      defaultConsequent,
+  describe.each([false, true])('before the store is seeded (StrictMode: %s)', strict => {
+    it.each([false, true])('retains updates (mount change: %s)', enableMountRulesEngineChange => {
+      const onRulesEngineChange = vi.fn<(re: RulesEngine) => void>();
+      const { result } = renderHook(
+        () => {
+          const re = useRulesEngineBuilder({
+            defaultRulesEngine: { id: 'root', conditions: [] },
+            enableMountRulesEngineChange,
+            onRulesEngineChange,
+          });
+          const { onChange, onDefaultConsequentChange } = re;
+          const hasRun = React.useRef(false);
+          React.useLayoutEffect(() => {
+            // Run once so StrictMode's second pass can't mask a lost update
+            if (hasRun.current) return;
+            hasRun.current = true;
+            onChange(conditions);
+            onDefaultConsequentChange(defaultConsequent);
+          }, [onChange, onDefaultConsequentChange]);
+          return re;
+        },
+        {
+          wrapper: strict
+            ? ({ children }) => <React.StrictMode>{wrapper({ children })}</React.StrictMode>
+            : wrapper,
+        }
+      );
+      const expected = { id: 'root', conditions, defaultConsequent };
+      expect(onRulesEngineChange).toHaveBeenCalledTimes(enableMountRulesEngineChange ? 3 : 2);
+      expect(onRulesEngineChange).toHaveBeenLastCalledWith(expected);
+      expect(result.current.rulesEngine).toEqual(expected);
+      expect(result.current.schema.getRulesEngine()).toEqual(expected);
     });
   });
 });

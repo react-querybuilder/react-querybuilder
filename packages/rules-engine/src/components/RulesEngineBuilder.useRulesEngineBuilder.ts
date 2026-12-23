@@ -272,7 +272,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
 
   const rulesEngineSelector = useMemo(() => getRulesEngineSelectorById(reId), [reId]);
   const storeRulesEngine = useRulesEngineBuilderSelector(rulesEngineSelector);
-  // Replacement rules engine that has been committed but not yet synced to the store
+  // Rules engine that has been committed (or retained on unmount) but not yet synced to the store
   const pendingRulesEngine = useRef<RulesEngineAny>(undefined);
   const getRulesEngine = useCallback(
     () => pendingRulesEngine.current ?? rulesEngineSelector(qbStore.getState()),
@@ -335,7 +335,8 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     hasRunMountRulesEngineChange.current = true;
     queryBuilderDispatch(
       _RQB_INTERNAL_dispatchThunk({
-        payload: { reId, rulesEngine },
+        // Descendants' effects may have already dispatched an update
+        payload: { reId, rulesEngine: getRulesEngine() ?? rulesEngine },
         onRulesEngineChange:
           // Leave `onRulesEngineChange` undefined if `enableMountRulesEngineChange` is disabled
           enableMountRulesEngineChange && typeof onRulesEngineChange === 'function'
@@ -343,30 +344,30 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
             : undefined,
       })
     );
-  }, [enableMountRulesEngineChange, onRulesEngineChange, reId, queryBuilderDispatch, rulesEngine]);
+  }, [
+    enableMountRulesEngineChange,
+    getRulesEngine,
+    onRulesEngineChange,
+    reId,
+    queryBuilderDispatch,
+    rulesEngine,
+  ]);
 
-  // Ref keeps `rulesEngine` out of the deps of the teardown effect and change callbacks
+  // Ref keeps `rulesEngine` out of the deps of the change callbacks
   const rulesEngineRef = useRef(rulesEngine);
   useEffect(() => {
     rulesEngineRef.current = rulesEngine;
   }, [rulesEngine]);
 
-  // Remove this instance's state from the store on unmount.
-  useEffect(() => {
-    // Re-seed after StrictMode's simulated unmount; the mount effect above only dispatches once.
-    if (!getRulesEngine()) {
-      queryBuilderDispatch(
-        _RQB_INTERNAL_dispatchThunk({
-          payload: { reId, rulesEngine: rulesEngineRef.current },
-          onRulesEngineChange: undefined,
-        })
-      );
-    }
-
-    return () => {
+  // Remove this instance's state from the store on unmount. Keep it as pending so that the layout
+  // effect above restores it, including any updates, after StrictMode's simulated unmount.
+  useEffect(
+    () => () => {
+      pendingRulesEngine.current = getRulesEngine();
       queryBuilderDispatch(rulesEngineSlice.actions.unsetRulesEngineState({ reId }));
-    };
-  }, [getRulesEngine, queryBuilderDispatch, reId]);
+    },
+    [getRulesEngine, queryBuilderDispatch, reId]
+  );
 
   /**
    * Updates the redux-based rulesEngine, then calls `onRulesEngineChange` with the updated
