@@ -118,6 +118,66 @@ describe('generated ids', () => {
     expect(onChange.mock.calls[0][0].conditions[0].id).toBe(ids[0]);
     expect(probe.ids).toEqual(ids);
   });
+
+  it('prepares conditions without ids when the root has an id', () => {
+    const { probe, components } = makeProbe();
+    const onChange = vi.fn<(re: RulesEngine) => void>();
+    const [parent, sibling] = makeRE('log', 'warn').conditions;
+    render(
+      <Controlled
+        initial={{
+          id: 'root',
+          conditions: [{ ...parent, id: 'c0', conditions: makeRE('log').conditions }, sibling],
+        }}
+        onChange={onChange}
+        components={components}
+      />
+    );
+    const [re] = onChange.mock.calls[0];
+    expect(re.id).toBe('root');
+    expect(re.conditions[0].id).toBe('c0');
+    expect(re.conditions[0].conditions?.[0].id).toBeTruthy();
+    expect(re.conditions[1].id).toBeTruthy();
+    expect(probe.ids).toEqual(re.conditions.map(c => c.id));
+  });
+
+  it('retains generated ids after an unprepared rules engine is dispatched', () => {
+    const { probe, components } = makeProbe();
+    render(<RulesEngineBuilder defaultRulesEngine={makeRE('log')} components={components} />);
+    act(() => probe.schema.dispatchRulesEngine({ id: 'root', ...makeRE('log', 'warn') }));
+    const ids = [...probe.ids];
+    expect(ids).toHaveLength(2);
+    expect(ids.every(Boolean)).toBe(true);
+    act(() => probe.schema.updateCondition([0], 'consequent', { type: 'warn' }));
+    expect(probe.ids).toEqual(ids);
+  });
+
+  it('does not replace a prepared rules engine containing match modes', () => {
+    const re: RulesEngine = {
+      id: 'root',
+      conditions: [
+        {
+          id: 'c0',
+          antecedent: {
+            id: 'g0',
+            combinator: 'and',
+            rules: [
+              {
+                id: 'r0',
+                field: 'f',
+                operator: '=',
+                match: { mode: 'all' },
+                value: { id: 'g1', combinator: 'and', rules: [] },
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const { components } = makeProbe();
+    render(<RulesEngineBuilder defaultRulesEngine={re} components={components} />);
+    expect(storedREs()[0]).toBe(re);
+  });
 });
 
 describe('updateCondition', () => {
@@ -185,6 +245,70 @@ describe('updateCondition', () => {
     for (const [re] of onChange.mock.calls) {
       expect(re.conditions.map(c => c.consequent?.type)).toEqual(['warn', 'warn', 'warn']);
     }
+  });
+
+  it.each(['layout', 'passive'])(
+    'bases updates from child %s effects on the replacement rules engine',
+    effectType => {
+      const useTestEffect = effectType === 'layout' ? React.useLayoutEffect : React.useEffect;
+      const Body = ({ condition, conditionPath, schema }: ConditionProps) => {
+        const type = condition.consequent?.type;
+        useTestEffect(() => {
+          if (type?.startsWith('new')) {
+            schema.updateCondition(conditionPath, 'consequent', { type: `updated-${type}` });
+          }
+        }, [conditionPath, schema, type]);
+        return null;
+      };
+      const components = { conditionBuilderBody: Body };
+      const onChange = vi.fn<(re: RulesEngine) => void>();
+      let replace: (re: RulesEngine) => void = () => {};
+      const Wrapper = () => {
+        const [re, setRE] = React.useState(() => makeRE('old', 'old'));
+        replace = setRE;
+        const onRulesEngineChange = React.useCallback((next: RulesEngine) => {
+          onChange(next);
+          setRE(next);
+        }, []);
+        return (
+          <RulesEngineBuilder
+            rulesEngine={re}
+            onRulesEngineChange={onRulesEngineChange}
+            components={components}
+          />
+        );
+      };
+      render(<Wrapper />);
+      onChange.mockClear();
+      act(() => replace(makeRE('new0', 'new1', 'new2')));
+      const typesOf = (re: RulesEngine) => re.conditions.map(c => c.consequent?.type);
+      expect(onChange.mock.calls.map(([re]) => typesOf(re))).toEqual([
+        ['updated-new0', 'new1', 'new2'],
+        ['updated-new0', 'updated-new1', 'new2'],
+        ['updated-new0', 'updated-new1', 'updated-new2'],
+      ]);
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual([
+        'updated-new0',
+        'updated-new1',
+        'updated-new2',
+      ]);
+    }
+  );
+
+  it('restores the prop when an update made during replacement is rejected', () => {
+    const Body = ({ condition, conditionPath, schema }: ConditionProps) => {
+      const type = condition.consequent?.type;
+      React.useLayoutEffect(() => {
+        if (type === 'new') schema.updateCondition(conditionPath, 'consequent', { type: 'child' });
+      }, [conditionPath, schema, type]);
+      return null;
+    };
+    const components = { conditionBuilderBody: Body };
+    const { rerender } = render(
+      <RulesEngineBuilder rulesEngine={makeRE('old')} components={components} />
+    );
+    rerender(<RulesEngineBuilder rulesEngine={makeRE('new')} components={components} />);
+    expect(storedREs()[0].conditions[0].consequent?.type).toBe('new');
   });
 });
 

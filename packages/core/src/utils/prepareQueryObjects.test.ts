@@ -34,6 +34,17 @@ describe('prepareRule', () => {
     expect(preparedRule.value.rules[0].id).toMatch(uuidV4regex);
   });
 
+  it('should return the same object if already prepared', () => {
+    const rule: RuleType = {
+      id: 'r-12345',
+      field: 'f',
+      operator: '=',
+      match: { mode: 'all' },
+      value: { id: 'g-12345', combinator: 'and', rules: [] },
+    };
+    expect(prepareRule(rule)).toBe(rule);
+  });
+
   it('should preserve meta property', () => {
     const meta = { subject: '?person', tripleRole: 'pattern' as const };
     const preparedRule = prepareRule({ field: 'foaf:name', operator: '=', value: 'Test', meta });

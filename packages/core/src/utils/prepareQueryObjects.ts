@@ -25,16 +25,17 @@ export const prepareRule = (
   { idGenerator = generateID }: PreparerOptions = {}
 ): RuleType => {
   const needsId = !rule.id;
-  const hasMatchMode = processMatchMode(rule);
+  const value = processMatchMode(rule) ? prepareRuleGroup(rule.value, { idGenerator }) : rule.value;
+  const valueChanged = value !== rule.value;
 
-  if (!needsId && !hasMatchMode) {
+  if (!needsId && !valueChanged) {
     return rule;
   }
 
   return {
     ...rule,
     ...(needsId && { id: idGenerator() }),
-    ...(hasMatchMode && { value: prepareRuleGroup(rule.value, { idGenerator }) }),
+    ...(valueChanged && { value }),
   };
 };
 
