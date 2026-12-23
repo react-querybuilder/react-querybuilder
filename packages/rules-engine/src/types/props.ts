@@ -58,7 +58,9 @@ export interface SchemaRE {
    * Adds a condition to the one rendered at `parentConditionPath`.
    *
    * For this and the other `*Condition` methods, paths are relative to the last render. If the
-   * condition has been moved since then, the change follows it; if removed, the change is ignored.
+   * condition has been moved since then, the change follows it. If it has been removed, the change
+   * is ignored unless a condition added since then is now at that path, in which case the change
+   * applies to the new condition.
    */
   addCondition: (parentConditionPath: Path, condition?: REConditionAny) => void;
   /** Removes the condition rendered at `conditionPath`. */

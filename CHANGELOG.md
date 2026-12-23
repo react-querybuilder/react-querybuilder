@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Controlled `RulesEngineBuilder` with a rules engine lacking `id`s no longer generates new `id`s on every render, which caused an infinite loop in React 18.
   - Conditions lacking `id`s are now assigned them even if the rules engine itself has an `id`.
   - Multiple updates in the same tick no longer overwrite each other, including those made with `onChange` and `onDefaultConsequentChange` from `useRulesEngineBuilder`.
-  - `addCondition`, `removeCondition`, `moveCondition`, and `updateCondition` from `schema` apply to the condition rendered at the given path even if it was moved earlier in the same tick, and are ignored if it was removed.
+  - `addCondition`, `removeCondition`, `moveCondition`, and `updateCondition` from `schema` apply to the condition rendered at the given path even if it was moved earlier in the same tick. If it was removed, they are ignored unless a newly added condition is now at that path.
   - `updateCondition` no longer triggers `onRulesEngineChange` when the value is unchanged.
   - Changes made with `schema` methods from a custom component's layout effect on mount are no longer ignored or overwritten, and `getRulesEngine` no longer returns `undefined` there.
   - Updates dispatched from a custom component's layout effect no longer revert a newly supplied `rulesEngine` prop.
