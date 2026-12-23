@@ -53,13 +53,21 @@ import type {
 import {
   addRE,
   findConditionPath,
-  getConditionPathOfID,
   mergeClassnamesRE,
   moveRE,
   prepareRulesEngine,
   removeRE,
   updateRE,
 } from '../utils';
+import type { ConditionOrigin } from './conditionOrigins';
+import {
+  addOrigin,
+  createOrigins,
+  moveOrigin,
+  reconcileOrigins,
+  removeOrigin,
+  resolveConditionPath,
+} from './conditionOrigins';
 
 const defaultConditionIC: REConditionIC = { antecedent: { rules: [] } };
 const defaultCondition: RECondition = { antecedent: { combinator: 'and', rules: [] } };
@@ -71,56 +79,6 @@ const emptyObject = {} as const;
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 queryBuilderStore.addSlice(rulesEngineSlice);
-
-// Ignores the root in case a condition has the same `id`
-const getNonRootPathOfID = (id: string, re: RulesEngineAny) =>
-  getConditionPathOfID(id, { ...re, id: undefined } as RulesEngineAny);
-
-/** Condition `id` changes since the last render. */
-interface IDChanges {
-  /** `id`s of added conditions, even if a condition with the same `id` was rendered. */
-  added: Set<string | undefined>;
-  /** Current `id`s of conditions with updated `id`s, mapped to their rendered `id`s. */
-  renamed: Map<string, string>;
-}
-
-const createIDChanges = (): IDChanges => ({ added: new Set(), renamed: new Map() });
-
-const trackRename = ({ added, renamed }: IDChanges, oldID: string, newID: string) => {
-  const renderedID = renamed.get(oldID) ?? oldID;
-  renamed.delete(oldID);
-  renamed.set(newID, renderedID);
-  if (added.delete(oldID)) added.add(newID);
-};
-
-/**
- * Resolves a path from the `rendered` rules engine to the same condition's path in the `latest`
- * one, which may have changed since. Returns `null` if the condition has been removed.
- */
-const resolveConditionPath = (
-  path: Path,
-  rendered: RulesEngineAny,
-  latest: RulesEngineAny,
-  { added, renamed }: IDChanges
-): Path | null => {
-  const renderedID = path.length > 0 ? findConditionPath(path, rendered)?.id : undefined;
-  // Root or new condition
-  if (!renderedID) return path;
-  const id = [...renamed].find(([, r]) => r === renderedID)?.[0] ?? renderedID;
-  const occupant = findConditionPath(path, latest);
-  // Not moved
-  if (occupant?.id === id) return path;
-  const movedPath = getNonRootPathOfID(id, latest);
-  if (movedPath) return movedPath;
-  if (!occupant) return null;
-  // If the condition now at `path` wasn't rendered, or it (or an ancestor) was added since, then
-  // `path` must refer to that one
-  const isNew =
-    !occupant.id ||
-    !getNonRootPathOfID(renamed.get(occupant.id) ?? occupant.id, rendered) ||
-    path.some((_, i) => added.has(findConditionPath(path.slice(0, i + 1), latest)?.id));
-  return isNew ? path : null;
-};
 
 /**
  * Prepares and manages state for {@link RulesEngineBuilder}.
@@ -352,11 +310,19 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   }, [rulesEngine]);
 
   // Also reset when only the store has changed, i.e. when the host rejected an update
-  const idChanges = useRef(createIDChanges());
+  const trackedRef = useRef<{ rulesEngine: RulesEngineAny; origins: ConditionOrigin }>(undefined);
   useInsertionEffect(() => {
-    idChanges.current = createIDChanges();
+    trackedRef.current = undefined;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies
   }, [rulesEngine, storeRulesEngine]);
+
+  const getOrigins = useCallback((): ConditionOrigin => {
+    trackedRef.current ??= {
+      rulesEngine: rulesEngineRef.current,
+      origins: createOrigins(rulesEngineRef.current, []),
+    };
+    return trackedRef.current.origins;
+  }, []);
 
   const getRulesEngine = useCallback(
     (): RulesEngineAny =>
@@ -437,6 +403,15 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
    */
   const dispatchRulesEngine = useCallback(
     (newRulesEngine: RulesEngineAny) => {
+      const origins = getOrigins();
+      const { rulesEngine: trackedRulesEngine } = trackedRef.current!;
+      // Condition methods have already tracked their own changes
+      if (newRulesEngine !== trackedRulesEngine) {
+        trackedRef.current = {
+          rulesEngine: newRulesEngine,
+          origins: reconcileOrigins(origins, trackedRulesEngine, newRulesEngine),
+        };
+      }
       // Don't put state back in the store after unmount
       if (isUnmounted.current) {
         pendingRulesEngine.current = newRulesEngine;
@@ -451,7 +426,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         })
       );
     },
-    [onRulesEngineChange, reId, queryBuilderDispatch]
+    [getOrigins, onRulesEngineChange, reId, queryBuilderDispatch]
   );
   // #endregion
 
@@ -480,11 +455,11 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
       condition: REConditionAny = independentCombinators ? defaultConditionIC : defaultCondition
     ) => {
       const reLocal = getRulesEngine();
+      const origins = getOrigins();
       const parentConditionPath = resolveConditionPath(
         renderedParentPath,
         rulesEngineRef.current,
-        reLocal,
-        idChanges.current
+        origins
       );
       if (!parentConditionPath) return;
       // if (pathIsDisabled(parentConditionPath, reLocal) || rulesEngineDisabled) {
@@ -513,7 +488,13 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
       const newRulesEngine = addRE(reLocal, conditionToAdd, parentConditionPath, {
         idGenerator,
       });
-      idChanges.current.added.add(findConditionPath(newConditionPath, newRulesEngine)?.id);
+      const addedCondition = findConditionPath(newConditionPath, newRulesEngine);
+      if (addedCondition) {
+        trackedRef.current = {
+          rulesEngine: newRulesEngine,
+          origins: addOrigin(origins, parentConditionPath, addedCondition as REConditionAny),
+        };
+      }
       // log({ reId, type: LogType.add, rulesEngine: reLocal, newRulesEngine, newCondition, parentConditionPath });
       dispatchRulesEngine(newRulesEngine);
     },
@@ -521,6 +502,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
       addConsequentToNewConditions,
       dispatchRulesEngine,
       getDefaultConsequentType,
+      getOrigins,
       getRulesEngine,
       idGenerator,
       independentCombinators,
@@ -531,12 +513,8 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   const removeCondition = useCallback(
     (renderedPath: Path) => {
       const reLocal = getRulesEngine();
-      const conditionPath = resolveConditionPath(
-        renderedPath,
-        rulesEngineRef.current,
-        reLocal,
-        idChanges.current
-      );
+      const origins = getOrigins();
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, origins);
       if (!conditionPath) return;
       // if (pathIsDisabled(path, reLocal) || rulesEngineDisabled) {
       //   log({ reId, type: LogType.pathDisabled, path, rulesEngine: reLocal });
@@ -548,24 +526,27 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
         if (onRemoveCondition(condition as REConditionAny, conditionPath, reLocal)) {
           const newRE = removeRE(reLocal, conditionPath);
           // log({ reId, type: LogType.remove, rulesEngine: reLocal, newRE, path: conditionPath, condition });
+          // Root can't be removed
+          if (newRE !== reLocal) {
+            trackedRef.current = {
+              rulesEngine: newRE,
+              origins: removeOrigin(origins, conditionPath),
+            };
+          }
           dispatchRulesEngine(newRE);
         } //else {
         //   log({ reId, type: LogType.onRemoveFalse, condition, path: conditionPath, rulesEngine: reLocal });
         // }
       }
     },
-    [dispatchRulesEngine, getRulesEngine, onRemoveCondition]
+    [dispatchRulesEngine, getOrigins, getRulesEngine, onRemoveCondition]
   );
 
   const moveCondition = useCallback(
     (renderedPath: Path, direction: 'up' | 'down') => {
       const reLocal = getRulesEngine();
-      const conditionPath = resolveConditionPath(
-        renderedPath,
-        rulesEngineRef.current,
-        reLocal,
-        idChanges.current
-      );
+      const origins = getOrigins();
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, origins);
       if (!conditionPath) return;
       const condition = findConditionPath(conditionPath, reLocal);
       // v8 ignore else
@@ -579,32 +560,33 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
           newRE
         );
         if (!nextRE) return;
+        // No-op at the first/last position
+        if (newRE !== reLocal) {
+          trackedRef.current = {
+            rulesEngine: newRE,
+            origins: moveOrigin(origins, conditionPath, direction),
+          };
+        }
         dispatchRulesEngine(nextRE === true ? newRE : nextRE);
       }
     },
-    [dispatchRulesEngine, getRulesEngine, onMoveCondition]
+    [dispatchRulesEngine, getOrigins, getRulesEngine, onMoveCondition]
   );
 
   const updateCondition = useCallback(
     (renderedPath: Path, property: string, value: unknown) => {
       const reLocal = getRulesEngine();
-      const conditionPath = resolveConditionPath(
-        renderedPath,
-        rulesEngineRef.current,
-        reLocal,
-        idChanges.current
-      );
+      const origins = getOrigins();
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, origins);
       if (!conditionPath) return;
       const newRE = updateRE(reLocal, property, value, conditionPath);
       // Nested query builders report their unchanged query on mount
       if (newRE === reLocal) return;
-      if (property === 'id' && conditionPath.length > 0) {
-        const oldID = findConditionPath(conditionPath, reLocal)?.id;
-        if (oldID && typeof value === 'string') trackRename(idChanges.current, oldID, value);
-      }
+      // Other properties don't affect the structure
+      if (property !== 'conditions') trackedRef.current = { rulesEngine: newRE, origins };
       dispatchRulesEngine(newRE);
     },
-    [dispatchRulesEngine, getRulesEngine]
+    [dispatchRulesEngine, getOrigins, getRulesEngine]
   );
   // #endregion
 

@@ -4,7 +4,7 @@ import * as React from 'react';
 import { queryBuilderStore } from 'react-querybuilder';
 import type { RqbState } from '../redux/types';
 import type { ConditionProps, RulesEngine, RulesEngineProps, SchemaRE } from '../types';
-import { removeRE } from '../utils';
+import { removeRE, updateRE } from '../utils';
 import { RulesEngineBuilder } from './RulesEngineBuilder';
 
 const consequentTypes = [
@@ -422,6 +422,119 @@ describe('updateCondition', () => {
       });
       expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'edited']);
       expect(storedREs()[0]).not.toHaveProperty('consequent');
+    });
+
+    it('follows a rendered condition when an added one reuses its old id', () => {
+      const { probe, components } = makeProbe();
+      const initial = makeRE('a');
+      initial.conditions[0].id = 'a';
+      render(<RulesEngineBuilder defaultRulesEngine={initial} components={components} />);
+      act(() => {
+        probe.schema.updateCondition([0], 'id', 'x');
+        probe.schema.addCondition([], { ...makeRE('c').conditions[0], id: 'a' });
+        probe.schema.updateCondition([1], 'id', 'y');
+        probe.schema.updateCondition([0], 'id', 'z');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['edited', 'c']);
+    });
+
+    it('ignores an update to a removed condition when its id is reused at another path', () => {
+      const { probe, components } = makeProbe();
+      const initial = makeRE('a', 'b');
+      initial.conditions[0].id = 'a';
+      render(<RulesEngineBuilder defaultRulesEngine={initial} components={components} />);
+      act(() => {
+        probe.schema.removeCondition([0]);
+        probe.schema.addCondition([], { ...makeRE('c').conditions[0], id: 'a' });
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'c']);
+    });
+
+    it('follows a moved condition after its id is cleared', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.updateCondition([0], 'id', undefined);
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'edited']);
+    });
+
+    it('follows a moved condition when onMoveCondition changes its id', () => {
+      const { probe, components } = makeProbe();
+      const onMoveCondition: RulesEngineProps['onMoveCondition'] = (condition, ...args) =>
+        updateRE(args[3], 'id', 'new', condition.id!);
+      render(
+        <RulesEngineBuilder
+          defaultRulesEngine={makeRE('a', 'b')}
+          components={components}
+          onMoveCondition={onMoveCondition}
+        />
+      );
+      act(() => {
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'edited']);
+      expect(storedREs()[0].conditions[1].id).toBe('new');
+    });
+
+    it('follows conditions reordered by way of dispatchRulesEngine', () => {
+      const { probe, components } = makeProbe();
+      render(
+        <RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b', 'c')} components={components} />
+      );
+      act(() => {
+        const re = probe.schema.getRulesEngine() as RulesEngine;
+        const [a, b, c] = re.conditions;
+        // Matched by reference and `id`, respectively; `a` is removed
+        probe.schema.dispatchRulesEngine({ ...re, conditions: [c, { ...b }] } as RulesEngine);
+        probe.schema.updateCondition([2], 'consequent', { type: 'edited-c' });
+        probe.schema.updateCondition([1], 'consequent', { type: 'edited-b' });
+        probe.schema.updateCondition([0], 'consequent', { type: `edited-${a.id}` });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['edited-c', 'edited-b']);
+    });
+
+    it('follows nested conditions when their array is replaced', () => {
+      const { probe, components } = makeProbe();
+      const [a] = makeRE('a').conditions;
+      const initial: RulesEngine = {
+        conditions: [{ ...a, conditions: makeRE('a0', 'a1').conditions }],
+      };
+      render(<RulesEngineBuilder defaultRulesEngine={initial} components={components} />);
+      act(() => {
+        const nested = probe.schema.getRulesEngine().conditions[0].conditions!;
+        probe.schema.updateCondition([0], 'conditions', [nested[1], nested[0]]);
+        probe.schema.updateCondition([0, 0], 'consequent', { type: 'edited' });
+      });
+      const [parent] = (storedREs()[0] as RulesEngine).conditions;
+      expect(typesOf({ conditions: parent.conditions! })).toEqual(['a1', 'edited']);
+    });
+
+    it('does not lose track of conditions after an attempt to remove the root', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.removeCondition([]);
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['edited', 'b']);
+    });
+
+    it('does not lose track of conditions that are already first or last', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.moveCondition([0], 'up');
+        probe.schema.moveCondition([1], 'down');
+        probe.schema.moveCondition([1], 'up');
+        probe.schema.updateCondition([1], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['edited', 'a']);
     });
 
     it('updates a newly added condition', () => {
