@@ -53,6 +53,7 @@ import type {
 import {
   addRE,
   findConditionPath,
+  getConditionPathOfID,
   mergeClassnamesRE,
   moveRE,
   prepareRulesEngine,
@@ -296,11 +297,12 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     [candidateRulesEngine]
   );
 
-  // const [initialRulesEngine] = useState(rulesEngine);
-  // const rqbContext = useMemo(
-  //   () => ({ ...incomingRqbContext, initialRulesEngine }),
-  //   [incomingRqbContext, initialRulesEngine]
-  // );
+  // Last committed rules engine, i.e. the one that descendants' props are based on. Updated in an
+  // insertion effect so that it's current when descendants' layout effects run.
+  const rulesEngineRef = useRef(rulesEngine);
+  useInsertionEffect(() => {
+    rulesEngineRef.current = rulesEngine;
+  }, [rulesEngine]);
 
   // If the prepared rules engine doesn't match the one in the store (usually because a new
   // `rulesEngine` prop was passed in), update the store _without_ calling `onRulesEngineChange`.
@@ -352,12 +354,6 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     queryBuilderDispatch,
     rulesEngine,
   ]);
-
-  // Ref keeps `rulesEngine` out of the deps of the change callbacks
-  const rulesEngineRef = useRef(rulesEngine);
-  useEffect(() => {
-    rulesEngineRef.current = rulesEngine;
-  }, [rulesEngine]);
 
   // Remove this instance's state from the store on unmount. Keep it as pending so that the layout
   // effect above restores it, including any updates, after StrictMode's simulated unmount.
@@ -506,10 +502,23 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
 
   const updateCondition = useCallback(
     (conditionPath: Path, property: string, value: unknown) => {
-      const reLocal = getRulesEngine();
-      // Nested query builders' mount effects run before the store is seeded
-      if (!reLocal) return;
-      const newRE = updateRE(reLocal, property, value, conditionPath);
+      // Store is empty until the mount effect runs
+      const reLocal = getRulesEngine() ?? rulesEngineRef.current;
+      // `conditionPath` is relative to the last render, so if the condition has since been moved,
+      // follow it by `id`. Paths not in the last render (new conditions) are used as is.
+      const id =
+        conditionPath.length > 0
+          ? findConditionPath(conditionPath, rulesEngineRef.current)?.id
+          : undefined;
+      const currentPath =
+        !id || findConditionPath(conditionPath, reLocal)?.id === id
+          ? conditionPath
+          : getConditionPathOfID(id, reLocal);
+      // Condition has been removed
+      if (!currentPath) return;
+      const newRE = updateRE(reLocal, property, value, currentPath);
+      // Nested query builders report their unchanged query on mount
+      if (newRE === reLocal) return;
       dispatchRulesEngine(newRE);
     },
     [dispatchRulesEngine, getRulesEngine]

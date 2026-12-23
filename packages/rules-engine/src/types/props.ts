@@ -57,6 +57,11 @@ export interface SchemaRE {
   addCondition: (parentConditionPath: Path, condition?: REConditionAny) => void;
   removeCondition: (conditionPath: Path) => void;
   moveCondition: (conditionPath: Path, direction: 'up' | 'down') => void;
+  /**
+   * Updates a property of the condition rendered at `conditionPath`. If that condition has been
+   * moved since the last render, the update follows it; if it has been removed, the update is
+   * ignored. Updates that don't change anything are also ignored.
+   */
   updateCondition: (conditionPath: Path, property: string, value: unknown) => void;
   defaultConsequentType: FullOption;
   getConsequentTypes: (

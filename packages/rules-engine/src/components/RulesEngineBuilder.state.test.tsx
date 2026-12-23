@@ -216,6 +216,87 @@ describe('updateCondition', () => {
     ]);
   });
 
+  describe('structural changes in the same tick', () => {
+    const typesOf = (re: { conditions: { consequent?: { type: string } }[] }) =>
+      re.conditions.map(c => c.consequent?.type);
+
+    it.each(['a', undefined])('follows a moved condition (id: %s)', id => {
+      const { probe, components } = makeProbe();
+      const onChange = vi.fn<(re: RulesEngine) => void>();
+      const initial = makeRE('a', 'b');
+      initial.conditions[0].id = id;
+      render(<Controlled initial={initial} onChange={onChange} components={components} />);
+      act(() => {
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(onChange.mock.lastCall![0])).toEqual(['b', 'edited']);
+      // Paths are relative to the new render
+      act(() => probe.schema.updateCondition([0], 'consequent', { type: 'edited-b' }));
+      expect(typesOf(onChange.mock.lastCall![0])).toEqual(['edited-b', 'edited']);
+    });
+
+    it('ignores an update to a removed condition', () => {
+      const { probe, components } = makeProbe();
+      const onChange = vi.fn<(re: RulesEngine) => void>();
+      render(<Controlled initial={makeRE('a', 'b')} onChange={onChange} components={components} />);
+      onChange.mockClear();
+      act(() => {
+        probe.schema.removeCondition([0]);
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b']);
+    });
+
+    it('updates a newly added condition', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a')} components={components} />);
+      act(() => {
+        probe.schema.addCondition([]);
+        probe.schema.updateCondition([1], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['a', 'edited']);
+    });
+  });
+
+  it.each([
+    { strict: false, enabled: false },
+    { strict: false, enabled: true },
+    { strict: true, enabled: false },
+    { strict: true, enabled: true },
+  ])(
+    'retains an update from a child layout effect on mount (StrictMode: $strict, mount change: $enabled)',
+    ({ strict, enabled }) => {
+      // Renders the default nested query builders, which report their queries on mount
+      const Header = ({ conditionPath, schema }: ConditionProps) => {
+        const hasRun = React.useRef(false);
+        React.useLayoutEffect(() => {
+          if (hasRun.current || conditionPath[0] !== 0) return;
+          hasRun.current = true;
+          schema.updateCondition(conditionPath, 'consequent', { type: 'warn' });
+        }, [conditionPath, schema]);
+        return null;
+      };
+      const onChange = vi.fn<(re: RulesEngine) => void>();
+      const ui = (
+        <Controlled
+          initial={makeRE('log', 'log')}
+          onChange={onChange}
+          components={{ conditionBuilderHeader: Header }}
+          consequentTypes={consequentTypes}
+          enableMountRulesEngineChange={enabled}
+        />
+      );
+      render(strict ? <React.StrictMode>{ui}</React.StrictMode> : ui);
+      expect(onChange).toHaveBeenCalledTimes(enabled ? 2 : 1);
+      for (const re of [...onChange.mock.calls.map(([arg]) => arg), storedREs()[0]]) {
+        expect(re.conditions.map(c => c.consequent?.type)).toEqual(['warn', 'log']);
+      }
+      expect(screen.getAllByDisplayValue('Warn')).toHaveLength(1);
+    }
+  );
+
   it('keeps the schema stable after an update', () => {
     const { probe, components } = makeProbe();
     render(<RulesEngineBuilder defaultRulesEngine={makeRE('log')} components={components} />);
