@@ -54,13 +54,20 @@ export interface SchemaRE {
   >;
   getRulesEngine: () => RulesEngineAny;
   dispatchRulesEngine: (re: RulesEngineAny) => void;
+  /**
+   * Adds a condition to the one rendered at `parentConditionPath`.
+   *
+   * For this and the other `*Condition` methods, paths are relative to the last render. If the
+   * condition has been moved since then, the change follows it; if removed, the change is ignored.
+   */
   addCondition: (parentConditionPath: Path, condition?: REConditionAny) => void;
+  /** Removes the condition rendered at `conditionPath`. */
   removeCondition: (conditionPath: Path) => void;
+  /** Moves the condition rendered at `conditionPath` up or down. */
   moveCondition: (conditionPath: Path, direction: 'up' | 'down') => void;
   /**
-   * Updates a property of the condition rendered at `conditionPath`. If that condition has been
-   * moved since the last render, the update follows it; if it has been removed, the update is
-   * ignored. Updates that don't change anything are also ignored.
+   * Updates a property of the condition rendered at `conditionPath`. Updates that don't change
+   * anything are ignored.
    */
   updateCondition: (conditionPath: Path, property: string, value: unknown) => void;
   defaultConsequentType: FullOption;

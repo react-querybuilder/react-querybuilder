@@ -249,6 +249,75 @@ describe('updateCondition', () => {
       expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b']);
     });
 
+    it('follows a moved condition when removing, moving, and adding', () => {
+      const { probe, components } = makeProbe();
+      render(
+        <RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b', 'c')} components={components} />
+      );
+      act(() => {
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.addCondition([0]);
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'c', 'a']);
+      expect(storedREs()[0].conditions[2].conditions).toHaveLength(1);
+      act(() => {
+        probe.schema.moveCondition([2], 'up');
+        probe.schema.removeCondition([2]);
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'c']);
+    });
+
+    it('ignores changes to a removed condition', () => {
+      const { probe, components } = makeProbe();
+      render(
+        <RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b', 'c')} components={components} />
+      );
+      act(() => {
+        probe.schema.removeCondition([0]);
+        probe.schema.removeCondition([0]);
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.addCondition([0]);
+      });
+      const [re] = storedREs();
+      expect(typesOf(re as RulesEngine)).toEqual(['b', 'c']);
+      expect(re.conditions.some(c => c.conditions)).toBe(false);
+    });
+
+    it('updates a condition that replaced a removed one', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.removeCondition([1]);
+        probe.schema.addCondition([]);
+        probe.schema.updateCondition([1], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['a', 'edited']);
+    });
+
+    it('updates a dispatched rules engine without ids', () => {
+      const { probe, components } = makeProbe();
+      render(<RulesEngineBuilder defaultRulesEngine={makeRE('a', 'b')} components={components} />);
+      act(() => {
+        probe.schema.dispatchRulesEngine(makeRE('x', 'y'));
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['edited', 'y']);
+    });
+
+    it('does not confuse a condition with a root that has the same id', () => {
+      const { probe, components } = makeProbe();
+      const initial: RulesEngine = { id: 'same', ...makeRE('a', 'b') };
+      initial.conditions[0].id = 'same';
+      render(<RulesEngineBuilder defaultRulesEngine={initial} components={components} />);
+      act(() => {
+        probe.schema.moveCondition([0], 'down');
+        probe.schema.updateCondition([0], 'consequent', { type: 'edited' });
+      });
+      expect(typesOf(storedREs()[0] as RulesEngine)).toEqual(['b', 'edited']);
+      expect(storedREs()[0]).not.toHaveProperty('consequent');
+    });
+
     it('updates a newly added condition', () => {
       const { probe, components } = makeProbe();
       render(<RulesEngineBuilder defaultRulesEngine={makeRE('a')} components={components} />);
@@ -296,6 +365,38 @@ describe('updateCondition', () => {
       expect(screen.getAllByDisplayValue('Warn')).toHaveLength(1);
     }
   );
+
+  it.each<[string, (schema: SchemaRE) => void, string[]]>([
+    ['addCondition', s => s.addCondition([], makeRE('c').conditions[0]), ['a', 'b', 'c']],
+    ['removeCondition', s => s.removeCondition([0]), ['b']],
+    ['moveCondition', s => s.moveCondition([0], 'down'), ['b', 'a']],
+  ])('retains %s from a child layout effect on mount', (_name, change, expected) => {
+    let initial: unknown;
+    const Header = ({ conditionPath, schema }: ConditionProps) => {
+      const hasRun = React.useRef(false);
+      React.useLayoutEffect(() => {
+        if (hasRun.current || initial || conditionPath[0] !== 0) return;
+        hasRun.current = true;
+        initial = schema.getRulesEngine();
+        change(schema);
+      }, [conditionPath, schema]);
+      return null;
+    };
+    const onChange = vi.fn<(re: RulesEngine) => void>();
+    render(
+      <Controlled
+        initial={makeRE('a', 'b')}
+        onChange={onChange}
+        components={{ conditionBuilderHeader: Header, conditionBuilderBody: () => null }}
+        enableMountRulesEngineChange={false}
+      />
+    );
+    expect(initial).toMatchObject(makeRE('a', 'b'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    for (const re of [onChange.mock.calls[0][0], storedREs()[0]]) {
+      expect(re.conditions.map(c => c.consequent?.type)).toEqual(expected);
+    }
+  });
 
   it('keeps the schema stable after an update', () => {
     const { probe, components } = makeProbe();
@@ -418,6 +519,42 @@ describe('teardown', () => {
     expect(storedREs()).toHaveLength(1);
     unmount();
     expect(storedREs()).toHaveLength(0);
+  });
+
+  it('does not restore state when updated after unmount', () => {
+    const { probe, components } = makeProbe();
+    const onChange = vi.fn<(re: RulesEngine) => void>();
+    const { unmount } = render(
+      <Controlled initial={makeRE('a', 'b')} onChange={onChange} components={components} />
+    );
+    unmount();
+    onChange.mockClear();
+    probe.schema.updateCondition([0], 'consequent', { type: 'c' });
+    probe.schema.updateCondition([1], 'consequent', { type: 'd' });
+    expect(storedREs()).toHaveLength(0);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange.mock.lastCall![0].conditions.map(c => c.consequent?.type)).toEqual(['c', 'd']);
+  });
+
+  it('retains updates from layout effects in every StrictMode pass', () => {
+    let count = 0;
+    const Body = ({ conditionPath, schema }: ConditionProps) => {
+      React.useLayoutEffect(() => {
+        schema.updateCondition(conditionPath, 'consequent', { type: `t${++count}` });
+      }, [conditionPath, schema]);
+      return null;
+    };
+    render(
+      <React.StrictMode>
+        <RulesEngineBuilder
+          defaultRulesEngine={makeRE('a')}
+          components={{ conditionBuilderBody: Body }}
+        />
+      </React.StrictMode>
+    );
+    expect(count).toBeGreaterThan(1);
+    expect(storedREs()).toHaveLength(1);
+    expect(storedREs()[0].conditions[0].consequent?.type).toBe(`t${count}`);
   });
 
   it('works uncontrolled in StrictMode', () => {

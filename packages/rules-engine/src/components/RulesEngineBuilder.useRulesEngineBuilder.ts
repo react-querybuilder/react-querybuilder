@@ -72,6 +72,29 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 
 queryBuilderStore.addSlice(rulesEngineSlice);
 
+// Ignores the root in case a condition has the same `id`
+const getNonRootPathOfID = (id: string, re: RulesEngineAny) =>
+  getConditionPathOfID(id, { ...re, id: undefined } as RulesEngineAny);
+
+/**
+ * Resolves a path from the `rendered` rules engine to the same condition's path in the `latest`
+ * one, which may have changed since. Returns `null` if the condition has been removed.
+ */
+const resolveConditionPath = (
+  path: Path,
+  rendered: RulesEngineAny,
+  latest: RulesEngineAny
+): Path | null => {
+  const id = path.length > 0 ? findConditionPath(path, rendered)?.id : undefined;
+  const occupant = findConditionPath(path, latest);
+  // Root, new condition, or not moved
+  if (!id || occupant?.id === id) return path;
+  const movedPath = getNonRootPathOfID(id, latest);
+  if (movedPath) return movedPath;
+  // If the condition now at `path` wasn't rendered, then `path` must refer to that one
+  return occupant && !(occupant.id && getNonRootPathOfID(occupant.id, rendered)) ? path : null;
+};
+
 /**
  * Prepares and manages state for {@link RulesEngineBuilder}.
  *
@@ -275,10 +298,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   const storeRulesEngine = useRulesEngineBuilderSelector(rulesEngineSelector);
   // Rules engine that has been committed (or retained on unmount) but not yet synced to the store
   const pendingRulesEngine = useRef<RulesEngineAny>(undefined);
-  const getRulesEngine = useCallback(
-    () => pendingRulesEngine.current ?? rulesEngineSelector(qbStore.getState()),
-    [qbStore, rulesEngineSelector]
-  );
+  const isUnmounted = useRef(false);
 
   // const fallbackRulesEngine = useMemo(() => createRulesEngine(), [createRulesEngine]);
   const fallbackRulesEngine = useMemo<RulesEngine>(
@@ -304,6 +324,15 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     rulesEngineRef.current = rulesEngine;
   }, [rulesEngine]);
 
+  const getRulesEngine = useCallback(
+    (): RulesEngineAny =>
+      pendingRulesEngine.current ??
+      rulesEngineSelector(qbStore.getState()) ??
+      // Store is empty until the mount effect runs
+      rulesEngineRef.current,
+    [qbStore, rulesEngineSelector]
+  );
+
   // If the prepared rules engine doesn't match the one in the store (usually because a new
   // `rulesEngine` prop was passed in), update the store _without_ calling `onRulesEngineChange`.
   // Descendants' effects run before this component's, so the replacement is exposed to them in an
@@ -317,6 +346,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     }
   }, [rulesEngine, storeRulesEngine]);
   useIsomorphicLayoutEffect(() => {
+    isUnmounted.current = false;
     const pending = pendingRulesEngine.current;
     if (!pending) return;
     pendingRulesEngine.current = undefined;
@@ -338,7 +368,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     queryBuilderDispatch(
       _RQB_INTERNAL_dispatchThunk({
         // Descendants' effects may have already dispatched an update
-        payload: { reId, rulesEngine: getRulesEngine() ?? rulesEngine },
+        payload: { reId, rulesEngine: getRulesEngine() },
         onRulesEngineChange:
           // Leave `onRulesEngineChange` undefined if `enableMountRulesEngineChange` is disabled
           enableMountRulesEngineChange && typeof onRulesEngineChange === 'function'
@@ -352,7 +382,6 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
     onRulesEngineChange,
     reId,
     queryBuilderDispatch,
-    rulesEngine,
   ]);
 
   // Remove this instance's state from the store on unmount. Keep it as pending so that the layout
@@ -360,6 +389,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   useEffect(
     () => () => {
       pendingRulesEngine.current = getRulesEngine();
+      isUnmounted.current = true;
       queryBuilderDispatch(rulesEngineSlice.actions.unsetRulesEngineState({ reId }));
     },
     [getRulesEngine, queryBuilderDispatch, reId]
@@ -373,6 +403,12 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
    */
   const dispatchRulesEngine = useCallback(
     (newRulesEngine: RulesEngineAny) => {
+      // Don't put state back in the store after unmount
+      if (isUnmounted.current) {
+        pendingRulesEngine.current = newRulesEngine;
+        onRulesEngineChange?.(newRulesEngine as RulesEngine);
+        return;
+      }
       pendingRulesEngine.current = undefined;
       queryBuilderDispatch(
         _RQB_INTERNAL_dispatchThunk({
@@ -388,8 +424,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   // #region Actions
   const onChange = useCallback(
     (conditions: REConditionCascade<RG>) => {
-      // Store is empty until the mount effect runs
-      const reLocal = getRulesEngine() ?? rulesEngineRef.current;
+      const reLocal = getRulesEngine();
       const newRE = { ...reLocal, conditions } as RulesEngine;
       dispatchRulesEngine(newRE);
     },
@@ -398,7 +433,7 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
 
   const onDefaultConsequentChange = useCallback(
     (defaultConsequent?: Consequent) => {
-      const reLocal = getRulesEngine() ?? rulesEngineRef.current;
+      const reLocal = getRulesEngine();
       const newRE = { ...reLocal, defaultConsequent };
       dispatchRulesEngine(newRE);
     },
@@ -407,12 +442,16 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
 
   const addCondition = useCallback(
     (
-      parentConditionPath: Path,
+      renderedParentPath: Path,
       condition: REConditionAny = independentCombinators ? defaultConditionIC : defaultCondition
     ) => {
       const reLocal = getRulesEngine();
-      // v8 ignore if
-      if (!reLocal) return;
+      const parentConditionPath = resolveConditionPath(
+        renderedParentPath,
+        rulesEngineRef.current,
+        reLocal
+      );
+      if (!parentConditionPath) return;
       // if (pathIsDisabled(parentConditionPath, reLocal) || rulesEngineDisabled) {
       //   log({ reId, type: LogType.parentPathDisabled, condition, parentConditionPath, rulesEngine: reLocal });
       //   return;
@@ -454,10 +493,10 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   );
 
   const removeCondition = useCallback(
-    (conditionPath: Path) => {
+    (renderedPath: Path) => {
       const reLocal = getRulesEngine();
-      // v8 ignore if
-      if (!reLocal) return;
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, reLocal);
+      if (!conditionPath) return;
       // if (pathIsDisabled(path, reLocal) || rulesEngineDisabled) {
       //   log({ reId, type: LogType.pathDisabled, path, rulesEngine: reLocal });
       //   return;
@@ -478,10 +517,10 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   );
 
   const moveCondition = useCallback(
-    (conditionPath: Path, direction: 'up' | 'down') => {
+    (renderedPath: Path, direction: 'up' | 'down') => {
       const reLocal = getRulesEngine();
-      // v8 ignore if
-      if (!reLocal) return;
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, reLocal);
+      if (!conditionPath) return;
       const condition = findConditionPath(conditionPath, reLocal);
       // v8 ignore else
       if (condition) {
@@ -501,22 +540,11 @@ export const useRulesEngineBuilder = <RG extends RuleGroupTypeAny = RuleGroupTyp
   );
 
   const updateCondition = useCallback(
-    (conditionPath: Path, property: string, value: unknown) => {
-      // Store is empty until the mount effect runs
-      const reLocal = getRulesEngine() ?? rulesEngineRef.current;
-      // `conditionPath` is relative to the last render, so if the condition has since been moved,
-      // follow it by `id`. Paths not in the last render (new conditions) are used as is.
-      const id =
-        conditionPath.length > 0
-          ? findConditionPath(conditionPath, rulesEngineRef.current)?.id
-          : undefined;
-      const currentPath =
-        !id || findConditionPath(conditionPath, reLocal)?.id === id
-          ? conditionPath
-          : getConditionPathOfID(id, reLocal);
-      // Condition has been removed
-      if (!currentPath) return;
-      const newRE = updateRE(reLocal, property, value, currentPath);
+    (renderedPath: Path, property: string, value: unknown) => {
+      const reLocal = getRulesEngine();
+      const conditionPath = resolveConditionPath(renderedPath, rulesEngineRef.current, reLocal);
+      if (!conditionPath) return;
+      const newRE = updateRE(reLocal, property, value, conditionPath);
       // Nested query builders report their unchanged query on mount
       if (newRE === reLocal) return;
       dispatchRulesEngine(newRE);
