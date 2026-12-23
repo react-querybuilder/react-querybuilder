@@ -3,6 +3,10 @@ import type { QueryHistoryOptions, QueryHistoryState, RuleGroupTypeAny } from '.
 import { shouldCoalesce } from './coalesce';
 import { signatureOf, unchangedSignature } from './signature';
 
+/** Discards the oldest entries beyond `maxHistory`. */
+const trimPast = <RG extends RuleGroupTypeAny>(past: RG[], maxHistory: number): RG[] =>
+  past.length > maxHistory ? past.slice(past.length - maxHistory) : past;
+
 /**
  * Records a change from `history.present` to `query`, either as a new history entry or by
  * absorbing it into the current one (see {@link shouldCoalesce}).
@@ -32,10 +36,11 @@ export const recordHistory = <RG extends RuleGroupTypeAny>(
   if (sig === unchangedSignature) return { ...history, present: query };
 
   const recorded = { ...history, present: query, lastSig: sig, lastAt: timestamp };
-  if (shouldCoalesce(lastSig, sig, lastAt, timestamp, coalesceMs)) return recorded;
+  if (shouldCoalesce(lastSig, sig, lastAt, timestamp, coalesceMs)) {
+    return { ...recorded, past: trimPast(history.past, maxHistory) };
+  }
 
-  const past = [...history.past, present];
-  return { ...recorded, past: past.length > maxHistory ? past.slice(1) : past, future: [] };
+  return { ...recorded, past: trimPast([...history.past, present], maxHistory), future: [] };
 };
 
 /**

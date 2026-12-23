@@ -25,12 +25,13 @@ npm i react-querybuilder
 
 The published packages use the following built-in methods and do not include polyfills for them. This applies to every build, including the `legacy-esm` files, which use older _syntax_ (ES2017) but the same methods.
 
-| Method                     | Chrome/Edge | Firefox | Safari | Node.js |
-| -------------------------- | ----------- | ------- | ------ | ------- |
-| `Array.prototype.at`       | 92          | 90      | 15.4   | 16.6    |
-| `Object.hasOwn`            | 93          | 92      | 15.4   | 16.9    |
-| `structuredClone`          | 98          | 94      | 15.4   | 17      |
-| `Array.prototype.toSorted` | 110         | 115     | 16     | 20      |
+| Method                        | Chrome/Edge | Firefox | Safari | Node.js |
+| ----------------------------- | ----------- | ------- | ------ | ------- |
+| `String.prototype.replaceAll` | 85          | 77      | 13.1   | 15      |
+| `Array.prototype.at`          | 92          | 90      | 15.4   | 16.6    |
+| `Object.hasOwn`               | 93          | 92      | 15.4   | 16.9    |
+| `structuredClone`             | 98          | 94      | 15.4   | 17      |
+| `Array.prototype.toSorted`    | 110         | 115     | 16     | 20      |
 
 To support older environments, load polyfills (e.g. from [`core-js`](https://github.com/zloirock/core-js)) before React Query Builder. For React Native, see [Compatibility packages](./compat#react-native).
 

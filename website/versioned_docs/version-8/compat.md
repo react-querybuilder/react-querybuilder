@@ -210,7 +210,7 @@ This list shows which library components' props are accepted by the compatibilit
 - `structuredClone` is only available as a global from 0.89. Cloning or inserting rules and groups throws an error without it.
 - [Undo/redo](./tips/undo-redo) uses `Array.prototype.toSorted`, which 0.89 polyfills if the JavaScript engine doesn't provide it.
 
-With earlier versions, load polyfills for both before rendering the query builder. Projects that only use `react-native-web` are not affected, since browsers provide both. See [Supported environments](./intro#supported-environments).
+With earlier versions, load polyfills for both before rendering the query builder. Projects that only use `react-native-web` depend on their target browsers instead, and may still need polyfills. For example, Safari 15.4 has `structuredClone` but not `toSorted`, which is also used by `useAsyncOptionList`. See [Supported environments](./intro#supported-environments).
 
 ## Preload MUI components
 

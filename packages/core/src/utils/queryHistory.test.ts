@@ -63,6 +63,32 @@ describe('recordHistory', () => {
     expect(recordHistory(first, q2, 2000, { maxHistory: 1 }).past).toEqual([q1]);
   });
 
+  it('trims to a lowered `maxHistory`', () => {
+    const q1 = addRule(q0);
+    const q2 = addRule(q1);
+    const q3 = setValue(q2, 'x');
+    const q4 = setValue(q3, 'xy');
+    const full = [q1, q2, q3].reduce((h, q, i) => recordHistory(h, q, i * 1000), initial);
+    expect(full.past).toEqual([q0, q1, q2]);
+    // Separate entry
+    expect(recordHistory(full, q4, 9000, { maxHistory: 1 }).past).toEqual([q3]);
+    expect(recordHistory(full, q4, 9000, { maxHistory: 0 }).past).toEqual([]);
+    // Coalesced
+    expect(recordHistory(full, q4, 2100, { maxHistory: 1 }).past).toEqual([q2]);
+  });
+
+  it('only coalesces edits to the same rule when rules lack `id`s', () => {
+    const rule = { field: 'f1', operator: '=', value: '' };
+    const noIDs: RuleGroupType = { combinator: 'and', rules: [rule, { ...rule }] };
+    const q1 = update(noIDs, 'value', 'x', [0]);
+    const q2 = update(q1, 'value', 'xy', [0]);
+    const q3 = update(q2, 'value', 'z', [1]);
+    const first = recordHistory({ ...initial, present: noIDs }, q1, 1000);
+    const second = recordHistory(first, q2, 1100);
+    expect(second.past).toEqual([noIDs]);
+    expect(recordHistory(second, q3, 1200).past).toEqual([noIDs, q2]);
+  });
+
   it('discards the redo stack', () => {
     const undone = undoHistory(recordHistory(initial, addRule(q0), 1000));
     expect(undone.future).toHaveLength(1);

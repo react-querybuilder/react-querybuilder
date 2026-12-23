@@ -43,11 +43,11 @@ Props that respond to events don't affect what gets rendered, so they can be def
 
 The same applies to `onRulesEngineChange`, `onAddCondition`, `onRemoveCondition`, and `onMoveCondition` on [`RulesEngineBuilder`](../rules-engine).
 
-All other function props (`getOperators`, `getValues`, `validator`, `getRuleClassname`, etc.) can change what gets rendered, so an unstable reference to any of them will re-render every rule.
+Other function props (`getOperators`, `getValues`, `getRuleClassname`, etc.) can change what gets rendered, so an unstable reference to any of them will re-render every rule. The exception is [`validator`](#validation-results).
 
 ### Validation results
 
-`validator` functions can return a new object each time they run. Rules only re-render because of validation if the results are different from the previous run. The elements of `reasons` arrays are compared by reference, so strings are better than objects created within the validator.
+An unstable `validator` reference causes validation to run again on every render, but doesn't re-render every rule by itself. `validator` functions can also return a new object each time they run. Rules only re-render because of validation if the results are different from the previous run. The elements of `reasons` arrays are compared by reference, so strings are better than objects created within the validator.
 
 ### Object properties
 

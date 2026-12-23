@@ -149,6 +149,16 @@ describe('signatureOf', () => {
   it('handles nodes without ids', () => {
     const before = { combinator: 'and', rules: [{ field: 'f1', operator: '=', value: 'v1' }] };
     const after = { combinator: 'and', rules: [{ field: 'f1', operator: '=', value: 'v2' }] };
-    expect(signatureOf(before as never, after as never)).toBe(':value');
+    expect(signatureOf(before as never, after as never)).toBe('[0]:value');
+  });
+
+  it('distinguishes nodes without ids by path', () => {
+    const r = { field: 'f1', operator: '=', value: 'v1' };
+    const changed = { ...r, value: 'v2' };
+    const g = (...rules: unknown[]) => ({ combinator: 'and', rules }) as never;
+    expect(signatureOf(g(r, r), g(changed, r))).toBe('[0]:value');
+    expect(signatureOf(g(r, r), g(r, changed))).toBe('[1]:value');
+    expect(signatureOf(g(r, g(r, r)), g(r, g(r, changed)))).toBe('[1,1]:value');
+    expect(signatureOf(g(r, g(r, 'and', r)), g(r, g(r, 'or', r)))).toBe('[1]:combinator[1]');
   });
 });

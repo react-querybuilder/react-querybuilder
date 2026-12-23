@@ -5,8 +5,15 @@ const resultsAreEqual = (a: boolean | ValidationResult, b: boolean | ValidationR
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   const { reasons: reasonsA, ...restA } = a;
   const { reasons: reasonsB, ...restB } = b;
-  // Custom validators may add properties beyond `valid` and `reasons`
-  return shallowEqual(restA, restB) && shallowEqual(reasonsA, reasonsB);
+  return (
+    // Not covered by `rest*` if `valid` is an inherited getter
+    a.valid === b.valid &&
+    // Custom validators may add properties beyond `valid` and `reasons`
+    shallowEqual(restA, restB) &&
+    shallowEqual(reasonsA, reasonsB) &&
+    // Not covered by `shallowEqual` if either array is sparse
+    reasonsA?.length === reasonsB?.length
+  );
 };
 
 const shallowEqual = (
