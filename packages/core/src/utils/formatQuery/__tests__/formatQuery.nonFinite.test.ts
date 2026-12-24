@@ -1,6 +1,6 @@
 import jsonata from 'jsonata';
 import { SpelExpressionEvaluator } from 'spel2js';
-import type { ExportFormat, FormatQueryOptions, RuleGroupType } from '../../../types';
+import type { ExportFormat, FormatQueryOptions, RuleGroupType, RuleType } from '../../../types';
 import { parseCEL } from '../../parseCEL';
 import { parseJSONata } from '../../parseJSONata';
 import { parseSPARQL } from '../../parseSPARQL';
@@ -406,6 +406,118 @@ describe('diagnostics', () => {
       }
     }
     expect(codes('contains', '1e999', { parseNumbers: true })).toEqual(['NON_FINITE_VALUE']);
+  });
+
+  it('matches "elasticsearch" and "mongodb" number parsing', () => {
+    const isSkipped = {
+      elasticsearch: (r: unknown) => Object.keys(r as object).length === 0,
+      mongodb: (r: unknown) => r === '{"$and":[{"$expr":true}]}',
+    };
+    const operators = ['=', '!=', '<', '>=', 'in', 'notIn', 'between', 'notBetween'];
+    const textOperators = ['contains', 'doesNotBeginWith', 'endsWith', 'matches', 'doesNotMatch'];
+    for (const format of ['elasticsearch', 'mongodb'] as const) {
+      for (const parseNumbers of [undefined, false, true, 'strict-limited'] as const) {
+        for (const inputType of ['number', 'text']) {
+          const opts = { parseNumbers, fields: [{ name: 'f', label: 'F', inputType }] };
+          const check = (operator: string, value: unknown) => {
+            const skipped = isSkipped[format](fq(format, operator, value, opts));
+            const reported = codes(operator, value, { ...opts, diagnosticsTargetFormat: format });
+            expect([operator, value, reported.includes('NON_FINITE_VALUE')]).toEqual([
+              operator,
+              value,
+              skipped,
+            ]);
+          };
+          for (const operator of operators) {
+            for (const value of ['1,1e999', [1, '1e999'], ['a', '1e999'], [1, 2], [1, Infinity]]) {
+              if (Array.isArray(value) && !/in|between/i.test(operator)) continue;
+              check(operator, value);
+            }
+            if (!/between/i.test(operator)) check(operator, '1e999');
+          }
+          for (const operator of textOperators) check(operator, '1e999');
+        }
+      }
+    }
+
+    const between = (diagnosticsTargetFormat: ExportFormat, parseNumbers?: boolean) =>
+      codes('between', [1, '1e999'], { diagnosticsTargetFormat, parseNumbers });
+    expect(between('elasticsearch')).toEqual(['NON_FINITE_VALUE']);
+    expect(between('elasticsearch', false)).toEqual([]);
+    expect(between('mongodb')).toEqual(['NON_FINITE_VALUE']);
+    expect(between('mongodb', false)).toEqual(['NON_FINITE_VALUE']);
+    // Passes the value through
+    expect(between('mongodb_query')).toEqual([]);
+  });
+
+  it('ignores values that the operator does not use', () => {
+    expect(codes('null', Number.NaN)).toEqual([]);
+    expect(codes('notNull', Number.NaN)).toEqual([]);
+    expect(codes('between', [1, 2, Number.NaN])).toEqual([]);
+    expect(codes('in', [1, 2, Number.NaN])).toEqual(['NON_FINITE_VALUE']);
+  });
+
+  it('matches nested field lookup of the target format', () => {
+    const field = (name: string, inputType: string) => ({ name, label: name, inputType });
+    const items = { name: 'items', label: 'Items' };
+    const overflow = { field: 'score', operator: '=', value: '1e999' };
+    const some = { mode: 'some' as const };
+    const atLeast = { mode: 'atLeast' as const, threshold: 2 };
+    const nest = (name: string, match: object, ...rules: unknown[]) =>
+      ({ field: name, operator: '=', match, value: { combinator: 'and', rules } }) as RuleType;
+    const isReported = (
+      rule: RuleType,
+      format: ExportFormat,
+      fields: FormatQueryOptions['fields']
+    ) => {
+      const q = { combinator: 'and', rules: [rule] };
+      const opts = { fields, parseNumbers: 'strict-limited' } as const;
+      const reported = formatQuery(q, {
+        ...opts,
+        format: 'diagnostics',
+        diagnosticsTargetFormat: format,
+      }).diagnostics.some(d => d.code === 'NON_FINITE_VALUE');
+      const exported = JSON.stringify(formatQuery(q, { ...opts, format } as FormatQueryOptions));
+      // The exporter skips the rule if and only if it's reported
+      expect(exported.includes('1e999')).toBe(!reported);
+      return reported;
+    };
+
+    const bareNumeric = [items, field('items.score', 'text'), field('score', 'number')];
+    const fullNumeric = [items, field('items.score', 'number'), field('score', 'text')];
+    const subNumeric = [{ ...items, subproperties: [field('score', 'number')] }];
+    const rule = nest('items', some, overflow);
+    const grouped = nest('items', some, { combinator: 'or', rules: [overflow] });
+    for (const r of [rule, grouped]) {
+      expect(isReported(r, 'qdrant', bareNumeric)).toBe(true);
+      expect(isReported(r, 'qdrant', fullNumeric)).toBe(false);
+      expect(isReported(r, 'qdrant', subNumeric)).toBe(false);
+      for (const format of ['elasticsearch', 'mongodb'] as const) {
+        expect(isReported(r, format, bareNumeric)).toBe(false);
+        expect(isReported(r, format, fullNumeric)).toBe(true);
+        expect(isReported(r, format, subNumeric)).toBe(false);
+      }
+    }
+
+    // Multiple levels
+    const deep = nest('items', some, nest('subs', some, overflow));
+    const deepFields = [items, field('items.subs.score', 'number')];
+    expect(isReported(deep, 'qdrant', [items, field('score', 'number')])).toBe(true);
+    expect(isReported(deep, 'qdrant', deepFields)).toBe(false);
+    expect(isReported(deep, 'elasticsearch', deepFields)).toBe(true);
+    expect(isReported(deep, 'mongodb', deepFields)).toBe(true);
+
+    // Primitive array elements
+    const element = nest('scores', some, { ...overflow, field: '' });
+    expect(isReported(element, 'elasticsearch', [field('scores', 'number')])).toBe(true);
+    expect(isReported(element, 'mongodb', [field('scores', 'number')])).toBe(true);
+
+    // "mongodb" doesn't look up nested fields in threshold modes
+    expect(isReported(nest('items', atLeast, overflow), 'mongodb', fullNumeric)).toBe(false);
+    const deepAtLeast = nest('items', some, nest('subs', atLeast, overflow));
+    expect(isReported(deepAtLeast, 'mongodb', deepFields)).toBe(false);
+    const oneOrMore = nest('items', { ...atLeast, threshold: 1 }, overflow);
+    expect(isReported(oneOrMore, 'mongodb', fullNumeric)).toBe(true);
   });
 
   it('checks match mode subqueries', () => {

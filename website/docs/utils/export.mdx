@@ -1143,7 +1143,7 @@ This can create conditions that always evaluate to false. SQL's `X BETWEEN Y AND
 | `json`, `json_without_ids`             | `null` (JSON has no representation)                                     |
 | `mongodb`, `elasticsearch`, vector DBs | Rule is skipped. (`mongodb_query` passes the JavaScript value through.) |
 
-The [`diagnostics` format](#diagnostics) reports these values with a `NON_FINITE_VALUE` warning. Vector database formats always parse the operands of `<`, `<=`, `>`, `>=`, `between`, and `notBetween` as numbers, so when `diagnosticsTargetFormat` is one of those formats, strings that overflow are reported for these operators even if `parseNumbers` is not set. The same applies to all comparison and list operators on numeric fields when the target is "weaviate". Operands of string-matching operators like `contains` and `beginsWith` are never parsed by these formats, so strings that overflow are not reported.
+The [`diagnostics` format](#diagnostics) reports these values with a `NON_FINITE_VALUE` warning. Vector database formats always parse the operands of `<`, `<=`, `>`, `>=`, `between`, and `notBetween` as numbers, so when `diagnosticsTargetFormat` is one of those formats, strings that overflow are reported for these operators even if `parseNumbers` is not set. The same applies to all comparison and list operators on numeric fields when the target is "weaviate". For `between` and `notBetween` only, it also applies to "mongodb", and to "elasticsearch" unless `parseNumbers` is `false`. Operands of string-matching operators like `contains` and `beginsWith` are never parsed by any of these formats, so strings that overflow are not reported.
 
 :::caution
 
