@@ -172,7 +172,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
           .map(val =>
             valueIsField
               ? `${qfn(trimIfString(val))}`
-              : isNumeric(val)
+              : isNumeric(val) || typeof val === 'boolean'
                 ? `${trimIfString(val)}`
                 : quote(val, escapeQuotes)
           )

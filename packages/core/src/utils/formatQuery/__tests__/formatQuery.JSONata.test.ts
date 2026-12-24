@@ -258,6 +258,13 @@ it('renders numeric values unquoted for in/between', () => {
   expect(fq('between', '4,6')).toBe('(n >= "4" and n <= "6")');
 });
 
+it('renders boolean values unquoted for in/notIn', () => {
+  const fq = (operator: string, value: unknown) =>
+    formatQuery({ combinator: 'and', rules: [{ field: 'b', operator, value }] }, 'jsonata');
+  expect(fq('in', [true, 'true'])).toBe('b in [true, "true"]');
+  expect(fq('notIn', [false])).toBe('$not(b in [false])');
+});
+
 it('sorts numeric primitive between values when parseNumbers is false', () => {
   const q = (operator: string) => ({
     combinator: 'and',

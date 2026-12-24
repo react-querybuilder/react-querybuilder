@@ -36,11 +36,11 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
   // since CEL has no external bind-parameter concept.
   const valueIsField = valueSource === 'field' || valueSource === 'parameter';
   const operatorTL = lc(operator === '=' ? '==' : operator);
-  const useBareValue =
-    typeof value === 'number' ||
-    typeof value === 'boolean' ||
-    typeof value === 'bigint' ||
-    shouldRenderAsNumber(value, parseNumbers);
+  const shouldRenderBare = (v: unknown) =>
+    typeof v === 'number' ||
+    typeof v === 'boolean' ||
+    typeof v === 'bigint' ||
+    shouldRenderAsNumber(v, parseNumbers);
 
   const matchEval = processMatchMode(rule);
 
@@ -92,7 +92,7 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     case '>':
     case '>=':
       return `${field} ${operatorTL} ${
-        valueIsField || useBareValue
+        valueIsField || shouldRenderBare(value)
           ? trimIfString(value)
           : `"${escapeDoubleQuotes(value, escapeQuotes)}"`
       }`;
@@ -144,7 +144,7 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
       const valueAsArray = toArray(value);
       return `${prefix}${field} in [${valueAsArray
         .map(val =>
-          valueIsField || shouldRenderAsNumber(val, parseNumbers)
+          valueIsField || shouldRenderBare(val)
             ? `${trimIfString(val)}`
             : `"${escapeDoubleQuotes(val, escapeQuotes)}"`
         )
