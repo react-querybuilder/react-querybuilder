@@ -109,13 +109,14 @@ export const isSpELMethodNode = (expr: SpELBaseNode<SpELNodeType>): expr is SpEL
  */
 const processMethodNode = (
   mn: SpELMethodNode,
+  source: string,
   target: SpELProcessedExpression | null,
   typeRef: string | null
 ): SpELMethodCall => {
   const { methodName, args } = mn.getRaw();
   return {
     type: 'method',
-    children: args.map(a => processCompiledExpression(a)),
+    children: args.map(a => processCompiledExpression(a, source)),
     startPosition: mn.getStartPosition(),
     endPosition: mn.getEndPosition(),
     value: 'N/A',
@@ -133,7 +134,7 @@ const processMethodNode = (
  * becomes the `typeRef` of the first call, and each subsequent `method` child wraps the previous
  * result as its `target`. Returns `null` for chain shapes that can't be represented.
  */
-const processMethodChain = (ce: SpELExpressionNode): SpELMethodCall | null => {
+const processMethodChain = (ce: SpELExpressionNode, source: string): SpELMethodCall | null => {
   const children = ce.getChildren();
   if (!children.some(c => isSpELMethodNode(c))) {
     return null;
@@ -164,7 +165,7 @@ const processMethodChain = (ce: SpELExpressionNode): SpELMethodCall | null => {
     };
   } else {
     // Arbitrary receiver subtree, e.g. `(a + b).toUpperCase()`
-    target = processCompiledExpression(first);
+    target = processCompiledExpression(first, source);
     index = 1;
   }
 
@@ -174,7 +175,7 @@ const processMethodChain = (ce: SpELExpressionNode): SpELMethodCall | null => {
     if (!isSpELMethodNode(child)) {
       return null;
     }
-    result = processMethodNode(child, result ?? target, result ? null : typeRef);
+    result = processMethodNode(child, source, result ?? target, result ? null : typeRef);
   }
   return result;
 };
@@ -194,19 +195,24 @@ const getBigIntegerValue = (ce: SpELExpressionNode): bigint | null => {
   return /^[+-]?\d+$/.test(digits) ? BigInt(digits) : null;
 };
 
+/** Whether a number literal is `double`/`float` in the source (vs. `int`/`long`) */
+const isFloatLiteral = (expr: SpELProcessedExpression, source: string) =>
+  /[.def]/i.test(source.slice(expr.startPosition, expr.endPosition));
+
 export const processCompiledExpression = (
-  ce: SpELPropertyNode | SpELExpressionNode
+  ce: SpELPropertyNode | SpELExpressionNode,
+  source: string
 ): SpELProcessedExpression => {
   const type = ce.getType();
 
   // Bare function calls, e.g. `myFunc(a, b)`
   if (isSpELMethodNode(ce)) {
-    return processMethodNode(ce, null, null);
+    return processMethodNode(ce, source, null, null);
   }
 
   // Method chains, e.g. `name.toUpperCase()` or `T(java.lang.Math).abs(cost)`
   if (type === 'compound' && !isSpELCompoundNode(ce)) {
-    const methodChain = processMethodChain(ce);
+    const methodChain = processMethodChain(ce, source);
     if (methodChain) {
       return methodChain;
     }
@@ -237,7 +243,9 @@ export const processCompiledExpression = (
   const children =
     type === 'compound'
       ? []
-      : (isSpELListNode(ce) ? ce.getRaw : ce.getChildren)().map(c => processCompiledExpression(c));
+      : (isSpELListNode(ce) ? ce.getRaw : ce.getChildren)().map(c =>
+          processCompiledExpression(c, source)
+        );
   const startPosition = ce.getStartPosition();
   const endPosition = ce.getEndPosition();
 
@@ -246,8 +254,13 @@ export const processCompiledExpression = (
     return { ...children[0], value: -children[0].value, startPosition };
   }
 
-  // `(1.0/0.0)` etc. (as emitted by `formatQuery`) is a non-finite number literal
-  if (type === 'op-divide' && children.every(c => isSpELNumericLiteral(c))) {
+  // `(1.0/0.0)` etc. (as emitted by `formatQuery`) is a non-finite number literal.
+  // Integer division by zero throws in Java, so at least one operand must be floating-point.
+  if (
+    type === 'op-divide' &&
+    children.every(c => isSpELNumericLiteral(c)) &&
+    children.some(c => isFloatLiteral(c, source))
+  ) {
     const [a, b] = children.map(c => c.value);
     if (b === 0 && (a === -1 || a === 0 || a === 1)) {
       return { ...children[0], value: a / b, startPosition, endPosition };

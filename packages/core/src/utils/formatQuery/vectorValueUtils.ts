@@ -1,5 +1,6 @@
 import type { ValueProcessorOptions } from '../../types';
 import { lc } from '../misc';
+import { parseNumber } from '../parseNumber';
 import { toNonFinite } from './internalUtils';
 import { shouldRenderAsNumber } from './utils';
 
@@ -18,7 +19,7 @@ export const coerceNumber = (value: unknown, parseNumbers = true): number | unde
     typeof value === 'number' || typeof value === 'bigint'
       ? Number(value)
       : shouldRenderAsNumber(typeof value === 'string' ? value.trim() : value, parseNumbers)
-        ? Number.parseFloat(value as string)
+        ? parseNumber(value, { parseNumbers: 'strict' })
         : Number.NaN;
   return Number.isFinite(n) ? n : undefined;
 };

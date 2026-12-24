@@ -123,6 +123,13 @@ it('leaves similar expressions alone', () => {
   expect(parseCEL('f == double("1")').rules).toEqual([]);
   expect(parseCEL('f == double(g)').rules).toEqual([]);
   expect(parseSpEL('f == (2.0/0.0)').rules).toEqual([]);
+  // Integer division by zero throws in Java
+  for (const operand of ['(1/0)', '(-1/0)', '(0/0)', '(1L/0)']) {
+    expect(parseSpEL(`f == ${operand}`).rules).toEqual([]);
+  }
+  for (const operand of ['(1/0.0)', '(1.0/0)', '(1e0/0)', '(1/0d)']) {
+    expect(parseSpEL(`f == ${operand}`).rules).toMatchObject([{ value: Infinity }]);
+  }
   expect(parseJSONata('f = (2/0)').rules).toEqual([]);
   for (const operand of ['(1/0)[false]', '((1/0)[false])', '(1[false]/0)', '(1/0[false])']) {
     expect(parseJSONata(`f < ${operand}`).rules).toEqual([]);
@@ -145,6 +152,58 @@ describe('SPARQL prefixes', () => {
     ]);
     expect(parseSPARQL('?f <"1"^^xsd:double && ?g > 2').rules).toHaveLength(2);
     expect(parseSPARQL('?f <= "1"^^xsd:double && ?g = <urn:a:b>').rules).toHaveLength(2);
+  });
+});
+
+describe('SPARQL datatypes', () => {
+  const xsd = 'http://www.w3.org/2001/XMLSchema#';
+  const parseFilter = (prologue: string, literal: string) =>
+    parseSPARQL(`${prologue} SELECT * WHERE { FILTER(?f = ${literal}) }`).rules;
+
+  it('resolves the namespace of non-finite literals', () => {
+    for (const [prologue, literal] of [
+      [`PREFIX xsd: <${xsd}>`, '"INF"^^xsd:double'],
+      [`PREFIX xs: <${xsd}>`, '"INF"^^xs:float'],
+      [`PREFIX : <${xsd}>`, '"INF"^^:double'],
+      ['', `"INF"^^<${xsd}double>`],
+      ['', '"INF"^^xsd:double'],
+    ]) {
+      expect(parseFilter(prologue, literal)).toMatchObject([{ value: Infinity }]);
+    }
+  });
+
+  it('leaves custom datatypes alone', () => {
+    const prologue = 'PREFIX xsd: <https://example.org/types/>';
+    expect(parseFilter(prologue, '"INF"^^xsd:double')).toMatchObject([{ value: 'INF' }]);
+    expect(parseFilter(prologue, '"NaN"^^xsd:double')).toMatchObject([{ value: 'NaN' }]);
+    expect(parseFilter('', '"INF"^^<https://example.org/types#double>')).toMatchObject([
+      { value: 'INF' },
+    ]);
+    expect(parseFilter('', '"INF"^^ex:double')).toMatchObject([{ value: 'INF' }]);
+  });
+});
+
+describe('cel large integers', () => {
+  it.each([
+    [BigInt('9223372036854775807'), '9223372036854775807'],
+    [BigInt('-9223372036854775808'), '-9223372036854775808'],
+    [BigInt('9223372036854775808'), '9223372036854775808u'],
+    [BigInt('18446744073709551615'), '18446744073709551615u'],
+    [BigInt('18446744073709551616'), '18446744073709551616.0'],
+    [BigInt('-9223372036854775809'), '-9223372036854775809.0'],
+    [2 ** 63, '9223372036854776000.0'],
+    [1e21, '1e+21'],
+    [1.5, '1.5'],
+  ])('renders %s', (value, expected) => {
+    expect(fq('cel', '>', value)).toBe(`f > ${expected}`);
+    expect(fq('cel', 'in', [value])).toBe(`f in [${expected}]`);
+    expect(fq('cel', 'between', [value, value])).toBe(`(f >= ${expected} && f <= ${expected})`);
+    expect(parseCEL(`f > ${expected}`).rules).toMatchObject([{ value: Number(value) }]);
+  });
+
+  it('suffixes parsed strings', () => {
+    const opts = { parseNumbers: true };
+    expect(fq('cel', '>', ' 9223372036854775808 ', opts)).toBe('f > 9223372036854775808u');
   });
 });
 
@@ -222,6 +281,13 @@ describe('formats without a non-finite representation', () => {
       expect(fq(format, 'in', ['1', '-1e999'], opts)).toEqual(empty);
       expect(fq(format, 'notIn', ['a', '1e999'], opts)).toEqual(empty);
       expect(fq(format, 'between', ['1', '1e999'], opts)).toEqual(empty);
+      // Overflows only when parsed in full (`parseFloat` stops at `_`)
+      for (const operator of ['=', '<']) {
+        expect(fq(format, operator, '1e9_99', opts)).toEqual(empty);
+      }
+      expect(fq(format, 'in', ['1', '1e9_99'], opts)).toEqual(empty);
+      expect(fq(format, 'between', ['1', '1e9_99'], opts)).toEqual(empty);
+      expect(fq(format, '<', '1_000', opts)).toEqual(fq(format, '<', 1000));
       // Text is unaffected
       expect(fq(format, '=', 'abc', opts)).not.toEqual(empty);
       expect(fq(format, '=', '1e999')).not.toEqual(empty);
@@ -239,6 +305,18 @@ describe('formats without a non-finite representation', () => {
     expect(
       fq('sql', 'between', [Number.POSITIVE_INFINITY, 5], { ...opts, preserveValueOrder: true })
     ).toBe("(f between 'Infinity' and '5')");
+  });
+
+  it('keeps SQL `between` rules with `NaN` bounds', () => {
+    for (const opts of [{}, { parseNumbers: true }]) {
+      expect(fq('sql', 'between', [Number.NaN, 5], opts)).toBe("(f between 'NaN' and '5')");
+      expect(fq('sql', 'notBetween', [5, Number.NaN], opts)).toBe("(f not between '5' and 'NaN')");
+      expect(fq('sql', 'between', [Number.NaN, ''], opts)).toBe('(1 = 1)');
+    }
+    expect(fq('parameterized', 'between', [Number.NaN, 5])).toEqual({
+      sql: '(f between ? and ?)',
+      params: [Number.NaN, 5],
+    });
   });
 
   it('quotes numeric strings that overflow in SQL', () => {
@@ -318,6 +396,16 @@ describe('diagnostics', () => {
       [items, score],
     ]) {
       expect(check(overflow, { parseNumbers, fields })).toEqual([[0, 0]]);
+    }
+
+    // `subproperties` at multiple levels
+    const deep = some('items', [some('subs', [{ ...nan, value: '1e999' }])]);
+    const subs = { name: 'subs', label: 'Subs', subproperties: [score] };
+    for (const fields of [
+      [{ ...items, subproperties: [subs] }],
+      [items, { ...subs, name: 'items.subs' }],
+    ]) {
+      expect(check(deep, { parseNumbers, fields })).toEqual([[0, 0, 0]]);
     }
   });
 });

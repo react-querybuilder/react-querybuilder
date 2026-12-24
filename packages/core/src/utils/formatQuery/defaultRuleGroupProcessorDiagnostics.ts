@@ -291,6 +291,7 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
           rule.value,
           childPath,
           rule.field,
+          fieldsByName.get(rule.field)?.subproperties,
           fieldsByName,
           options.getParseNumberBoolean,
           diagnostics
@@ -606,39 +607,43 @@ const collectNestedNonFiniteDiagnostics = (
   rg: RuleGroupTypeAny,
   path: number[],
   parentField: string,
+  parentSubproperties: FullField['subproperties'],
   fieldsByName: Map<string, FullField>,
   getParseNumberBoolean: FormatQueryFinalOptions['getParseNumberBoolean'],
   diagnostics: DiagnosticEntry[]
 ): void => {
   if (rg.muted) return;
-  const subproperties = toFlatOptionArray(
-    toFullOptionList<FullField>(fieldsByName.get(parentField)?.subproperties ?? [])
-  );
+  const subproperties = toFlatOptionArray(toFullOptionList<FullField>(parentSubproperties ?? []));
   for (const [i, rule] of rg.rules.entries()) {
     if (typeof rule === 'string' || rule.muted) continue;
     const childPath = [...path, i];
-    const walk = (group: RuleGroupTypeAny, field: string) =>
+    const walk = (
+      group: RuleGroupTypeAny,
+      field: string,
+      fieldSubproperties: FullField['subproperties']
+    ) =>
       collectNestedNonFiniteDiagnostics(
         group,
         childPath,
         field,
+        fieldSubproperties,
         fieldsByName,
         getParseNumberBoolean,
         diagnostics
       );
     if (isRuleGroup(rule)) {
-      walk(rule, parentField);
+      walk(rule, parentField, parentSubproperties);
       continue;
     }
     const fullName = rule.field ? `${parentField}.${rule.field}` : parentField;
-    if (rule.match?.mode && isRuleGroup(rule.value)) {
-      walk(rule.value, fullName);
-      continue;
-    }
     const fieldDef =
       subproperties.find(f => f.name === rule.field) ??
       fieldsByName.get(fullName) ??
       fieldsByName.get(rule.field);
+    if (rule.match?.mode && isRuleGroup(rule.value)) {
+      walk(rule.value, fullName, fieldDef?.subproperties);
+      continue;
+    }
     const parseNumbers = getParseNumberBoolean(fieldDef?.inputType);
     collectNonFiniteDiagnostics(rule, childPath, parseNumbers, diagnostics);
   }

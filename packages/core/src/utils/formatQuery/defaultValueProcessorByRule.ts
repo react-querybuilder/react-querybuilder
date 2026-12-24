@@ -99,6 +99,8 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
     toNonFinite(v, parseNumbers) === undefined && shouldRenderAsNumber(v, parseNumbers);
 
   const valueIsField = valueSource === 'field';
+  // `NaN` is a renderable bound (quoted), unlike empty strings
+  const isValidBound = (v: unknown) => isValidValue(v) || (!valueIsField && typeof v === 'number');
   const operatorLowerCase = lc(operator);
   const quoteChar = quoteValuesWith || "'";
 
@@ -149,8 +151,8 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
       const valueAsArray = toArray(value, { retainEmptyStrings: true });
       if (
         valueAsArray.length < 2 ||
-        !isValidValue(valueAsArray[0]) ||
-        !isValidValue(valueAsArray[1])
+        !isValidBound(valueAsArray[0]) ||
+        !isValidBound(valueAsArray[1])
       ) {
         return '';
       }

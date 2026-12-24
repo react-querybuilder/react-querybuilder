@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - "mongodb", "elasticsearch", and the vector database formats skip the rule.
   - "diagnostics" reports a `NON_FINITE_VALUE` warning, including for rules nested in match-mode subqueries.
 - [#1177] `formatQuery` with the "spel" format adds the `L` suffix to integers outside the `int` range, and renders `bigint` values outside the `long` range as `new java.math.BigInteger('...')`. `parseSpEL` imports the latter as `bigint`.
+- [#1177] `formatQuery` with the "cel" format adds the `u` suffix or `.0` to integers outside the `int64` range, which are otherwise invalid.
+- [#1177] `formatQuery` with the vector database formats no longer truncates numeric strings containing separators (e.g. `"1_000"`) when parsing numbers.
 - [#1177] `parseSPARQL` no longer returns no rules when a prefixed name (e.g. `xsd:double`) follows a `<` or `<=` operator.
 - [#1174] Unnecessary re-renders in large queries:
   - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.

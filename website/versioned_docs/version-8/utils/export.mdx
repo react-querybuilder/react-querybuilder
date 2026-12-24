@@ -1145,6 +1145,12 @@ This can create conditions that always evaluate to false. SQL's `X BETWEEN Y AND
 
 The [`diagnostics` format](#diagnostics) reports these values with a `NON_FINITE_VALUE` warning.
 
+:::caution
+
+Some CEL implementations (e.g. `cel-go`) raise an error when ordering against `NaN`, so a `<`, `<=`, `>`, `>=`, `between`, or `notBetween` rule with a `NaN` value can cause the entire "cel" expression to fail. `=`, `!=`, `in`, and `notIn` are not affected.
+
+:::
+
 ### Escape `LIKE` wildcards
 
 By default, values for "contains", "beginsWith", "endsWith" (and their negations) are inserted into `LIKE` patterns as-is, so `%` and `_` in values act as wildcards. Set `escapeLikeWildcards: true` (SQL formats only: `sql`, `parameterized`, `parameterized_named`) to escape `%`, `_`, and `\` (plus `[` for the `mssql` preset) with a backslash and append an `escape '\'` clause, so values match literally. The `mysql` preset emits `escape '\\'` to account for backslash escaping in string literals; this assumes the default `sql_mode` (not `NO_BACKSLASH_ESCAPES`). Applies to inline literals and bound parameters, but not to rules with `valueSource: 'field'` or `valueSource: 'parameter'`.

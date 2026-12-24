@@ -16,6 +16,19 @@ const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('does
 
 const nonFiniteCEL = ['double("NaN")', 'double("Infinity")', 'double("-Infinity")'] as const;
 
+const minInt64 = BigInt('-9223372036854775808');
+const maxInt64 = BigInt('9223372036854775807');
+const maxUint64 = BigInt('18446744073709551615');
+
+// Unsuffixed integer literals are `int`s (64-bit) in CEL; larger values need `u` or `.0`
+const toCELNumber = (v: unknown) => {
+  const s = `${trimIfString(v)}`;
+  if (!/^[+-]?\d+$/.test(s)) return s;
+  const n = BigInt(s);
+  if (n >= minInt64 && n <= maxInt64) return s;
+  return typeof v !== 'number' && n > 0 && n <= maxUint64 ? `${s}u` : `${s}.0`;
+};
+
 const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
   typeof v !== 'string'
     ? `${v}`
@@ -45,7 +58,7 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     typeof v === 'bigint' ||
     shouldRenderAsNumber(v, parseNumbers);
   const renderBare = (v: unknown) =>
-    getNonFiniteLiteral(v, nonFiniteCEL, parseNumbers) ?? trimIfString(v);
+    getNonFiniteLiteral(v, nonFiniteCEL, parseNumbers) ?? toCELNumber(v);
 
   const matchEval = processMatchMode(rule);
 
@@ -201,7 +214,9 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
         }
 
         const render = (raw: unknown, val: unknown) =>
-          valueIsField ? val : (getNonFiniteLiteral(raw, nonFiniteCEL, shouldParseNumbers) ?? val);
+          valueIsField
+            ? val
+            : (getNonFiniteLiteral(raw, nonFiniteCEL, shouldParseNumbers) ?? toCELNumber(val));
         // Raw values swap along w/ parsed ones
         const [lo, hi] = firstValue === secondNum ? [second, first] : [first, second];
 
