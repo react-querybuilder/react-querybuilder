@@ -5,6 +5,47 @@ import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 // Internal helpers (not re-exported).
 
 /**
+ * Returns `v` as a number if it's `NaN`/`±Infinity`, including numeric strings that overflow when
+ * `parseNumbers` is set, else `undefined`.
+ *
+ * @internal
+ */
+export const toNonFinite = (v: unknown, parseNumbers?: boolean): number | undefined => {
+  const n =
+    typeof v === 'number'
+      ? v
+      : typeof v === 'string' && shouldRenderAsNumber(v, parseNumbers)
+        ? Number.parseFloat(v)
+        : 0;
+  return Number.isFinite(n) ? undefined : n;
+};
+
+/**
+ * Returns the format-specific expression (from `[NaN, Infinity, -Infinity]`) for a non-finite
+ * value (see {@link toNonFinite}), else `undefined`.
+ *
+ * @internal
+ */
+export const getNonFiniteLiteral = (
+  v: unknown,
+  [nan, inf, negInf]: readonly [string, string, string],
+  parseNumbers?: boolean
+): string | undefined => {
+  const n = toNonFinite(v, parseNumbers);
+  return n === undefined ? undefined : Number.isNaN(n) ? nan : n > 0 ? inf : negInf;
+};
+
+/**
+ * Whether a rule processor result contains a `NaN`/`±Infinity` number at any depth.
+ *
+ * @internal
+ */
+export const containsNonFinite = (v: unknown): boolean =>
+  typeof v === 'number'
+    ? !Number.isFinite(v)
+    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));
+
+/**
  * Returns the ` escape '\'` clause for `LIKE` expressions when `escapeLikeWildcards` is set and
  * the rule is a string-match operator w/ a literal value (`valueSource` "value"), else `''`.
  * MySQL string literals need the backslash doubled.

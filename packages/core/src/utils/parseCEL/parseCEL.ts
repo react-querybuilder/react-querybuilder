@@ -38,6 +38,7 @@ import {
   celNormalizeOperator,
   evalCELLiteralValue,
   extractSubqueryComponents,
+  foldCELNonFinite,
   getCELIdentifierFromChain,
   getCELIdentifierFromNegatedChain,
   isCELConditionalAnd,
@@ -389,7 +390,8 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       let value: any = undefined;
       let valueSource: ValueSource | undefined = undefined;
       let flip = false;
-      const { left, right } = expr;
+      const left = foldCELNonFinite(expr.left);
+      const right = foldCELNonFinite(expr.right);
 
       // Arithmetic/function expression operands (from `@react-querybuilder/expr`)
       if (getExpression) {

@@ -1,10 +1,12 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
-import { orderBetweenValues } from './internalUtils';
+import { getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
 import { regexFallbackRule, sanitizeRegexFlags, shouldRenderAsNumber } from './utils';
 
 const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
   typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(/(["\\])/g, '\\$1');
+
+const nonFiniteSPARQL = ['"NaN"^^xsd:double', '"INF"^^xsd:double', '"-INF"^^xsd:double'] as const;
 
 /** Auto-prefix a SPARQL variable name with `?` unless it's already prefixed, a URI, or a prefixed name.
  *
@@ -34,6 +36,8 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     if (typeof v === 'boolean') return `"${v}"^^xsd:boolean`;
     if (typeof v === 'bigint') return String(v);
     if (valueIsField) return sparqlVar(trimIfString(v) as string);
+    const nonFinite = getNonFiniteLiteral(v, nonFiniteSPARQL, parseNumbers);
+    if (nonFinite) return nonFinite;
     if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
       return trimIfString(v) as string;
     /* v8 ignore start -- @preserve */

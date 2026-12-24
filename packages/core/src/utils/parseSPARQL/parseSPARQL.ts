@@ -126,6 +126,14 @@ const termToLiteralValue = (term: TraqulaTerm | TraqulaExpression): unknown => {
     if (term.langOrIri && typeof term.langOrIri === 'object') {
       const iri = term.langOrIri as TraqulaTerm;
       const datatype = iri.value ?? '';
+      // `Number` doesn't understand XSD's `INF`
+      const isFloat =
+        /#(?:double|float)$/.test(datatype) ||
+        (iri.prefix === 'xsd' && /^(?:double|float)$/.test(datatype));
+      if (isFloat && /^[+-]?INF$/.test(raw)) {
+        return raw.startsWith('-') ? -Infinity : Infinity;
+      }
+      if (isFloat && raw === 'NaN') return Number.NaN;
       if (
         datatype.endsWith('#integer') ||
         datatype.endsWith('#decimal') ||
@@ -357,10 +365,8 @@ const ensurePrefixes = (sparql: string): string => {
   while ((m = prefixUsageRegex.exec(sparql)) !== null) {
     const prefix = m[1];
     if (/^https?$/i.test(prefix) || /^urn$/i.test(prefix)) continue;
-    const before = sparql.slice(0, m.index);
-    const lastOpen = before.lastIndexOf('<');
-    const lastClose = before.lastIndexOf('>');
-    if (lastOpen > lastClose) continue;
+    // Inside an IRI ref (not just after a `<`/`<=` operator)
+    if (/<[^\s"<>{}|^`\\]*$/.test(sparql.slice(0, m.index))) continue;
     if (!declaredPrefixes.has(prefix)) {
       usedPrefixes.add(prefix);
     }

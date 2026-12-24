@@ -328,6 +328,25 @@ export function evalCELLiteralValue(literal: CELLiteral) {
   }
 }
 
+/** `double("NaN"|"Infinity"|"-Infinity")` (as emitted by `formatQuery`) → number literal */
+export const foldCELNonFinite = (expr: CELExpression): CELExpression => {
+  if (isCELList(expr)) {
+    return {
+      ...expr,
+      value: { ...expr.value, value: expr.value.value.map(v => foldCELNonFinite(v)) },
+    } as CELList;
+  }
+  if (!isCELFunctionCall(expr) || expr.name.value !== 'double' || expr.args.value.length !== 1) {
+    return expr;
+  }
+  const [arg] = expr.args.value;
+  if (!isCELStringLiteral(arg)) return expr;
+  const s = evalCELLiteralValue(arg);
+  return /^(?:NaN|-?Infinity)$/.test(s)
+    ? ({ type: 'FloatLiteral', value: Number(s) } as CELFloatLiteral)
+    : expr;
+};
+
 export const celNormalizeCombinator = (c: '&&' | '||'): DefaultCombinatorName =>
   c === '||' ? 'or' : 'and';
 

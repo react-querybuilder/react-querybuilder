@@ -217,6 +217,14 @@ export const processCompiledExpression = (
     return { ...children[0], value: -children[0].value, startPosition };
   }
 
+  // `(1.0/0.0)` etc. (as emitted by `formatQuery`) is a non-finite number literal
+  if (type === 'op-divide' && children.every(c => isSpELNumericLiteral(c))) {
+    const [a, b] = children.map(c => c.value);
+    if (b === 0 && [-1, 0, 1].includes(a)) {
+      return { ...children[0], value: a / b, startPosition, endPosition };
+    }
+  }
+
   const value = ce.getValue.length === 0 ? ce.getValue() : 'N/A';
 
   return {

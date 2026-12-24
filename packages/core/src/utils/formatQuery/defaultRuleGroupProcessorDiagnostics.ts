@@ -22,6 +22,7 @@ import { lc, numericRegex } from '../misc';
 import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import type { FormatCapabilities } from './formatCapabilities';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
+import { toNonFinite } from './internalUtils';
 import { negateRule } from './negation';
 import { isRegexRuleInvalid } from './utils';
 
@@ -280,7 +281,8 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
         placeholderOperatorName,
         placeholderValueName,
         hasFieldsConfig,
-        fieldsByName
+        fieldsByName,
+        options.getParseNumberBoolean(fieldsByName.get(rule.field)?.inputType)
       );
 
       if (targetCaps && diagnosticsTargetFormat && !rule.muted) {
@@ -414,7 +416,8 @@ const collectRuleDiagnostics = (
   placeholderOperatorName: string,
   placeholderValueName: string | undefined,
   hasFieldsConfig: boolean,
-  fieldsByName: Map<string, FullField>
+  fieldsByName: Map<string, FullField>,
+  parseNumbers: boolean | undefined
 ): void => {
   const id = rule.id ?? '';
 
@@ -466,6 +469,22 @@ const collectRuleDiagnostics = (
       code: 'INVALID_VALUE',
       message: `Value "${rule.value}" is not a valid regular expression${rule.regexFlags ? ` (flags "${rule.regexFlags}")` : ''}`,
       source: 'type-check',
+    });
+  }
+
+  if (
+    !rule.muted &&
+    (rule.valueSource ?? 'value') === 'value' &&
+    !rule.match?.mode &&
+    getValueList(rule).some(v => toNonFinite(v, parseNumbers) !== undefined)
+  ) {
+    diagnostics.push({
+      id,
+      path,
+      code: 'NON_FINITE_VALUE',
+      message: `Value "${rule.value}" is not a finite number; some formats can't express it`,
+      source: 'type-check',
+      severity: 'warning',
     });
   }
 

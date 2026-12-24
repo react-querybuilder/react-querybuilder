@@ -194,6 +194,26 @@ export const isJSONataExpressionOperand = (expr: Any): expr is JSONataExprNode =
   );
 };
 
+/** `(1/0)` etc. (as emitted by `formatQuery`) → non-finite number node; else unchanged */
+export const foldJSONataNonFinite = (expr: Any): Any => {
+  if (isJSONataBlock(expr) && expr.expressions.length === 1) {
+    const inner = foldJSONataNonFinite(expr.expressions[0]);
+    return isJSONataNumber(inner) && !Number.isFinite(inner.value) ? inner : expr;
+  }
+  if (isJSONataBinaryNode(expr) && (expr.value as string) === '/') {
+    const { lhs, rhs } = expr as Any;
+    if (
+      isJSONataNumber(lhs) &&
+      isJSONataNumber(rhs) &&
+      rhs.value === 0 &&
+      [-1, 0, 1].includes(lhs.value)
+    ) {
+      return { ...lhs, value: lhs.value / rhs.value };
+    }
+  }
+  return expr;
+};
+
 export const getValidValue = (expr: Any): Any => {
   if (isJSONataToMillis(expr)) {
     return getValidValue(expr.arguments[0]);

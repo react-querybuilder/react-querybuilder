@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1176] `formatQuery` with the "cel" and "spel" formats no longer quotes number and boolean values in `in`/`notIn` rules when `parseNumbers` isn't set, and "jsonata" no longer quotes boolean values.
+- [#1177] Non-finite values (`NaN` and `±Infinity`, including numeric strings like `"1e999"` when `parseNumbers` is set) no longer produce invalid or misleading output:
+  - "cel", "spel", "jsonata", and "sparql" use each language's expression for the value, which `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` can import.
+  - "sql" quotes them.
+  - "mongodb", "elasticsearch", and the vector database formats skip the rule.
+  - "diagnostics" reports a `NON_FINITE_VALUE` warning.
+- [#1177] `formatQuery` with the "spel" format adds the `L` suffix to integers outside the `int` range.
+- [#1177] `parseSPARQL` no longer returns no rules when a prefixed name (e.g. `xsd:double`) follows a `<` or `<=` operator.
 - [#1174] Unnecessary re-renders in large queries:
   - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.
   - Adding or removing a rule or group no longer re-renders siblings that haven't moved, unless their position-dependent props change (e.g. `shiftDownDisabled` for the previously last rule). `usePathsMemo` reuses entries that haven't changed.
@@ -2786,6 +2794,8 @@ _TL;DR: These are probably not breaking changes._
 [#1171]: https://github.com/react-querybuilder/react-querybuilder/pull/1171
 [#1173]: https://github.com/react-querybuilder/react-querybuilder/pull/1173
 [#1174]: https://github.com/react-querybuilder/react-querybuilder/pull/1174
+[#1176]: https://github.com/react-querybuilder/react-querybuilder/pull/1176
+[#1177]: https://github.com/react-querybuilder/react-querybuilder/pull/1177
 
 <!-- #endregion -->
 

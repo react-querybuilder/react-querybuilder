@@ -93,6 +93,10 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
     return paramRef;
   }
 
+  // No SQL literal for `NaN`/`±Infinity`; quote them
+  const isBareNumber = (v: unknown) =>
+    !(typeof v === 'number' && !Number.isFinite(v)) && shouldRenderAsNumber(v, parseNumbers);
+
   const valueIsField = valueSource === 'field';
   const operatorLowerCase = lc(operator);
   const quoteChar = quoteValuesWith || "'";
@@ -130,7 +134,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
           .map(v =>
             valueIsField
               ? wrapFieldName(v)
-              : shouldRenderAsNumber(v, parseNumbers)
+              : isBareNumber(v)
                 ? `${trimIfString(v)}`
                 : `${wrapAndEscape(v)}`
           )
@@ -152,10 +156,10 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
 
       const [first, second] = valueAsArray;
 
-      const firstNum = shouldRenderAsNumber(first, parseNumbers)
+      const firstNum = isBareNumber(first)
         ? parseNumber(first, { parseNumbers: 'strict' })
         : Number.NaN;
-      const secondNum = shouldRenderAsNumber(second, parseNumbers)
+      const secondNum = isBareNumber(second)
         ? parseNumber(second, { parseNumbers: 'strict' })
         : Number.NaN;
       const firstValue = Number.isNaN(firstNum) ? (valueIsField ? `${first}` : first) : firstNum;
@@ -180,7 +184,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
         (
           valueIsField
             ? valsOneAndTwoOnly.map(v => wrapFieldName(v))
-            : valsOneAndTwoOnly.every(v => shouldRenderAsNumber(v, parseNumbers))
+            : valsOneAndTwoOnly.every(v => isBareNumber(v))
               ? valsOneAndTwoOnly.map(v => parseNumber(v, { parseNumbers: 'strict' }))
               : valsOneAndTwoOnly.map(v => wrapAndEscape(v))
         )
@@ -216,7 +220,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
 
   return valueIsField
     ? wrapFieldName(value)
-    : shouldRenderAsNumber(value, parseNumbers)
+    : isBareNumber(value)
       ? `${trimIfString(value)}`
       : `${wrapAndEscape(value)}`;
 };
