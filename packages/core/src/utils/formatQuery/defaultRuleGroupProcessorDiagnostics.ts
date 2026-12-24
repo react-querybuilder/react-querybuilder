@@ -24,13 +24,21 @@ import type { FormatCapabilities } from './formatCapabilities';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
 import { toNonFinite } from './internalUtils';
 import { negateRule } from './negation';
-import { isRegexRuleInvalid } from './utils';
+import { isRegexRuleInvalid, regexFallbackRule } from './utils';
 
 const numericInputTypes = new Set(['number', 'range', 'bigint']);
 const betweenOps = new Set(['between', 'notbetween']);
 const inOps = new Set(['in', 'notin']);
 const listOperators = new Set([...betweenOps, ...inOps]);
 const rangeOps = new Set(['<', '<=', '>', '>=', ...betweenOps]);
+const stringMatchOps = new Set([
+  'contains',
+  'beginswith',
+  'endswith',
+  'doesnotcontain',
+  'doesnotbeginwith',
+  'doesnotendwith',
+]);
 
 /** Rule value as list: arrays as-is, comma-split strings for list operators, else single. */
 const getValueList = (rule: RuleType): unknown[] =>
@@ -193,10 +201,21 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
   }
   const hasFieldsConfig = fieldsByName.size > 0;
 
-  // Vector formats (the only ones w/ capabilities) always parse range operands as numbers
-  const getParseNumbers: ParseNumbersGetter = (rule, fieldDef) =>
-    (!!targetCaps && rangeOps.has(lc(rule.operator))) ||
-    options.getParseNumberBoolean(fieldDef?.inputType);
+  // Vector formats (the only ones w/ capabilities) always parse range operands as numbers and
+  // never parse string-match operands. Weaviate always parses operands of numeric fields.
+  const getParseNumbers: ParseNumbersGetter = (rule, fieldDef) => {
+    if (targetCaps) {
+      const op = lc(regexFallbackRule(rule).operator);
+      if (stringMatchOps.has(op)) return false;
+      if (rangeOps.has(op)) return true;
+      if (
+        targetCaps === formatCapabilities.weaviate &&
+        numericInputTypes.has(`${fieldDef?.inputType}`)
+      )
+        return true;
+    }
+    return options.getParseNumberBoolean(fieldDef?.inputType);
+  };
 
   const processRuleGroup = (
     rg: RuleGroupTypeAny,

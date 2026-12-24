@@ -372,6 +372,42 @@ describe('diagnostics', () => {
     expect(codes('<', '1e999')).toEqual([]);
   });
 
+  it('warns about overflowing operands of numeric fields for Weaviate', () => {
+    for (const inputType of ['number', 'range', 'bigint', 'text']) {
+      const opts = { fields: [{ name: 'f', label: 'F', inputType }], parseNumbers: false };
+      const isText = inputType === 'text';
+      for (const operator of ['=', '!=', 'in', 'notIn']) {
+        const result = fq('weaviate', operator, '1e999', opts);
+        expect(Object.keys(result as object).length > 0).toBe(isText);
+        expect(codes(operator, '1e999', { ...opts, diagnosticsTargetFormat: 'weaviate' })).toEqual(
+          isText ? [] : ['NON_FINITE_VALUE']
+        );
+        // Other formats keep the value as text
+        expect(codes(operator, '1e999', { ...opts, diagnosticsTargetFormat: 'qdrant' })).toEqual(
+          []
+        );
+      }
+    }
+  });
+
+  it('ignores string-match operands that the target format never parses', () => {
+    const fields = [{ name: 'f', label: 'F', inputType: 'number' }];
+    const prefixOps = ['contains', 'doesNotContain', 'beginsWith', 'doesNotBeginWith', 'matches'];
+    for (const [format, operators] of [
+      ['weaviate', [...prefixOps, 'endsWith', 'doesNotEndWith']],
+      ['milvus', [...prefixOps, 'endsWith', 'doesNotEndWith']],
+      ['qdrant', prefixOps],
+    ] as const) {
+      const opts = { fields, parseNumbers: true, diagnosticsTargetFormat: format };
+      for (const operator of operators) {
+        expect(JSON.stringify(fq(format, operator, '1e999', opts))).toContain('1e999');
+        expect(codes(operator, '1e999', opts)).toEqual([]);
+        expect(codes(operator, Number.NaN, opts)).toContain('NON_FINITE_VALUE');
+      }
+    }
+    expect(codes('contains', '1e999', { parseNumbers: true })).toEqual(['NON_FINITE_VALUE']);
+  });
+
   it('checks match mode subqueries', () => {
     const some = (field: string, rules: RuleGroupType['rules'], extra = {}) => ({
       field,
