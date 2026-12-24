@@ -191,3 +191,13 @@ describe('matches/doesNotMatch', () => {
     );
   });
 });
+
+it('renders number and boolean values unquoted for in/notIn', () => {
+  const fq = (operator: string, value: unknown) =>
+    formatQuery({ combinator: 'and', rules: [{ field: 'n', operator, value }] }, 'spel');
+  expect(fq('in', [5, 6])).toBe('(n == 5 or n == 6)');
+  expect(fq('notIn', [5n, '6'])).toBe(`!(n == 5 or n == '6')`);
+  expect(fq('in', [true, 'true'])).toBe(`(n == true or n == 'true')`);
+  expect(fq('notIn', [false])).toBe('!(n == false)');
+  expect(fq('in', '5,6')).toBe(`(n == '5' or n == '6')`);
+});

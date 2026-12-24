@@ -201,3 +201,13 @@ describe('matches/doesNotMatch', () => {
     ).toBe(String.raw`f.matches("^\\d+$")`);
   });
 });
+
+it('renders number and boolean values unquoted for in/notIn', () => {
+  const fq = (operator: string, value: unknown) =>
+    formatQuery({ combinator: 'and', rules: [{ field: 'n', operator, value }] }, 'cel');
+  expect(fq('in', [5, 6])).toBe('n in [5, 6]');
+  expect(fq('notIn', [5n, '6'])).toBe('!(n in [5, "6"])');
+  expect(fq('in', [true, 'true'])).toBe('n in [true, "true"]');
+  expect(fq('notIn', [false])).toBe('!(n in [false])');
+  expect(fq('in', '5,6')).toBe('n in ["5", "6"]');
+});

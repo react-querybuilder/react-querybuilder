@@ -30,11 +30,11 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
   // since SpEL has no external bind-parameter concept.
   const valueIsField = valueSource === 'field' || valueSource === 'parameter';
   const operatorTL = lc(operator === '=' ? '==' : operator);
-  const useBareValue =
-    typeof value === 'number' ||
-    typeof value === 'boolean' ||
-    typeof value === 'bigint' ||
-    shouldRenderAsNumber(value, parseNumbers);
+  const shouldRenderBare = (v: unknown) =>
+    typeof v === 'number' ||
+    typeof v === 'boolean' ||
+    typeof v === 'bigint' ||
+    shouldRenderAsNumber(v, parseNumbers);
 
   const matchEval = processMatchMode(rule);
 
@@ -84,7 +84,7 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
     case '>':
     case '>=':
       return `${field} ${operatorTL} ${
-        valueIsField || useBareValue
+        valueIsField || shouldRenderBare(value)
           ? trimIfString(value)
           : `'${escapeSingleQuotes(value, escapeQuotes)}'`
       }`;
@@ -151,7 +151,7 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
             .map(
               val =>
                 `${field} == ${
-                  valueIsField || shouldRenderAsNumber(val, parseNumbers)
+                  valueIsField || shouldRenderBare(val)
                     ? `${trimIfString(val)}`
                     : `'${escapeSingleQuotes(val, escapeQuotes)}'`
                 }`
