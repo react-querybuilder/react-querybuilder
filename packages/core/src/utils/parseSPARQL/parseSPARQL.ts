@@ -361,12 +361,13 @@ const ensurePrefixes = (sparql: string): string => {
   const usedPrefixes = new Set<string>();
   // PN_PREFIX (optional; empty = default prefix) + ':' + local name start.
   // Lookbehind excludes `_:` blank nodes, digits (e.g. times), and mid-token matches.
-  const prefixUsageRegex = /(?<![\w.\-?$:])((?:[A-Za-z](?:[\w.-]*\w)?)?):(?=\w)/g;
+  // First alternative consumes IRI refs whole (vs. `<`/`<=` operators) so their contents are skipped.
+  const prefixUsageRegex =
+    /<[^\s"<>{}|^`\\]*>|(?<![\w.\-?$:])((?:[A-Za-z](?:[\w.-]*\w)?)?):(?=\w)/g;
   while ((m = prefixUsageRegex.exec(sparql)) !== null) {
-    const prefix = m[1];
+    const prefix: string | undefined = m[1];
+    if (prefix === undefined) continue;
     if (/^https?$/i.test(prefix) || /^urn$/i.test(prefix)) continue;
-    // Inside an IRI ref (not just after a `<`/`<=` operator)
-    if (/<[^\s"<>{}|^`\\]*$/.test(sparql.slice(0, m.index))) continue;
     if (!declaredPrefixes.has(prefix)) {
       usedPrefixes.add(prefix);
     }

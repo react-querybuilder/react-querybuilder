@@ -1,5 +1,6 @@
 import type { ValueProcessorOptions } from '../../types';
 import { lc } from '../misc';
+import { toNonFinite } from './internalUtils';
 import { shouldRenderAsNumber } from './utils';
 
 // Internal value helpers for vector DB formats (not re-exported).
@@ -21,6 +22,19 @@ export const coerceNumber = (value: unknown, parseNumbers = true): number | unde
         : Number.NaN;
   return Number.isFinite(n) ? n : undefined;
 };
+
+/**
+ * {@link coerceNumber}, falling back to the original string for nonnumeric text. Returns
+ * `undefined` for non-finite values, incl. numeric strings that overflow (e.g. `"1e999"`).
+ *
+ * @internal
+ */
+export const coerceNumberOrString = (
+  value: unknown,
+  parseNumbers: boolean
+): number | string | undefined =>
+  coerceNumber(value, parseNumbers) ??
+  (typeof value === 'string' && toNonFinite(value, parseNumbers) === undefined ? value : undefined);
 
 /**
  * Whether the input type represents a date/datetime (`"date"` or `"datetime-local"`).

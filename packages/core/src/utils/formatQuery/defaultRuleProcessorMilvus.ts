@@ -3,7 +3,12 @@ import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
 import { regexFallbackRule } from './utils';
-import { coerceBoolean, coerceNumber, isBooleanEditor } from './vectorValueUtils';
+import {
+  coerceBoolean,
+  coerceNumber,
+  coerceNumberOrString,
+  isBooleanEditor,
+} from './vectorValueUtils';
 
 const cmpOps = { '=': '==', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>=' } as const;
 
@@ -61,9 +66,9 @@ export const defaultRuleProcessorMilvus: RuleProcessor = (rule, options = {}): s
       return b === undefined ? undefined : `${b}`;
     }
     if (typeof v === 'boolean' || typeof v === 'bigint') return `${v}`;
-    const n = coerceNumber(v, forceNumber || !!parseNumbers);
-    if (n !== undefined) return `${n}`;
-    return typeof v === 'string' ? quote(v) : undefined;
+    const s = coerceNumberOrString(v, forceNumber || !!parseNumbers);
+    if (typeof s === 'number') return `${s}`;
+    return s === undefined ? undefined : quote(s);
   };
 
   switch (op) {

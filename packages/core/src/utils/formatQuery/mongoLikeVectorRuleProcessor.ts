@@ -3,7 +3,12 @@ import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
 import { regexFallbackRule } from './utils';
-import { coerceBoolean, coerceNumber, isBooleanEditor } from './vectorValueUtils';
+import {
+  coerceBoolean,
+  coerceNumber,
+  coerceNumberOrString,
+  isBooleanEditor,
+} from './vectorValueUtils';
 
 type Scalar = string | number | boolean;
 export type MongoLikeVectorFlavor = 'pinecone' | 'chroma';
@@ -35,7 +40,7 @@ export const mongoLikeRuleProcessor = (
       ? coerceBoolean(v)
       : typeof v === 'boolean'
         ? v
-        : (coerceNumber(v, !!parseNumbers) ?? (typeof v === 'string' ? v : undefined));
+        : coerceNumberOrString(v, !!parseNumbers);
 
   const cond = (o: string, v: unknown) => ({ [field]: { [o]: v } });
 

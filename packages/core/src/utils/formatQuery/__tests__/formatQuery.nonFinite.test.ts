@@ -124,6 +124,28 @@ it('leaves similar expressions alone', () => {
   expect(parseCEL('f == double(g)').rules).toEqual([]);
   expect(parseSpEL('f == (2.0/0.0)').rules).toEqual([]);
   expect(parseJSONata('f = (2/0)').rules).toEqual([]);
+  for (const operand of ['(1/0)[false]', '((1/0)[false])', '(1[false]/0)', '(1/0[false])']) {
+    expect(parseJSONata(`f < ${operand}`).rules).toEqual([]);
+  }
+  expect(parseJSONata('f in [(1/0)[false]]').rules).toEqual([]);
+});
+
+it.each([
+  ['cel', '(f >= -1 && f <= 5)', '(f >= double("-Infinity") && f <= 5)'],
+  ['spel', '(f >= -1 and f <= 5)', '(f >= (-1.0/0.0) and f <= 5)'],
+] as const)('%s parses signed bounds containing whitespace', (format, finite, nonFinite) => {
+  expect(fq(format, 'between', ['- 1', 5], { parseNumbers: true })).toBe(finite);
+  expect(fq(format, 'between', ['- 1e999', 5], { parseNumbers: true })).toBe(nonFinite);
+});
+
+describe('SPARQL prefixes', () => {
+  it('distinguishes IRI refs from operators', () => {
+    expect(parseSPARQL('?f = <https://example.org/ex:item>').rules).toMatchObject([
+      { operator: '=', value: 'https://example.org/ex:item' },
+    ]);
+    expect(parseSPARQL('?f <"1"^^xsd:double && ?g > 2').rules).toHaveLength(2);
+    expect(parseSPARQL('?f <= "1"^^xsd:double && ?g = <urn:a:b>').rules).toHaveLength(2);
+  });
 });
 
 describe('spel large integers', () => {
@@ -145,6 +167,33 @@ describe('spel large integers', () => {
     expect(fq('spel', 'between', '3000000000,1')).toBe('(f >= 1 and f <= 3000000000L)');
     expect(parseSpEL('f > 3000000000L').rules).toMatchObject([{ value: 3_000_000_000 }]);
   });
+
+  it('imports `BigInteger`', () => {
+    const big = BigInt('9223372036854775808');
+    const roundTrip = (operator: string, value: unknown) =>
+      parseSpEL(fq('spel', operator, value) as string).rules;
+    expect(roundTrip('=', big)).toEqual([{ field: 'f', operator: '=', value: big }]);
+    expect(roundTrip('=', -big)).toEqual([{ field: 'f', operator: '=', value: -big }]);
+    expect(roundTrip('in', [1, big])).toMatchObject([
+      { operator: '=', value: 1 },
+      { operator: '=', value: big },
+    ]);
+    expect(roundTrip('between', [big, 1])).toMatchObject([
+      { operator: '>=', value: 1 },
+      { operator: '<=', value: big },
+    ]);
+  });
+
+  it.each([
+    "new java.math.BigDecimal('1')",
+    "new BigInteger('1')",
+    'new java.math.BigInteger(1)',
+    'new java.math.BigInteger()',
+    "new java.math.BigInteger('1', 10)",
+    "new java.math.BigInteger('abc')",
+  ])('ignores %s', operand => {
+    expect(parseSpEL(`f == ${operand}`).rules).toEqual([]);
+  });
 });
 
 describe('formats without a non-finite representation', () => {
@@ -162,6 +211,44 @@ describe('formats without a non-finite representation', () => {
       expect(fq('milvus', '=', value)).toBe('');
     }
   );
+
+  it('skips numeric strings that overflow in vector formats', () => {
+    const opts = { parseNumbers: true };
+    for (const format of ['pinecone', 'chroma', 'qdrant', 'weaviate', 'milvus'] as const) {
+      const empty = format === 'milvus' ? '' : {};
+      for (const operator of ['=', '!=', '<']) {
+        expect(fq(format, operator, '1e999', opts)).toEqual(empty);
+      }
+      expect(fq(format, 'in', ['1', '-1e999'], opts)).toEqual(empty);
+      expect(fq(format, 'notIn', ['a', '1e999'], opts)).toEqual(empty);
+      expect(fq(format, 'between', ['1', '1e999'], opts)).toEqual(empty);
+      // Text is unaffected
+      expect(fq(format, '=', 'abc', opts)).not.toEqual(empty);
+      expect(fq(format, '=', '1e999')).not.toEqual(empty);
+    }
+  });
+
+  it('orders non-finite SQL bounds', () => {
+    const opts = { parseNumbers: true };
+    expect(fq('sql', 'between', [Number.POSITIVE_INFINITY, 5], opts)).toBe(
+      "(f between '5' and 'Infinity')"
+    );
+    expect(fq('sql', 'between', [5, Number.NEGATIVE_INFINITY], opts)).toBe(
+      "(f between '-Infinity' and '5')"
+    );
+    expect(
+      fq('sql', 'between', [Number.POSITIVE_INFINITY, 5], { ...opts, preserveValueOrder: true })
+    ).toBe("(f between 'Infinity' and '5')");
+  });
+
+  it('quotes numeric strings that overflow in SQL', () => {
+    const opts = { parseNumbers: true };
+    expect(fq('sql', '=', '1e999', opts)).toBe("(f = 'Infinity')");
+    expect(fq('sql', '<', '-1e999', opts)).toBe("(f < '-Infinity')");
+    expect(fq('sql', 'in', ['1', '1e999'], opts)).toBe("(f in (1, 'Infinity'))");
+    expect(fq('sql', 'between', ['1e999', '1'], opts)).toBe("(f between '1' and 'Infinity')");
+    expect(fq('sql', '=', '1e999')).toBe("(f = '1e999')");
+  });
 
   it('quotes non-finite numbers in SQL', () => {
     const opts = { parseNumbers: true };
@@ -185,5 +272,52 @@ describe('diagnostics', () => {
     expect(result.query.valid).toBe(true);
     expect(codes('=', '1e999', { parseNumbers: true })).toEqual(['NON_FINITE_VALUE']);
     expect(codes('=', '1e999')).toEqual([]);
+  });
+
+  it('checks match mode subqueries', () => {
+    const some = (field: string, rules: RuleGroupType['rules'], extra = {}) => ({
+      field,
+      operator: '=',
+      match: { mode: 'some' as const },
+      value: { combinator: 'and', rules, ...extra },
+    });
+    const nan = { field: 'score', operator: '=', value: Number.NaN };
+    const check = (rule: RuleGroupType['rules'][number], opts?: FormatQueryOptions) => {
+      const result = formatQuery(
+        { combinator: 'and', rules: [rule] },
+        { ...opts, format: 'diagnostics' }
+      );
+      expect(result.query.valid).toBe(!(rule as RuleGroupType).muted);
+      expect(result.stats.totalRules).toBe(1);
+      return result.diagnostics.filter(d => d.code === 'NON_FINITE_VALUE').map(d => d.path);
+    };
+
+    expect(check(some('items', [{ ...nan, value: 1 }, nan]))).toEqual([[0, 1]]);
+    expect(check(some('items', [{ combinator: 'or', rules: [nan] }]))).toEqual([[0, 0, 0]]);
+    expect(check(some('items', [some('subs', [nan])]))).toEqual([[0, 0, 0]]);
+    expect(check(some('items', [{ ...nan, field: '' }]))).toEqual([[0, 0]]);
+
+    expect(check(some('items', [{ ...nan, muted: true }]))).toEqual([]);
+    expect(check(some('items', [nan], { muted: true }))).toEqual([]);
+    expect(check({ ...some('items', [nan]), muted: true })).toEqual([]);
+    expect(check(some('items', [{ ...nan, valueSource: 'field' }]))).toEqual([]);
+
+    // Independent combinators
+    const ic = { rules: [{ ...nan, value: 1 }, 'and', { ...nan, id: 'nan' }] };
+    expect(check({ ...some('items', []), value: ic })).toEqual([[0, 2]]);
+
+    // Field-specific `parseNumbers`
+    const overflow = some('items', [{ ...nan, value: '1e999' }]);
+    const score = { name: 'score', label: 'Score', inputType: 'number' };
+    const items = { name: 'items', label: 'Items' };
+    const parseNumbers = 'strict-limited';
+    expect(check(overflow, { parseNumbers })).toEqual([]);
+    for (const fields of [
+      [{ ...items, subproperties: [score] }],
+      [items, { ...score, name: 'items.score' }],
+      [items, score],
+    ]) {
+      expect(check(overflow, { parseNumbers, fields })).toEqual([[0, 0]]);
+    }
   });
 });

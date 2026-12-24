@@ -96,7 +96,7 @@ export interface SpELExpressionNode extends SpELBaseNode<SpELNodeType> {
 export interface SpELProcessedExpression {
   type: SpELNodeType;
   children: SpELProcessedExpression[];
-  value: number | string | boolean | null;
+  value: number | bigint | string | boolean | null;
   startPosition: number;
   endPosition: number;
   identifier: string | null;
@@ -166,7 +166,7 @@ export interface SpELStringLiteral extends SpELProcessedExpression {
 }
 export interface SpELNumericLiteral extends SpELProcessedExpression {
   type: 'number';
-  value: number;
+  value: number | bigint;
 }
 export interface SpELBooleanLiteral extends SpELProcessedExpression {
   type: 'boolean';

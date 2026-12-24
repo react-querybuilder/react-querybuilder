@@ -5,7 +5,7 @@ import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilit
 import { regexFallbackRule } from './utils';
 import {
   coerceBoolean,
-  coerceNumber,
+  coerceNumberOrString,
   isBooleanEditor,
   isDateInputType,
   toRFC3339,
@@ -85,9 +85,9 @@ export const defaultRuleProcessorWeaviate: RuleProcessor = (
       return b === undefined ? undefined : ['valueBoolean', b];
     }
     if (typeof v === 'boolean') return ['valueBoolean', v];
-    const n = coerceNumber(v, forceNumber || parse);
-    if (n !== undefined) return [numKey(n), n];
-    return typeof v === 'string' ? ['valueText', v] : undefined;
+    const s = coerceNumberOrString(v, forceNumber || parse);
+    if (typeof s === 'number') return [numKey(s), s];
+    return s === undefined ? undefined : ['valueText', s];
   };
 
   const cond = (wOp: string, t: Typed): WeaviateFilter => ({

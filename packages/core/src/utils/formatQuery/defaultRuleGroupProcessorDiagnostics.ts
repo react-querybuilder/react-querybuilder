@@ -3,6 +3,7 @@ import type {
   DiagnosticsFieldSummaryEntry,
   DiagnosticsResult,
   DiagnosticsStats,
+  FormatQueryFinalOptions,
   FullField,
   FullOperator,
   RuleGroupDiagnosticsResult,
@@ -285,6 +286,17 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
         options.getParseNumberBoolean(fieldsByName.get(rule.field)?.inputType)
       );
 
+      if (!rule.muted && rule.match?.mode && isRuleGroup(rule.value)) {
+        collectNestedNonFiniteDiagnostics(
+          rule.value,
+          childPath,
+          rule.field,
+          fieldsByName,
+          options.getParseNumberBoolean,
+          diagnostics
+        );
+      }
+
       if (targetCaps && diagnosticsTargetFormat && !rule.muted) {
         collectFormatDiagnostics(
           rule,
@@ -472,21 +484,7 @@ const collectRuleDiagnostics = (
     });
   }
 
-  if (
-    !rule.muted &&
-    (rule.valueSource ?? 'value') === 'value' &&
-    !rule.match?.mode &&
-    getValueList(rule).some(v => toNonFinite(v, parseNumbers) !== undefined)
-  ) {
-    diagnostics.push({
-      id,
-      path,
-      code: 'NON_FINITE_VALUE',
-      message: `Value "${rule.value}" is not a finite number; some formats can't express it`,
-      source: 'type-check',
-      severity: 'warning',
-    });
-  }
+  collectNonFiniteDiagnostics(rule, path, parseNumbers, diagnostics);
 
   // Custom validator diagnostics (only if not already covered by other checks)
   if (
@@ -573,6 +571,76 @@ const collectRuleDiagnostics = (
         });
       }
     }
+  }
+};
+
+/** Warns about `NaN`/`±Infinity` values. */
+const collectNonFiniteDiagnostics = (
+  rule: RuleType,
+  path: number[],
+  parseNumbers: boolean | undefined,
+  diagnostics: DiagnosticEntry[]
+): void => {
+  if (
+    !rule.muted &&
+    (rule.valueSource ?? 'value') === 'value' &&
+    !rule.match?.mode &&
+    getValueList(rule).some(v => toNonFinite(v, parseNumbers) !== undefined)
+  ) {
+    diagnostics.push({
+      id: rule.id ?? '',
+      path,
+      code: 'NON_FINITE_VALUE',
+      message: `Value "${rule.value}" is not a finite number; some formats can't express it`,
+      source: 'type-check',
+      severity: 'warning',
+    });
+  }
+};
+
+/**
+ * Non-finite value check for a match-mode rule's `value` group. Nested fields resolve to the
+ * parent field's `subproperties`, then `parent.child`, then the bare name.
+ */
+const collectNestedNonFiniteDiagnostics = (
+  rg: RuleGroupTypeAny,
+  path: number[],
+  parentField: string,
+  fieldsByName: Map<string, FullField>,
+  getParseNumberBoolean: FormatQueryFinalOptions['getParseNumberBoolean'],
+  diagnostics: DiagnosticEntry[]
+): void => {
+  if (rg.muted) return;
+  const subproperties = toFlatOptionArray(
+    toFullOptionList<FullField>(fieldsByName.get(parentField)?.subproperties ?? [])
+  );
+  for (const [i, rule] of rg.rules.entries()) {
+    if (typeof rule === 'string' || rule.muted) continue;
+    const childPath = [...path, i];
+    const walk = (group: RuleGroupTypeAny, field: string) =>
+      collectNestedNonFiniteDiagnostics(
+        group,
+        childPath,
+        field,
+        fieldsByName,
+        getParseNumberBoolean,
+        diagnostics
+      );
+    if (isRuleGroup(rule)) {
+      walk(rule, parentField);
+      continue;
+    }
+    const fullName = rule.field ? `${parentField}.${rule.field}` : parentField;
+    if (rule.match?.mode && isRuleGroup(rule.value)) {
+      walk(rule.value, fullName);
+      continue;
+    }
+    const fieldDef =
+      subproperties.find(f => f.name === rule.field) ??
+      fieldsByName.get(fullName) ??
+      fieldsByName.get(rule.field);
+    const parseNumbers = getParseNumberBoolean(fieldDef?.inputType);
+    collectNonFiniteDiagnostics(rule, childPath, parseNumbers, diagnostics);
   }
 };
 

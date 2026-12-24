@@ -1,5 +1,6 @@
 import { trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
+import { parseNumber } from '../parseNumber';
 import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 
 // Internal helpers (not re-exported).
@@ -11,13 +12,11 @@ import { getLikeWildcards, shouldRenderAsNumber } from './utils';
  * @internal
  */
 export const toNonFinite = (v: unknown, parseNumbers?: boolean): number | undefined => {
-  const n =
-    typeof v === 'number'
-      ? v
-      : typeof v === 'string' && shouldRenderAsNumber(v, parseNumbers)
-        ? Number.parseFloat(v)
-        : 0;
-  return Number.isFinite(n) ? undefined : n;
+  const n: unknown =
+    typeof v === 'string' && shouldRenderAsNumber(v, parseNumbers)
+      ? parseNumber(v, { parseNumbers: 'strict' })
+      : v;
+  return typeof n === 'number' && !Number.isFinite(n) ? n : undefined;
 };
 
 /**

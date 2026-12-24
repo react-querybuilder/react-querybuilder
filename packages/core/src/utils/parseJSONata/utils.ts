@@ -194,9 +194,14 @@ export const isJSONataExpressionOperand = (expr: Any): expr is JSONataExprNode =
   );
 };
 
+const plainNodeKeys = new Set(['type', 'value', 'position', 'expressions', 'lhs', 'rhs']);
+
+/** Node has no predicate, grouping, or other modifiers */
+const isPlainNode = (expr: Any): boolean => Object.keys(expr).every(k => plainNodeKeys.has(k));
+
 /** `(1/0)` etc. (as emitted by `formatQuery`) → non-finite number node; else unchanged */
 export const foldJSONataNonFinite = (expr: Any): Any => {
-  if (isJSONataBlock(expr) && expr.expressions.length === 1) {
+  if (isJSONataBlock(expr) && expr.expressions.length === 1 && isPlainNode(expr)) {
     const inner = foldJSONataNonFinite(expr.expressions[0]);
     return isJSONataNumber(inner) && !Number.isFinite(inner.value) ? inner : expr;
   }
@@ -205,6 +210,8 @@ export const foldJSONataNonFinite = (expr: Any): Any => {
     if (
       isJSONataNumber(lhs) &&
       isJSONataNumber(rhs) &&
+      isPlainNode(lhs) &&
+      isPlainNode(rhs) &&
       rhs.value === 0 &&
       [-1, 0, 1].includes(lhs.value)
     ) {

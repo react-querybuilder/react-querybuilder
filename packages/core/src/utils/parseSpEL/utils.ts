@@ -179,6 +179,21 @@ const processMethodChain = (ce: SpELExpressionNode): SpELMethodCall | null => {
   return result;
 };
 
+/** `new java.math.BigInteger('123')` (as emitted by `formatQuery`) → `bigint`, else `null` */
+const getBigIntegerValue = (ce: SpELExpressionNode): bigint | null => {
+  const [typeName, arg, ...rest] = ce.getChildren();
+  if (
+    (typeName as unknown as SpELQualifiedIdentifierNode).getRaw().join('.') !==
+      'java.math.BigInteger' ||
+    arg?.getType() !== 'string' ||
+    rest.length > 0
+  ) {
+    return null;
+  }
+  const digits = `${arg.getValue()}`;
+  return /^[+-]?\d+$/.test(digits) ? BigInt(digits) : null;
+};
+
 export const processCompiledExpression = (
   ce: SpELPropertyNode | SpELExpressionNode
 ): SpELProcessedExpression => {
@@ -194,6 +209,20 @@ export const processCompiledExpression = (
     const methodChain = processMethodChain(ce);
     if (methodChain) {
       return methodChain;
+    }
+  }
+
+  if (type === 'constructorref') {
+    const value = getBigIntegerValue(ce);
+    if (value !== null) {
+      return {
+        type: 'number',
+        children: [],
+        startPosition: ce.getStartPosition(),
+        endPosition: ce.getEndPosition(),
+        value,
+        identifier: null,
+      };
     }
   }
 
@@ -220,7 +249,7 @@ export const processCompiledExpression = (
   // `(1.0/0.0)` etc. (as emitted by `formatQuery`) is a non-finite number literal
   if (type === 'op-divide' && children.every(c => isSpELNumericLiteral(c))) {
     const [a, b] = children.map(c => c.value);
-    if (b === 0 && [-1, 0, 1].includes(a)) {
+    if (b === 0 && (a === -1 || a === 0 || a === 1)) {
       return { ...children[0], value: a / b, startPosition, endPosition };
     }
   }

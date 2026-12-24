@@ -18,10 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1176] `formatQuery` with the "cel" and "spel" formats no longer quotes number and boolean values in `in`/`notIn` rules when `parseNumbers` isn't set, and "jsonata" no longer quotes boolean values.
 - [#1177] Non-finite values (`NaN` and `±Infinity`, including numeric strings like `"1e999"` when `parseNumbers` is set) no longer produce invalid or misleading output:
   - "cel", "spel", "jsonata", and "sparql" use each language's expression for the value, which `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` can import.
-  - "sql" quotes them.
+  - "sql" quotes them (e.g. `'Infinity'`).
   - "mongodb", "elasticsearch", and the vector database formats skip the rule.
-  - "diagnostics" reports a `NON_FINITE_VALUE` warning.
-- [#1177] `formatQuery` with the "spel" format adds the `L` suffix to integers outside the `int` range.
+  - "diagnostics" reports a `NON_FINITE_VALUE` warning, including for rules nested in match-mode subqueries.
+- [#1177] `formatQuery` with the "spel" format adds the `L` suffix to integers outside the `int` range, and renders `bigint` values outside the `long` range as `new java.math.BigInteger('...')`. `parseSpEL` imports the latter as `bigint`.
 - [#1177] `parseSPARQL` no longer returns no rules when a prefixed name (e.g. `xsd:double`) follows a `<` or `<=` operator.
 - [#1174] Unnecessary re-renders in large queries:
   - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.

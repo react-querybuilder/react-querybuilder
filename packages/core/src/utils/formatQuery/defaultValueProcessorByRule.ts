@@ -2,6 +2,7 @@ import type { ValueProcessorByRule } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { toNonFinite } from './internalUtils';
 import {
   getQuotedFieldName,
   isValidValue,
@@ -93,9 +94,9 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
     return paramRef;
   }
 
-  // No SQL literal for `NaN`/`±Infinity`; quote them
+  // No SQL literal for `NaN`/`±Infinity` (incl. overflowing strings); quote them
   const isBareNumber = (v: unknown) =>
-    !(typeof v === 'number' && !Number.isFinite(v)) && shouldRenderAsNumber(v, parseNumbers);
+    toNonFinite(v, parseNumbers) === undefined && shouldRenderAsNumber(v, parseNumbers);
 
   const valueIsField = valueSource === 'field';
   const operatorLowerCase = lc(operator);
@@ -115,7 +116,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
           )
         : v
     );
-  const wrapAndEscape = (v: unknown) => quoteValue(escapeValue(v));
+  const wrapAndEscape = (v: unknown) => quoteValue(escapeValue(toNonFinite(v, parseNumbers) ?? v));
   const wrapFieldName = (v: unknown) =>
     getQuotedFieldName(v as string, { quoteFieldNamesWith, fieldIdentifierSeparator });
   const likeOpts = { concatOperator, quoteValuesWith, wrapValueWith };
@@ -156,10 +157,11 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
 
       const [first, second] = valueAsArray;
 
-      const firstNum = isBareNumber(first)
+      // Non-finite bounds are ordered as numbers, but quoted when rendered
+      const firstNum = shouldRenderAsNumber(first, parseNumbers)
         ? parseNumber(first, { parseNumbers: 'strict' })
         : Number.NaN;
-      const secondNum = isBareNumber(second)
+      const secondNum = shouldRenderAsNumber(second, parseNumbers)
         ? parseNumber(second, { parseNumbers: 'strict' })
         : Number.NaN;
       const firstValue = Number.isNaN(firstNum) ? (valueIsField ? `${first}` : first) : firstNum;
