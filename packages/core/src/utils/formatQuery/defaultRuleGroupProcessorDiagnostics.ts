@@ -3,7 +3,6 @@ import type {
   DiagnosticsFieldSummaryEntry,
   DiagnosticsResult,
   DiagnosticsStats,
-  FormatQueryFinalOptions,
   FullField,
   FullOperator,
   RuleGroupDiagnosticsResult,
@@ -31,6 +30,7 @@ const numericInputTypes = new Set(['number', 'range', 'bigint']);
 const betweenOps = new Set(['between', 'notbetween']);
 const inOps = new Set(['in', 'notin']);
 const listOperators = new Set([...betweenOps, ...inOps]);
+const rangeOps = new Set(['<', '<=', '>', '>=', ...betweenOps]);
 
 /** Rule value as list: arrays as-is, comma-split strings for list operators, else single. */
 const getValueList = (rule: RuleType): unknown[] =>
@@ -193,6 +193,11 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
   }
   const hasFieldsConfig = fieldsByName.size > 0;
 
+  // Vector formats (the only ones w/ capabilities) always parse range operands as numbers
+  const getParseNumbers: ParseNumbersGetter = (rule, fieldDef) =>
+    (!!targetCaps && rangeOps.has(lc(rule.operator))) ||
+    options.getParseNumberBoolean(fieldDef?.inputType);
+
   const processRuleGroup = (
     rg: RuleGroupTypeAny,
     path: number[],
@@ -283,7 +288,7 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
         placeholderValueName,
         hasFieldsConfig,
         fieldsByName,
-        options.getParseNumberBoolean(fieldsByName.get(rule.field)?.inputType)
+        getParseNumbers(rule, fieldsByName.get(rule.field))
       );
 
       if (!rule.muted && rule.match?.mode && isRuleGroup(rule.value)) {
@@ -291,9 +296,9 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
           rule.value,
           childPath,
           rule.field,
-          fieldsByName.get(rule.field)?.subproperties,
+          fieldsByName.get(rule.field),
           fieldsByName,
-          options.getParseNumberBoolean,
+          getParseNumbers,
           diagnostics
         );
       }
@@ -575,6 +580,8 @@ const collectRuleDiagnostics = (
   }
 };
 
+type ParseNumbersGetter = (rule: RuleType, fieldDef?: FullField) => boolean | undefined;
+
 /** Warns about `NaN`/`±Infinity` values. */
 const collectNonFiniteDiagnostics = (
   rule: RuleType,
@@ -601,51 +608,50 @@ const collectNonFiniteDiagnostics = (
 
 /**
  * Non-finite value check for a match-mode rule's `value` group. Nested fields resolve to the
- * parent field's `subproperties`, then `parent.child`, then the bare name.
+ * parent field's `subproperties`, then `parent.child`, then the bare name. Rules w/ an empty
+ * field (primitive array elements) resolve to the parent field.
  */
 const collectNestedNonFiniteDiagnostics = (
   rg: RuleGroupTypeAny,
   path: number[],
   parentField: string,
-  parentSubproperties: FullField['subproperties'],
+  parentFieldDef: FullField | undefined,
   fieldsByName: Map<string, FullField>,
-  getParseNumberBoolean: FormatQueryFinalOptions['getParseNumberBoolean'],
+  getParseNumbers: ParseNumbersGetter,
   diagnostics: DiagnosticEntry[]
 ): void => {
   if (rg.muted) return;
-  const subproperties = toFlatOptionArray(toFullOptionList<FullField>(parentSubproperties ?? []));
+  const subproperties = toFlatOptionArray(
+    toFullOptionList<FullField>(parentFieldDef?.subproperties ?? [])
+  );
   for (const [i, rule] of rg.rules.entries()) {
     if (typeof rule === 'string' || rule.muted) continue;
     const childPath = [...path, i];
-    const walk = (
-      group: RuleGroupTypeAny,
-      field: string,
-      fieldSubproperties: FullField['subproperties']
-    ) =>
+    const walk = (group: RuleGroupTypeAny, field: string, fieldDef: FullField | undefined) =>
       collectNestedNonFiniteDiagnostics(
         group,
         childPath,
         field,
-        fieldSubproperties,
+        fieldDef,
         fieldsByName,
-        getParseNumberBoolean,
+        getParseNumbers,
         diagnostics
       );
     if (isRuleGroup(rule)) {
-      walk(rule, parentField, parentSubproperties);
+      walk(rule, parentField, parentFieldDef);
       continue;
     }
     const fullName = rule.field ? `${parentField}.${rule.field}` : parentField;
-    const fieldDef =
-      subproperties.find(f => f.name === rule.field) ??
-      fieldsByName.get(fullName) ??
-      fieldsByName.get(rule.field);
+    const fieldDef = rule.field
+      ? (subproperties.find(f => f.name === rule.field) ??
+        fieldsByName.get(fullName) ??
+        fieldsByName.get(rule.field))
+      : parentFieldDef;
     if (rule.match?.mode && isRuleGroup(rule.value)) {
-      walk(rule.value, fullName, fieldDef?.subproperties);
+      walk(rule.value, fullName, fieldDef);
       continue;
     }
-    const parseNumbers = getParseNumberBoolean(fieldDef?.inputType);
-    collectNonFiniteDiagnostics(rule, childPath, parseNumbers, diagnostics);
+    collectNonFiniteDiagnostics(rule, childPath, getParseNumbers(rule, fieldDef), diagnostics);
   }
 };
 

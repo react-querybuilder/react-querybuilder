@@ -352,6 +352,26 @@ describe('diagnostics', () => {
     expect(codes('=', '1e999')).toEqual([]);
   });
 
+  it('warns about overflowing range operands that the target format always parses', () => {
+    for (const format of ['pinecone', 'chroma', 'qdrant', 'weaviate', 'milvus'] as const) {
+      const opts = { diagnosticsTargetFormat: format };
+      const empty = format === 'milvus' ? '' : {};
+      for (const operator of ['<', '<=', '>', '>=']) {
+        expect(fq(format, operator, '1e999')).toEqual(empty);
+        expect(codes(operator, '1e999', opts)).toEqual(['NON_FINITE_VALUE']);
+      }
+      for (const operator of ['between', 'notBetween']) {
+        expect(fq(format, operator, '1,1e999')).toEqual(empty);
+        expect(codes(operator, '1,1e999', opts)).toEqual(['NON_FINITE_VALUE']);
+      }
+      // Kept as text
+      expect(fq(format, '=', '1e999')).not.toEqual(empty);
+      expect(codes('=', '1e999', opts)).toEqual([]);
+      expect(codes('<', '1', opts)).toEqual([]);
+    }
+    expect(codes('<', '1e999')).toEqual([]);
+  });
+
   it('checks match mode subqueries', () => {
     const some = (field: string, rules: RuleGroupType['rules'], extra = {}) => ({
       field,
@@ -407,5 +427,23 @@ describe('diagnostics', () => {
     ]) {
       expect(check(deep, { parseNumbers, fields })).toEqual([[0, 0, 0]]);
     }
+
+    // Primitive array elements use the array field's `inputType`
+    const element = { field: '', operator: '=', value: '1e999' };
+    const scores = { name: 'scores', label: 'Scores', inputType: 'number' };
+    expect(check(some('scores', [element]), { parseNumbers, fields: [scores] })).toEqual([[0, 0]]);
+    const elementGroup = { combinator: 'or', rules: [element] };
+    for (const fields of [
+      [{ ...items, subproperties: [scores] }],
+      [items, { ...scores, name: 'items.scores' }],
+    ]) {
+      const opts = { parseNumbers, fields } as const;
+      expect(check(some('items', [some('scores', [element])]), opts)).toEqual([[0, 0, 0]]);
+      expect(check(some('items', [some('scores', [elementGroup])]), opts)).toEqual([[0, 0, 0, 0]]);
+    }
+
+    // Range operands always parsed by the target format
+    const range = some('items', [{ ...nan, operator: '<', value: '1e999' }]);
+    expect(check(range, { diagnosticsTargetFormat: 'qdrant' })).toEqual([[0, 0]]);
   });
 });
