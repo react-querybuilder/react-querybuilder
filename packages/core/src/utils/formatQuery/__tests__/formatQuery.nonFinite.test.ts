@@ -450,6 +450,62 @@ describe('diagnostics', () => {
     expect(between('mongodb_query')).toEqual([]);
   });
 
+  it('matches exporter handling of overflowing `bigint` and object operands', () => {
+    const big = BigInt(10) ** BigInt(400);
+    const operators = ['=', '!=', '<', '>=', 'in', 'notIn', 'between', 'notBetween'];
+    for (const [format, skipsBigInt, skipsObjects] of [
+      ['pinecone', true, false],
+      ['chroma', true, false],
+      ['qdrant', true, false],
+      ['weaviate', true, false],
+      ['milvus', false, false],
+      ['mongodb', true, true],
+      ['elasticsearch', false, true],
+    ] as const) {
+      const empty =
+        format === 'mongodb' ? '{"$and":[{"$expr":true}]}' : format === 'milvus' ? '' : {};
+      const opts = { diagnosticsTargetFormat: format };
+      for (const operator of operators) {
+        const wrap = (v: unknown) => (/in|between/i.test(operator) ? [1, v] : v);
+        for (const value of [big, -big]) {
+          const result = fq(format, operator, wrap(value));
+          expect(Object.keys(result as object).length === 0 || result === empty).toBe(skipsBigInt);
+          expect(codes(operator, wrap(value), opts)).toEqual(
+            skipsBigInt ? ['NON_FINITE_VALUE'] : []
+          );
+        }
+        expect(codes(operator, wrap(BigInt(5)), opts)).toEqual([]);
+        // Vector formats skip all objects, finite or not
+        const nested = wrap({ a: [{ b: Number.NaN }] });
+        expect(fq(format, operator, nested)).toEqual(empty);
+        expect(codes(operator, nested, opts)).toEqual(skipsObjects ? ['NON_FINITE_VALUE'] : []);
+        expect(codes(operator, wrap({ a: 1 }), opts)).toEqual([]);
+      }
+      expect(codes('contains', big, opts)).not.toContain('NON_FINITE_VALUE');
+      expect(codes('contains', { a: Number.NaN }, opts)).not.toContain('NON_FINITE_VALUE');
+    }
+    // Exact in other formats
+    expect(codes('=', big)).toEqual([]);
+    expect(codes('=', big, { diagnosticsTargetFormat: 'sql' })).toEqual([]);
+
+    // Match mode subqueries
+    const subquery = (value: unknown): RuleGroupType => ({
+      combinator: 'and',
+      rules: [{ field: 'items', operator: '=', match: { mode: 'some' }, value: query('=', value) }],
+    });
+    for (const [format, value] of [
+      ['qdrant', big],
+      ['mongodb', big],
+      ['mongodb', { a: Number.NaN }],
+      ['elasticsearch', { a: Number.NaN }],
+    ] as const) {
+      expect(
+        formatQuery(subquery(value), { format: 'diagnostics', diagnosticsTargetFormat: format })
+          .diagnostics
+      ).toMatchObject([{ code: 'NON_FINITE_VALUE', path: [0, 0] }]);
+    }
+  });
+
   it('ignores values that the operator does not use', () => {
     expect(codes('null', Number.NaN)).toEqual([]);
     expect(codes('notNull', Number.NaN)).toEqual([]);
@@ -477,9 +533,12 @@ describe('diagnostics', () => {
         format: 'diagnostics',
         diagnosticsTargetFormat: format,
       }).diagnostics.some(d => d.code === 'NON_FINITE_VALUE');
-      const exported = JSON.stringify(formatQuery(q, { ...opts, format } as FormatQueryOptions));
+      const exported = formatQuery(q, { ...opts, format } as FormatQueryOptions) as unknown;
       // The exporter skips the rule if and only if it's reported
-      expect(exported.includes('1e999')).toBe(!reported);
+      const empty = format === 'mongodb' ? '{"$and":[{"$expr":true}]}' : {};
+      expect(reported ? exported : JSON.stringify(exported).includes('1e999')).toEqual(
+        reported ? empty : true
+      );
       return reported;
     };
 

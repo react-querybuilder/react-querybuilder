@@ -22,7 +22,7 @@ import { lc, numericRegex } from '../misc';
 import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import type { FormatCapabilities } from './formatCapabilities';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
-import { toNonFinite } from './internalUtils';
+import { containsNonFinite, toNonFinite } from './internalUtils';
 import { negateRule } from './negation';
 import {
   isRegexRuleInvalid,
@@ -210,7 +210,7 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
   // operands. Vector formats (the only ones w/ capabilities) always parse range operands; Weaviate
   // always parses operands of numeric fields. "mongodb" always parses `between` bounds;
   // "elasticsearch" does unless `parseNumbers` is `false`, but only if both are numeric.
-  const getParseNumbers: ParseNumbersGetter = (rule, fieldDef) => {
+  const getParseNumbers = (rule: RuleType, fieldDef?: FullField): boolean | undefined => {
     const parseNumbers = options.getParseNumberBoolean(fieldDef?.inputType);
     if (!targetCaps && target !== 'mongodb' && target !== 'elasticsearch') return parseNumbers;
     const op = lc(regexFallbackRule(rule).operator);
@@ -226,6 +226,24 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
     return (
       target === 'mongodb' ||
       (parseNumbers !== false && getOperands(rule).every(v => shouldRenderAsNumber(v, true)))
+    );
+  };
+
+  // "mongodb" and vector formats except Milvus convert `bigint` operands w/ `Number()`, which can
+  // overflow. "mongodb" and "elasticsearch" skip objects/arrays containing non-finite numbers.
+  // Neither applies to string-match operands.
+  const convertsBigInt = target === 'mongodb' || (!!targetCaps && target !== 'milvus');
+  const checksObjects = target === 'mongodb' || target === 'elasticsearch';
+  const hasNonFiniteOperand: NonFiniteChecker = (rule, fieldDef) => {
+    const parseNumbers = getParseNumbers(rule, fieldDef);
+    const isStringMatch = stringMatchOps.has(lc(regexFallbackRule(rule).operator));
+    return getOperands(rule).some(
+      v =>
+        toNonFinite(v, parseNumbers) !== undefined ||
+        (!isStringMatch &&
+          (typeof v === 'bigint'
+            ? convertsBigInt && !Number.isFinite(Number(v))
+            : checksObjects && containsNonFinite(v)))
     );
   };
 
@@ -340,7 +358,7 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
         placeholderValueName,
         hasFieldsConfig,
         fieldsByName,
-        getParseNumbers(rule, fieldsByName.get(rule.field))
+        hasNonFiniteOperand
       );
 
       if (!rule.muted && rule.match?.mode && isRuleGroup(rule.value)) {
@@ -351,7 +369,7 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
           fieldsByName.get(rule.field),
           getNestedField,
           getNestedPath,
-          getParseNumbers,
+          hasNonFiniteOperand,
           diagnostics
         );
       }
@@ -488,7 +506,7 @@ const collectRuleDiagnostics = (
   placeholderValueName: string | undefined,
   hasFieldsConfig: boolean,
   fieldsByName: Map<string, FullField>,
-  parseNumbers: boolean | undefined
+  hasNonFiniteOperand: NonFiniteChecker
 ): void => {
   const id = rule.id ?? '';
 
@@ -543,7 +561,13 @@ const collectRuleDiagnostics = (
     });
   }
 
-  collectNonFiniteDiagnostics(rule, path, parseNumbers, diagnostics);
+  collectNonFiniteDiagnostics(
+    rule,
+    path,
+    fieldsByName.get(rule.field),
+    hasNonFiniteOperand,
+    diagnostics
+  );
 
   // Custom validator diagnostics (only if not already covered by other checks)
   if (
@@ -633,7 +657,7 @@ const collectRuleDiagnostics = (
   }
 };
 
-type ParseNumbersGetter = (rule: RuleType, fieldDef?: FullField) => boolean | undefined;
+type NonFiniteChecker = (rule: RuleType, fieldDef?: FullField) => boolean;
 type NestedFieldGetter = (
   name: string,
   fullName: string,
@@ -649,18 +673,19 @@ const getOperands = (rule: RuleType): unknown[] => {
   return betweenOps.has(op) ? list.slice(0, 2) : list;
 };
 
-/** Warns about `NaN`/`±Infinity` values. */
+/** Warns about values that are, contain, or are converted to `NaN`/`±Infinity`. */
 const collectNonFiniteDiagnostics = (
   rule: RuleType,
   path: number[],
-  parseNumbers: boolean | undefined,
+  fieldDef: FullField | undefined,
+  hasNonFiniteOperand: NonFiniteChecker,
   diagnostics: DiagnosticEntry[]
 ): void => {
   if (
     !rule.muted &&
     (rule.valueSource ?? 'value') === 'value' &&
     !rule.match?.mode &&
-    getOperands(rule).some(v => toNonFinite(v, parseNumbers) !== undefined)
+    hasNonFiniteOperand(rule, fieldDef)
   ) {
     diagnostics.push({
       id: rule.id ?? '',
@@ -686,7 +711,7 @@ const collectNestedNonFiniteDiagnostics = (
   parentFieldDef: FullField | undefined,
   getNestedField: NestedFieldGetter,
   getNestedPath: NestedPathGetter,
-  getParseNumbers: ParseNumbersGetter,
+  hasNonFiniteOperand: NonFiniteChecker,
   diagnostics: DiagnosticEntry[]
 ): void => {
   if (rg.muted) return;
@@ -701,7 +726,7 @@ const collectNestedNonFiniteDiagnostics = (
         fieldDef,
         getNestedField,
         getNestedPath,
-        getParseNumbers,
+        hasNonFiniteOperand,
         diagnostics
       );
     if (isRuleGroup(rule)) {
@@ -714,7 +739,7 @@ const collectNestedNonFiniteDiagnostics = (
       walk(rule.value, getNestedPath(rule, fullName), fieldDef);
       continue;
     }
-    collectNonFiniteDiagnostics(rule, childPath, getParseNumbers(rule, fieldDef), diagnostics);
+    collectNonFiniteDiagnostics(rule, childPath, fieldDef, hasNonFiniteOperand, diagnostics);
   }
 };
 
