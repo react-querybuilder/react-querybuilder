@@ -1,8 +1,48 @@
 import { trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
+import { parseNumber } from '../parseNumber';
 import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 
 // Internal helpers (not re-exported).
+
+/**
+ * Returns `v` as a number if it's `NaN`/`±Infinity`, including numeric strings that overflow when
+ * `parseNumbers` is set, else `undefined`.
+ *
+ * @internal
+ */
+export const toNonFinite = (v: unknown, parseNumbers?: boolean): number | undefined => {
+  const n: unknown =
+    typeof v === 'string' && shouldRenderAsNumber(v, parseNumbers)
+      ? parseNumber(v, { parseNumbers: 'strict' })
+      : v;
+  return typeof n === 'number' && !Number.isFinite(n) ? n : undefined;
+};
+
+/**
+ * Returns the format-specific expression (from `[NaN, Infinity, -Infinity]`) for a non-finite
+ * value (see {@link toNonFinite}), else `undefined`.
+ *
+ * @internal
+ */
+export const getNonFiniteLiteral = (
+  v: unknown,
+  [nan, inf, negInf]: readonly [string, string, string],
+  parseNumbers?: boolean
+): string | undefined => {
+  const n = toNonFinite(v, parseNumbers);
+  return n === undefined ? undefined : Number.isNaN(n) ? nan : n > 0 ? inf : negInf;
+};
+
+/**
+ * Whether a rule processor result contains a `NaN`/`±Infinity` number at any depth.
+ *
+ * @internal
+ */
+export const containsNonFinite = (v: unknown): boolean =>
+  typeof v === 'number'
+    ? !Number.isFinite(v)
+    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));
 
 /**
  * Returns the ` escape '\'` clause for `LIKE` expressions when `escapeLikeWildcards` is set and

@@ -4,6 +4,7 @@ import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorJSONata } from './defaultRuleGroupProcessorJSONata';
+import { getNonFiniteLiteral } from './internalUtils';
 import {
   getQuotedFieldName,
   processMatchMode,
@@ -11,6 +12,8 @@ import {
   sanitizeRegexFlags,
   shouldRenderAsNumber,
 } from './utils';
+
+const nonFiniteJSONata = ['(0/0)', '(1/0)', '(-1/0)'] as const;
 
 const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('doesnot');
 
@@ -63,6 +66,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
     typeof value === 'boolean' ||
     typeof value === 'bigint' ||
     shouldRenderAsNumber(value, parseNumbers);
+  const nonFinite = (v: unknown) => getNonFiniteLiteral(v, nonFiniteJSONata, parseNumbers);
 
   const qfn = (f: unknown) =>
     getQuotedFieldName(f as string, { quoteFieldNamesWith, fieldIdentifierSeparator }, false);
@@ -129,7 +133,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         valueIsField
           ? qfn(trimIfString(value))
           : useBareValue
-            ? trimIfString(value)
+            ? (nonFinite(value) ?? trimIfString(value))
             : quote(value, escapeQuotes)
       }`;
 
@@ -173,7 +177,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
             valueIsField
               ? `${qfn(trimIfString(val))}`
               : isNumeric(val) || typeof val === 'boolean'
-                ? `${trimIfString(val)}`
+                ? (nonFinite(val) ?? `${trimIfString(val)}`)
                 : quote(val, escapeQuotes)
           )
           .join(', ')}]`,
@@ -221,9 +225,14 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
 
       const renderAsNumbers = isNumeric(first) && isNumeric(second);
       const getValueString = (raw: unknown, val: unknown) =>
-        valueIsField ? qfn(raw) : renderAsNumbers ? val : quote(val, escapeQuotes);
+        valueIsField
+          ? qfn(raw)
+          : (nonFinite(raw) ?? (renderAsNumbers ? val : quote(val, escapeQuotes)));
+      // Raw values swap along w/ parsed ones
+      const [lo, hi] =
+        !valueIsField && firstValue === secondNum ? [second, first] : [first, second];
 
-      const expression = `${qfn(field)} >= ${getValueString(first, firstValue)} and ${qfn(field)} <= ${getValueString(second, secondValue)}`;
+      const expression = `${qfn(field)} >= ${getValueString(lo, firstValue)} and ${qfn(field)} <= ${getValueString(hi, secondValue)}`;
 
       return operatorLC === 'between' ? `(${expression})` : negate(expression, true);
     }

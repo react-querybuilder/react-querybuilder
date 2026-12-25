@@ -23,7 +23,15 @@ interface TraqulaQuery {
   type: 'query';
   subType: string;
   where?: TraqulaPatternGroup;
+  context?: TraqulaContextDef[];
   [key: string]: unknown;
+}
+
+interface TraqulaContextDef {
+  type: 'contextDef';
+  subType: string;
+  key?: string;
+  value: TraqulaTerm;
 }
 
 interface TraqulaPatternGroup {
@@ -94,6 +102,10 @@ interface TraqulaExpression {
 
 // Options for the current parse (walker is synchronous)
 let currentOptions: ParseSPARQLOptions = {};
+// Prefix → namespace IRI for the current parse
+let currentPrefixes = new Map<string, string>();
+
+const xsdNamespace = 'http://www.w3.org/2001/XMLSchema#';
 
 // ─── AST Walker ──────────────────────────────────────────────────────────────
 
@@ -126,13 +138,24 @@ const termToLiteralValue = (term: TraqulaTerm | TraqulaExpression): unknown => {
     if (term.langOrIri && typeof term.langOrIri === 'object') {
       const iri = term.langOrIri as TraqulaTerm;
       const datatype = iri.value ?? '';
+      // `Number` doesn't understand XSD's `INF`
+      const datatypeIRI =
+        iri.prefix === undefined ? datatype : `${currentPrefixes.get(iri.prefix)}${datatype}`;
+      const isFloat =
+        datatypeIRI === `${xsdNamespace}double` || datatypeIRI === `${xsdNamespace}float`;
+      if (isFloat && /^[+-]?INF$/.test(raw)) {
+        return raw.startsWith('-') ? -Infinity : Infinity;
+      }
+      if (isFloat && raw === 'NaN') return Number.NaN;
       if (
         datatype.endsWith('#integer') ||
         datatype.endsWith('#decimal') ||
         datatype.endsWith('#double') ||
         datatype.endsWith('#float')
       ) {
-        return Number(raw);
+        const num = Number(raw);
+        // e.g. `INF` w/ a custom datatype
+        return Number.isNaN(num) ? raw : num;
       }
       if (datatype.endsWith('#boolean')) {
         return raw === 'true';
@@ -353,14 +376,13 @@ const ensurePrefixes = (sparql: string): string => {
   const usedPrefixes = new Set<string>();
   // PN_PREFIX (optional; empty = default prefix) + ':' + local name start.
   // Lookbehind excludes `_:` blank nodes, digits (e.g. times), and mid-token matches.
-  const prefixUsageRegex = /(?<![\w.\-?$:])((?:[A-Za-z](?:[\w.-]*\w)?)?):(?=\w)/g;
+  // First alternative consumes IRI refs whole (vs. `<`/`<=` operators) so their contents are skipped.
+  const prefixUsageRegex =
+    /<[^\s"<>{}|^`\\]*>|(?<![\w.\-?$:])((?:[A-Za-z](?:[\w.-]*\w)?)?):(?=\w)/g;
   while ((m = prefixUsageRegex.exec(sparql)) !== null) {
-    const prefix = m[1];
+    const prefix: string | undefined = m[1];
+    if (prefix === undefined) continue;
     if (/^https?$/i.test(prefix) || /^urn$/i.test(prefix)) continue;
-    const before = sparql.slice(0, m.index);
-    const lastOpen = before.lastIndexOf('<');
-    const lastClose = before.lastIndexOf('>');
-    if (lastOpen > lastClose) continue;
     if (!declaredPrefixes.has(prefix)) {
       usedPrefixes.add(prefix);
     }
@@ -368,7 +390,9 @@ const ensurePrefixes = (sparql: string): string => {
 
   if (usedPrefixes.size === 0) return sparql;
 
-  const stubs = [...usedPrefixes].map(p => `PREFIX ${p}: <urn:rqb:prefix:${p}:>`).join('\n');
+  const stubs = [...usedPrefixes]
+    .map(p => `PREFIX ${p}: <${p === 'xsd' ? xsdNamespace : `urn:rqb:prefix:${p}:`}>`)
+    .join('\n');
   return stubs + '\n' + sparql;
 };
 
@@ -444,6 +468,9 @@ export function parseSPARQL(
 
   const rules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
   currentOptions = options;
+  currentPrefixes = new Map(
+    typed.context?.filter(c => c.subType === 'prefix').map(c => [c.key!, c.value.value!])
+  );
   visitPatterns(typed.where.patterns ?? [], rules);
   return { combinator: 'and', rules: filterRulesByFields(rules, options) };
 }

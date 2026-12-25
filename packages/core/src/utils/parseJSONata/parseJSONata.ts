@@ -24,6 +24,7 @@ import type {
   ParseJSONataExpressionContext,
 } from './types';
 import {
+  foldJSONataNonFinite,
   generateFlatAndOrList,
   generateMixedAndOrList,
   getFieldFromPath,
@@ -324,12 +325,16 @@ function parseJSONata(
     } else if (isJSONataIn(expr)) {
       const field = getFieldFromPath(expr.lhs);
       let valueSource: ValueSource | undefined = undefined;
-      if (isJSONataIdentifierList(expr.rhs)) {
+      const rhs = {
+        ...expr.rhs,
+        expressions: expr.rhs.expressions.map(e => foldJSONataNonFinite(e)),
+      };
+      if (isJSONataIdentifierList(rhs)) {
         valueSource = 'field';
       }
-      if (isJSONataValidValue(expr.rhs)) {
+      if (isJSONataValidValue(rhs)) {
         // oxlint-disable-next-line typescript/no-explicit-any
-        const value: any[] = getValidValue(expr.rhs);
+        const value: any[] = getValidValue(rhs);
         // v8 ignore else
         if (
           field &&
@@ -344,7 +349,8 @@ function parseJSONata(
       let value: any = undefined;
       let valueSource: ValueSource | undefined = undefined;
       let flip = false;
-      const { lhs, rhs } = expr;
+      const lhs = foldJSONataNonFinite(expr.lhs);
+      const rhs = foldJSONataNonFinite(expr.rhs);
 
       // Arithmetic/function expression operands (from `@react-querybuilder/expr`)
       if (getExpression) {

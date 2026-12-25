@@ -1031,9 +1031,10 @@ The root-level `valid` property is `true` only when the group itself is valid _a
 | `INVALID_VALUE_ARITY`  | `type-check`                          | `between`/`notBetween` value doesn't have exactly 2 items, or `in`/`notIn` value is empty                                                      |
 | `INVALID_VALUE`        | `type-check`                          | `matches`/`doesNotMatch` value isn't a valid regular expression (rule is invalid and skipped by all formats)                                   |
 | `VALUE_NOT_IN_OPTIONS` | `type-check`                          | Value isn't in the field's `values` (unless `valueEditorType` is `text`/`textarea`)                                                            |
+| `NON_FINITE_VALUE`     | `type-check`                          | Value is `NaN` or `±Infinity` (see [Non-finite values](#non-finite-values)); `severity: "warning"`                                             |
 | `INVALID_STRUCTURE`    | `structure-check`                     | An independent combinator group's `rules` don't alternate rule/group and combinator, or a standard group's `rules` contain a combinator string |
 
-All diagnostics except `INVALID_STRUCTURE` and the placeholder, muted, and validator checks are only produced when a `fields` config is provided. The `INVALID_OPERATOR`, `INVALID_VALUE_ARITY`, `VALUE_NOT_IN_OPTIONS`, `VALUE_TYPE_MISMATCH`, and `INVALID_STRUCTURE` diagnostics don't affect `valid` or `stats`. Operator, arity, `values`, and boolean checks are skipped for muted rules. Arity, `values`, and boolean checks are also skipped for unary operators (`null`/`notNull`, or `arity: 'unary'` in `field.operators`) and placeholder values, and `values`/boolean checks are skipped for `valueSource: 'field'`.
+All diagnostics except `INVALID_STRUCTURE`, `NON_FINITE_VALUE`, and the placeholder, muted, and validator checks are only produced when a `fields` config is provided. The `INVALID_OPERATOR`, `INVALID_VALUE_ARITY`, `VALUE_NOT_IN_OPTIONS`, `VALUE_TYPE_MISMATCH`, `NON_FINITE_VALUE`, and `INVALID_STRUCTURE` diagnostics don't affect `valid` or `stats`. Operator, arity, `values`, and boolean checks are skipped for muted rules. Arity, `values`, and boolean checks are also skipped for unary operators (`null`/`notNull`, or `arity: 'unary'` in `field.operators`) and placeholder values, and `values`/boolean checks are skipped for `valueSource: 'field'`.
 
 :::tip
 
@@ -1125,6 +1126,28 @@ formatQuery(query, { format: 'sql', parseNumbers: true, preserveValueOrder: true
 This can create conditions that always evaluate to false. SQL's `X BETWEEN Y AND Z` equals `X >= Y AND X <= Z`—if Y > Z, no X value satisfies both conditions.
 
 `formatQuery` assumes users mean "X is between points Y and Z" regardless of direction.
+
+:::
+
+#### Non-finite values
+
+`NaN`, `Infinity`, and `-Infinity` (including numeric strings that overflow, like `"1e999"`, when `parseNumbers` applies) are rendered as follows:
+
+| Format                                 | Output                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| `cel`                                  | `double("NaN")`, `double("Infinity")`, `double("-Infinity")`            |
+| `spel`                                 | `(0.0/0.0)`, `(1.0/0.0)`, `(-1.0/0.0)`                                  |
+| `jsonata`                              | `(0/0)`, `(1/0)`, `(-1/0)`                                              |
+| `sparql`                               | `"NaN"^^xsd:double`, `"INF"^^xsd:double`, `"-INF"^^xsd:double`          |
+| `sql`                                  | Quoted string                                                           |
+| `json`, `json_without_ids`             | `null` (JSON has no representation)                                     |
+| `mongodb`, `elasticsearch`, vector DBs | Rule is skipped. (`mongodb_query` passes the JavaScript value through.) |
+
+The [`diagnostics` format](#diagnostics) reports these values with a `NON_FINITE_VALUE` warning. Vector database formats always parse the operands of `<`, `<=`, `>`, `>=`, `between`, and `notBetween` as numbers, so when `diagnosticsTargetFormat` is one of those formats, strings that overflow are reported for these operators even if `parseNumbers` is not set. The same applies to all comparison and list operators on numeric fields when the target is "weaviate". For `between` and `notBetween` only, it also applies to "mongodb", and to "elasticsearch" unless `parseNumbers` is `false`. Overflowing `bigint` values are reported when the target is "mongodb" or a vector database format other than "milvus", and objects containing non-finite numbers are reported when the target is "mongodb" or "elasticsearch". Operands of string-matching operators like `contains` and `beginsWith` are never parsed by any of these formats, so strings that overflow are not reported.
+
+:::caution
+
+Some CEL implementations (e.g. `cel-go`) raise an error when ordering against `NaN`, so a `<`, `<=`, `>`, `>=`, `between`, or `notBetween` rule with a `NaN` value can cause the entire "cel" expression to fail. `=`, `!=`, `in`, and `notIn` are not affected.
 
 :::
 

@@ -22,13 +22,29 @@ import { lc, numericRegex } from '../misc';
 import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import type { FormatCapabilities } from './formatCapabilities';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
+import { containsNonFinite, toNonFinite } from './internalUtils';
 import { negateRule } from './negation';
-import { isRegexRuleInvalid } from './utils';
+import {
+  isRegexRuleInvalid,
+  processMatchMode,
+  regexFallbackRule,
+  shouldRenderAsNumber,
+} from './utils';
 
 const numericInputTypes = new Set(['number', 'range', 'bigint']);
 const betweenOps = new Set(['between', 'notbetween']);
 const inOps = new Set(['in', 'notin']);
+const nullOps = new Set(['null', 'notnull']);
 const listOperators = new Set([...betweenOps, ...inOps]);
+const rangeOps = new Set(['<', '<=', '>', '>=', ...betweenOps]);
+const stringMatchOps = new Set([
+  'contains',
+  'beginswith',
+  'endswith',
+  'doesnotcontain',
+  'doesnotbeginwith',
+  'doesnotendwith',
+]);
 
 /** Rule value as list: arrays as-is, comma-split strings for list operators, else single. */
 const getValueList = (rule: RuleType): unknown[] =>
@@ -169,9 +185,8 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
     diagnosticsTargetFormat,
   } = options;
 
-  const targetCaps = diagnosticsTargetFormat
-    ? formatCapabilities[lc(diagnosticsTargetFormat)]
-    : undefined;
+  const target = diagnosticsTargetFormat ? lc(diagnosticsTargetFormat) : undefined;
+  const targetCaps = target ? formatCapabilities[target] : undefined;
 
   const diagnostics: DiagnosticEntry[] = [];
   const stats: DiagnosticsStats = {
@@ -190,6 +205,69 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
     fieldsByName.set(f.name, f);
   }
   const hasFieldsConfig = fieldsByName.size > 0;
+
+  // Mirrors number parsing in the exporters that skip non-finite values. None parse string-match
+  // operands. Vector formats (the only ones w/ capabilities) always parse range operands; Weaviate
+  // always parses operands of numeric fields. "mongodb" always parses `between` bounds;
+  // "elasticsearch" does unless `parseNumbers` is `false`, but only if both are numeric.
+  const getParseNumbers = (rule: RuleType, fieldDef?: FullField): boolean | undefined => {
+    const parseNumbers = options.getParseNumberBoolean(fieldDef?.inputType);
+    if (!targetCaps && target !== 'mongodb' && target !== 'elasticsearch') return parseNumbers;
+    const op = lc(regexFallbackRule(rule).operator);
+    if (stringMatchOps.has(op)) return false;
+    if (targetCaps) {
+      return (
+        rangeOps.has(op) ||
+        (target === 'weaviate' && numericInputTypes.has(`${fieldDef?.inputType}`)) ||
+        parseNumbers
+      );
+    }
+    if (!betweenOps.has(op)) return parseNumbers;
+    return (
+      target === 'mongodb' ||
+      (parseNumbers !== false && getOperands(rule).every(v => shouldRenderAsNumber(v, true)))
+    );
+  };
+
+  // Actual `NaN`/`±Infinity` are reported for any target if the operator uses the value.
+  // "mongodb" and vector formats except Milvus convert `bigint` operands w/ `Number()`, which can
+  // overflow. "mongodb" and "elasticsearch" skip objects/arrays containing non-finite numbers.
+  // Neither conversion nor object checks apply to string-match operands.
+  const convertsBigInt = target === 'mongodb' || (!!targetCaps && target !== 'milvus');
+  const checksObjects = target === 'mongodb' || target === 'elasticsearch';
+  const hasNonFiniteOperand: NonFiniteChecker = (rule, fieldDef) => {
+    const parseNumbers = getParseNumbers(rule, fieldDef);
+    const isStringMatch = stringMatchOps.has(lc(regexFallbackRule(rule).operator));
+    return getOperands(rule).some(
+      v =>
+        toNonFinite(v, parseNumbers) !== undefined ||
+        (!isStringMatch &&
+          (typeof v === 'bigint'
+            ? convertsBigInt && !Number.isFinite(Number(v))
+            : checksObjects && containsNonFinite(v)))
+    );
+  };
+
+  // Mirrors nested field lookup in the exporters that support match modes and skip non-finite
+  // values. Qdrant uses the bare name; "mongodb" and "elasticsearch" use the full path.
+  const getNestedField: NestedFieldGetter = (name, fullName, parentFieldDef) => {
+    if (target === 'qdrant') return fieldsByName.get(name);
+    if (target === 'mongodb' || target === 'elasticsearch') return fieldsByName.get(fullName);
+    if (!name) return parentFieldDef;
+    return (
+      toFlatOptionArray(toFullOptionList<FullField>(parentFieldDef?.subproperties ?? [])).find(
+        f => f.name === name
+      ) ??
+      fieldsByName.get(fullName) ??
+      fieldsByName.get(name)
+    );
+  };
+
+  // "mongodb" prefixes nested fields w/ `$item` in modes other than `some`/`none`
+  const getNestedPath: NestedPathGetter = (rule, fullName) => {
+    const mode = target === 'mongodb' && processMatchMode(rule);
+    return mode && mode.mode !== 'some' && mode.mode !== 'none' ? '$item' : fullName;
+  };
 
   const processRuleGroup = (
     rg: RuleGroupTypeAny,
@@ -280,8 +358,22 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
         placeholderOperatorName,
         placeholderValueName,
         hasFieldsConfig,
-        fieldsByName
+        fieldsByName,
+        hasNonFiniteOperand
       );
+
+      if (!rule.muted && rule.match?.mode && isRuleGroup(rule.value)) {
+        collectNestedNonFiniteDiagnostics(
+          rule.value,
+          childPath,
+          getNestedPath(rule, rule.field),
+          fieldsByName.get(rule.field),
+          getNestedField,
+          getNestedPath,
+          hasNonFiniteOperand,
+          diagnostics
+        );
+      }
 
       if (targetCaps && diagnosticsTargetFormat && !rule.muted) {
         collectFormatDiagnostics(
@@ -414,7 +506,8 @@ const collectRuleDiagnostics = (
   placeholderOperatorName: string,
   placeholderValueName: string | undefined,
   hasFieldsConfig: boolean,
-  fieldsByName: Map<string, FullField>
+  fieldsByName: Map<string, FullField>,
+  hasNonFiniteOperand: NonFiniteChecker
 ): void => {
   const id = rule.id ?? '';
 
@@ -468,6 +561,14 @@ const collectRuleDiagnostics = (
       source: 'type-check',
     });
   }
+
+  collectNonFiniteDiagnostics(
+    rule,
+    path,
+    fieldsByName.get(rule.field),
+    hasNonFiniteOperand,
+    diagnostics
+  );
 
   // Custom validator diagnostics (only if not already covered by other checks)
   if (
@@ -554,6 +655,92 @@ const collectRuleDiagnostics = (
         });
       }
     }
+  }
+};
+
+type NonFiniteChecker = (rule: RuleType, fieldDef?: FullField) => boolean;
+type NestedFieldGetter = (
+  name: string,
+  fullName: string,
+  parentFieldDef?: FullField
+) => FullField | undefined;
+type NestedPathGetter = (rule: RuleType, fullName: string) => string;
+
+/** Values used by the rule's operator: none for `null`/`notNull`, first two for `between`. */
+const getOperands = (rule: RuleType): unknown[] => {
+  const op = lc(rule.operator);
+  if (nullOps.has(op)) return [];
+  const list = getValueList(rule);
+  return betweenOps.has(op) ? list.slice(0, 2) : list;
+};
+
+/** Warns about values that are, contain, or are converted to `NaN`/`±Infinity`. */
+const collectNonFiniteDiagnostics = (
+  rule: RuleType,
+  path: number[],
+  fieldDef: FullField | undefined,
+  hasNonFiniteOperand: NonFiniteChecker,
+  diagnostics: DiagnosticEntry[]
+): void => {
+  if (
+    !rule.muted &&
+    (rule.valueSource ?? 'value') === 'value' &&
+    !rule.match?.mode &&
+    hasNonFiniteOperand(rule, fieldDef)
+  ) {
+    diagnostics.push({
+      id: rule.id ?? '',
+      path,
+      code: 'NON_FINITE_VALUE',
+      message: "Value is or contains a non-finite number; some formats can't express it",
+      source: 'type-check',
+      severity: 'warning',
+    });
+  }
+};
+
+/**
+ * Non-finite value check for a match-mode rule's `value` group. Unless the target format resolves
+ * nested fields differently, they resolve to the parent field's `subproperties`, then
+ * `parent.child`, then the bare name. Rules w/ an empty field (primitive array elements) resolve
+ * to the parent field.
+ */
+const collectNestedNonFiniteDiagnostics = (
+  rg: RuleGroupTypeAny,
+  path: number[],
+  parentField: string,
+  parentFieldDef: FullField | undefined,
+  getNestedField: NestedFieldGetter,
+  getNestedPath: NestedPathGetter,
+  hasNonFiniteOperand: NonFiniteChecker,
+  diagnostics: DiagnosticEntry[]
+): void => {
+  if (rg.muted) return;
+  for (const [i, rule] of rg.rules.entries()) {
+    if (typeof rule === 'string' || rule.muted) continue;
+    const childPath = [...path, i];
+    const walk = (group: RuleGroupTypeAny, field: string, fieldDef: FullField | undefined) =>
+      collectNestedNonFiniteDiagnostics(
+        group,
+        childPath,
+        field,
+        fieldDef,
+        getNestedField,
+        getNestedPath,
+        hasNonFiniteOperand,
+        diagnostics
+      );
+    if (isRuleGroup(rule)) {
+      walk(rule, parentField, parentFieldDef);
+      continue;
+    }
+    const fullName = rule.field ? `${parentField}.${rule.field}` : parentField;
+    const fieldDef = getNestedField(rule.field, fullName, parentFieldDef);
+    if (rule.match?.mode && isRuleGroup(rule.value)) {
+      walk(rule.value, getNestedPath(rule, fullName), fieldDef);
+      continue;
+    }
+    collectNonFiniteDiagnostics(rule, childPath, fieldDef, hasNonFiniteOperand, diagnostics);
   }
 };
 

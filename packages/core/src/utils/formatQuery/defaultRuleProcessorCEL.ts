@@ -4,6 +4,7 @@ import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
+import { getNonFiniteLiteral } from './internalUtils';
 import {
   getSubqueryElementAlias,
   processMatchMode,
@@ -12,6 +13,21 @@ import {
 } from './utils';
 
 const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('doesnot');
+
+const nonFiniteCEL = ['double("NaN")', 'double("Infinity")', 'double("-Infinity")'] as const;
+
+const minInt64 = BigInt('-9223372036854775808');
+const maxInt64 = BigInt('9223372036854775807');
+const maxUint64 = BigInt('18446744073709551615');
+
+// Unsuffixed integer literals are `int`s (64-bit) in CEL; larger values need `u` or `.0`
+const toCELNumber = (v: unknown) => {
+  const s = `${trimIfString(v)}`;
+  if (!/^[+-]?\d+$/.test(s)) return s;
+  const n = BigInt(s);
+  if (n >= minInt64 && n <= maxInt64) return s;
+  return typeof v !== 'number' && n > 0 && n <= maxUint64 ? `${s}u` : `${s}.0`;
+};
 
 const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
   typeof v !== 'string'
@@ -41,6 +57,8 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     typeof v === 'boolean' ||
     typeof v === 'bigint' ||
     shouldRenderAsNumber(v, parseNumbers);
+  const renderBare = (v: unknown) =>
+    getNonFiniteLiteral(v, nonFiniteCEL, parseNumbers) ?? toCELNumber(v);
 
   const matchEval = processMatchMode(rule);
 
@@ -92,9 +110,11 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     case '>':
     case '>=':
       return `${field} ${operatorTL} ${
-        valueIsField || shouldRenderBare(value)
+        valueIsField
           ? trimIfString(value)
-          : `"${escapeDoubleQuotes(value, escapeQuotes)}"`
+          : shouldRenderBare(value)
+            ? renderBare(value)
+            : `"${escapeDoubleQuotes(value, escapeQuotes)}"`
       }`;
 
     case 'contains':
@@ -144,9 +164,11 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
       const valueAsArray = toArray(value);
       return `${prefix}${field} in [${valueAsArray
         .map(val =>
-          valueIsField || shouldRenderBare(val)
+          valueIsField
             ? `${trimIfString(val)}`
-            : `"${escapeDoubleQuotes(val, escapeQuotes)}"`
+            : shouldRenderBare(val)
+              ? `${renderBare(val)}`
+              : `"${escapeDoubleQuotes(val, escapeQuotes)}"`
         )
         .join(', ')}]${suffix}`;
     }
@@ -191,9 +213,16 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
           firstValue = tempNum;
         }
 
+        const render = (raw: unknown, val: unknown) =>
+          valueIsField
+            ? val
+            : (getNonFiniteLiteral(raw, nonFiniteCEL, shouldParseNumbers) ?? toCELNumber(val));
+        // Raw values swap along w/ parsed ones
+        const [lo, hi] = firstValue === secondNum ? [second, first] : [first, second];
+
         return operatorTL === 'between'
-          ? `(${field} >= ${firstValue} && ${field} <= ${secondValue})`
-          : `(${field} < ${firstValue} || ${field} > ${secondValue})`;
+          ? `(${field} >= ${render(lo, firstValue)} && ${field} <= ${render(hi, secondValue)})`
+          : `(${field} < ${render(lo, firstValue)} || ${field} > ${render(hi, secondValue)})`;
       } else {
         return '';
       }

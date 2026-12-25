@@ -5,6 +5,7 @@ import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSpEL } from './defaultRuleGroupProcessorSpEL';
+import { getNonFiniteLiteral } from './internalUtils';
 import { processMatchMode, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('doesnot');
@@ -13,6 +14,22 @@ const wrapInNegation = (clause: string, negate: boolean) => (negate ? `!(${claus
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
   typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(`'`, `''`);
+
+const nonFiniteSpEL = ['(0.0/0.0)', '(1.0/0.0)', '(-1.0/0.0)'] as const;
+
+const maxInt = BigInt('2147483647');
+const maxLong = BigInt('9223372036854775807');
+
+// Unsuffixed integer literals are `int`s in SpEL; larger values need `L`
+const toSpELNumber = (v: unknown) => {
+  const s = `${trimIfString(v)}`;
+  if (!/^[+-]?\d+$/.test(s)) return s;
+  const n = BigInt(s);
+  const abs = n < 0 ? -n : n;
+  if (abs <= maxInt) return s;
+  if (abs <= maxLong) return `${s}L`;
+  return typeof v === 'number' ? `${s}.0` : `new java.math.BigInteger('${s}')`;
+};
 
 /**
  * Default rule processor used by {@link formatQuery} for "spel" format.
@@ -35,6 +52,8 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
     typeof v === 'boolean' ||
     typeof v === 'bigint' ||
     shouldRenderAsNumber(v, parseNumbers);
+  const renderBare = (v: unknown) =>
+    getNonFiniteLiteral(v, nonFiniteSpEL, parseNumbers) ?? toSpELNumber(v);
 
   const matchEval = processMatchMode(rule);
 
@@ -84,9 +103,11 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
     case '>':
     case '>=':
       return `${field} ${operatorTL} ${
-        valueIsField || shouldRenderBare(value)
+        valueIsField
           ? trimIfString(value)
-          : `'${escapeSingleQuotes(value, escapeQuotes)}'`
+          : shouldRenderBare(value)
+            ? renderBare(value)
+            : `'${escapeSingleQuotes(value, escapeQuotes)}'`
       }`;
 
     case 'contains':
@@ -151,9 +172,11 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
             .map(
               val =>
                 `${field} == ${
-                  valueIsField || shouldRenderBare(val)
+                  valueIsField
                     ? `${trimIfString(val)}`
-                    : `'${escapeSingleQuotes(val, escapeQuotes)}'`
+                    : shouldRenderBare(val)
+                      ? renderBare(val)
+                      : `'${escapeSingleQuotes(val, escapeQuotes)}'`
                 }`
             )
             .join(' or ')})`
@@ -198,9 +221,15 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
           secondValue = firstNum;
           firstValue = tempNum;
         }
+        const render = (raw: unknown, val: unknown) =>
+          valueIsField
+            ? val
+            : (getNonFiniteLiteral(raw, nonFiniteSpEL, shouldParseNumbers) ?? toSpELNumber(val));
+        // Raw values swap along w/ parsed ones
+        const [lo, hi] = firstValue === secondNum ? [second, first] : [first, second];
         return operatorTL === 'between'
-          ? `(${field} >= ${firstValue} and ${field} <= ${secondValue})`
-          : `(${field} < ${firstValue} or ${field} > ${secondValue})`;
+          ? `(${field} >= ${render(lo, firstValue)} and ${field} <= ${render(hi, secondValue)})`
+          : `(${field} < ${render(lo, firstValue)} or ${field} > ${render(hi, secondValue)})`;
       } else {
         return '';
       }

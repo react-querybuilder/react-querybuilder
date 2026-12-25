@@ -9,6 +9,7 @@ import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorElasticSearch } from './defaultRuleGroupProcessorElasticSearch';
+import { containsNonFinite } from './internalUtils';
 import {
   escapeSingleQuotedString,
   isRegexOperator,
@@ -124,14 +125,9 @@ const toLuceneRegexp = (pattern: string): string | null => {
   return `${start ? '' : '.*'}(${inner})${end ? '' : '.*'}`;
 };
 
-/**
- * Default rule processor used by {@link formatQuery} for "elasticsearch" format.
- *
- * @group Export
- */
-export const defaultRuleProcessorElasticSearch: RuleProcessor = (
-  rule,
-  options = {}
+const processRule = (
+  rule: Parameters<RuleProcessor>[0],
+  options: Parameters<RuleProcessor>[1] = {}
 ): ElasticSearchQuery | ElasticSearchRule | false => {
   const { field, operator, value, valueSource } = rule;
   const { parseNumbers, preserveValueOrder } = options;
@@ -374,4 +370,18 @@ export const defaultRuleProcessorElasticSearch: RuleProcessor = (
       });
   }
   return false;
+};
+
+/**
+ * Default rule processor used by {@link formatQuery} for "elasticsearch" format.
+ *
+ * @group Export
+ */
+export const defaultRuleProcessorElasticSearch: RuleProcessor = (
+  rule,
+  options
+): ElasticSearchQuery | ElasticSearchRule | false => {
+  const result = processRule(rule, options);
+  // JSON has no `NaN`/`Infinity` (they'd become `null`)
+  return containsNonFinite(result) ? false : result;
 };

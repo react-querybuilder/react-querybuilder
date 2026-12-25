@@ -2,6 +2,7 @@ import type { ValueProcessorByRule } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { toNonFinite } from './internalUtils';
 import {
   getQuotedFieldName,
   isValidValue,
@@ -93,7 +94,13 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
     return paramRef;
   }
 
+  // No SQL literal for `NaN`/`±Infinity` (incl. overflowing strings); quote them
+  const isBareNumber = (v: unknown) =>
+    toNonFinite(v, parseNumbers) === undefined && shouldRenderAsNumber(v, parseNumbers);
+
   const valueIsField = valueSource === 'field';
+  // `NaN` is a renderable bound (quoted), unlike empty strings
+  const isValidBound = (v: unknown) => isValidValue(v) || (!valueIsField && typeof v === 'number');
   const operatorLowerCase = lc(operator);
   const quoteChar = quoteValuesWith || "'";
 
@@ -111,7 +118,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
           )
         : v
     );
-  const wrapAndEscape = (v: unknown) => quoteValue(escapeValue(v));
+  const wrapAndEscape = (v: unknown) => quoteValue(escapeValue(toNonFinite(v, parseNumbers) ?? v));
   const wrapFieldName = (v: unknown) =>
     getQuotedFieldName(v as string, { quoteFieldNamesWith, fieldIdentifierSeparator });
   const likeOpts = { concatOperator, quoteValuesWith, wrapValueWith };
@@ -130,7 +137,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
           .map(v =>
             valueIsField
               ? wrapFieldName(v)
-              : shouldRenderAsNumber(v, parseNumbers)
+              : isBareNumber(v)
                 ? `${trimIfString(v)}`
                 : `${wrapAndEscape(v)}`
           )
@@ -144,14 +151,15 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
       const valueAsArray = toArray(value, { retainEmptyStrings: true });
       if (
         valueAsArray.length < 2 ||
-        !isValidValue(valueAsArray[0]) ||
-        !isValidValue(valueAsArray[1])
+        !isValidBound(valueAsArray[0]) ||
+        !isValidBound(valueAsArray[1])
       ) {
         return '';
       }
 
       const [first, second] = valueAsArray;
 
+      // Non-finite bounds are ordered as numbers, but quoted when rendered
       const firstNum = shouldRenderAsNumber(first, parseNumbers)
         ? parseNumber(first, { parseNumbers: 'strict' })
         : Number.NaN;
@@ -180,7 +188,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
         (
           valueIsField
             ? valsOneAndTwoOnly.map(v => wrapFieldName(v))
-            : valsOneAndTwoOnly.every(v => shouldRenderAsNumber(v, parseNumbers))
+            : valsOneAndTwoOnly.every(v => isBareNumber(v))
               ? valsOneAndTwoOnly.map(v => parseNumber(v, { parseNumbers: 'strict' }))
               : valsOneAndTwoOnly.map(v => wrapAndEscape(v))
         )
@@ -216,7 +224,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
 
   return valueIsField
     ? wrapFieldName(value)
-    : shouldRenderAsNumber(value, parseNumbers)
+    : isBareNumber(value)
       ? `${trimIfString(value)}`
       : `${wrapAndEscape(value)}`;
 };

@@ -5,7 +5,13 @@ import { lc } from '../misc';
 import { defaultRuleGroupProcessorQdrant } from './defaultRuleGroupProcessorQdrant';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
 import { processMatchMode, regexFallbackRule } from './utils';
-import { coerceBoolean, coerceNumber, isDateInputType, toRFC3339 } from './vectorValueUtils';
+import {
+  coerceBoolean,
+  coerceNumber,
+  coerceNumberOrString,
+  isDateInputType,
+  toRFC3339,
+} from './vectorValueUtils';
 
 type QdrantCondition = Record<string, unknown>;
 type QdrantScalar = string | number | boolean;
@@ -74,7 +80,7 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
       ? coerceBoolean(v)
       : typeof v === 'boolean'
         ? v
-        : (coerceNumber(v, !!parseNumbers) ?? (typeof v === 'string' ? v : undefined));
+        : coerceNumberOrString(v, !!parseNumbers);
 
   const eq = (v: unknown): QdrantCondition | false => {
     if (isDate) {
