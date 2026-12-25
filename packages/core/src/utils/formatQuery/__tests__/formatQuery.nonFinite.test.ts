@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import jsonata from 'jsonata';
 import { SpelExpressionEvaluator } from 'spel2js';
 import type { ExportFormat, FormatQueryOptions, RuleGroupType, RuleType } from '../../../types';
@@ -469,7 +470,7 @@ describe('diagnostics', () => {
         const wrap = (v: unknown) => (/in|between/i.test(operator) ? [1, v] : v);
         for (const value of [big, -big]) {
           const result = fq(format, operator, wrap(value));
-          expect(Object.keys(result as object).length === 0 || result === empty).toBe(skipsBigInt);
+          expect(isDeepStrictEqual(result, empty)).toBe(skipsBigInt);
           expect(codes(operator, wrap(value), opts)).toEqual(
             skipsBigInt ? ['NON_FINITE_VALUE'] : []
           );
@@ -503,6 +504,19 @@ describe('diagnostics', () => {
         formatQuery(subquery(value), { format: 'diagnostics', diagnosticsTargetFormat: format })
           .diagnostics
       ).toMatchObject([{ code: 'NON_FINITE_VALUE', path: [0, 0] }]);
+      expect(formatQuery(subquery(value), { format } as FormatQueryOptions)).toEqual(
+        format === 'mongodb' ? '{"$and":[{"$expr":true}]}' : {}
+      );
+    }
+  });
+
+  it('reports objects that cannot be converted to strings', () => {
+    const nullProto = Object.assign(Object.create(null), { a: Number.NaN });
+    for (const diagnosticsTargetFormat of ['mongodb', 'elasticsearch'] as const) {
+      for (const value of [{ toString: Number.NaN }, nullProto]) {
+        expect(codes('=', value, { diagnosticsTargetFormat })).toEqual(['NON_FINITE_VALUE']);
+        expect(codes('in', [1, value], { diagnosticsTargetFormat })).toEqual(['NON_FINITE_VALUE']);
+      }
     }
   });
 
