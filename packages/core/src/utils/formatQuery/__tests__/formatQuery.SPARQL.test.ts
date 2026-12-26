@@ -117,6 +117,68 @@ it('handles SPARQL variable refs, URIs, and prefixed names', () => {
   ).toBe(`?f = ?x && ?f = <http://example.org> && ?f = rdf:type`);
 });
 
+it('quotes strings that only resemble variable refs, IRIs, or prefixed names', () => {
+  const fq = (value: unknown, operator = '=') =>
+    formatQuery({ combinator: 'and', rules: [{ field: 'f', operator, value }] }, 'sparql');
+
+  for (const value of [
+    '10:30',
+    'http://x.org/y',
+    'mailto:a@b.c',
+    'Note: x',
+    '_:b',
+    'ex:a.',
+    'a:b) || (1 = 1',
+    '? || true',
+    '?',
+    '?x = 1',
+    '<x> || <y>',
+    '< 1 || 1 = 1',
+    '?ª',
+    '?a-b',
+    '<urn:a b>',
+    '<urn:a\u0001b>',
+    // Escapes that decode to characters not allowed in IRIs
+    String.raw`<urn:\u003E || true || ?a = <urn:b>`,
+    String.raw`<urn:\u003E>`,
+    String.raw`<urn:\u0020>`,
+    String.raw`<urn:\U0000003e>`,
+    String.raw`<urn:\u005Cu003E>`,
+    String.raw`<urn:\uD800>`,
+    String.raw`<urn:\U00110000>`,
+    String.raw`<urn:\u00>`,
+  ]) {
+    expect(fq(value)).toBe(`?f = "${value.replaceAll('\\', String.raw`\\`)}"`);
+    expect(fq([value], 'in')).toBe(`?f IN ("${value.replaceAll('\\', String.raw`\\`)}")`);
+  }
+  expect(fq('a:b" || 1 = 1 || "')).toBe(String.raw`?f = "a:b\" || 1 = 1 || \""`);
+
+  for (const value of [
+    '?été',
+    '<>',
+    '<urn:a:b>',
+    ':a',
+    'ex:',
+    'my-ns.x:a.b-c',
+    'ex:a%20b',
+    String.raw`ex:a\/b`,
+    '?a·b',
+    '?cafe\u0301',
+    '?\u{10400}',
+    'ex:a·b',
+    'ex:cafe\u0301',
+    'e·x:a',
+    '<urn:a\u00A0b>',
+    '<urn:a\u0085b>',
+  ]) {
+    expect(fq(value)).toBe(`?f = ${value}`);
+  }
+
+  // Escaped IRIs are decoded
+  expect(fq(String.raw`<urn:\u0061>`)).toBe('?f = <urn:a>');
+  expect(fq(String.raw`<urn:\U0001F600>`)).toBe('?f = <urn:\u{1F600}>');
+});
+
 it('handles empty notin and short notBetween', () => {
   expect(
     formatQuery(
