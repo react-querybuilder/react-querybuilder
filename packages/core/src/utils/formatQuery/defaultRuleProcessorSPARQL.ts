@@ -14,7 +14,7 @@ const plx = String.raw`%[\dA-Fa-f]{2}|\\[_~.!$&'()*+,;=\/?#@%\-]`;
 
 // Complete `?var`, `<IRI>`, or `prefix:local` tokens (partial matches could inject syntax)
 const sparqlVarRegex = new RegExp(String.raw`^\?[${pnBase}_0-9][${nameChars}]*$`, 'u');
-const sparqlIRIRegex = /^<(?:[^\p{Cc} <>"{}|^`\\]|[\x7F-\x9F])*>$/u;
+const sparqlIRIRegex = /^<[^\0- <>"{}|^`\\]*>$/u;
 const sparqlPrefixedNameRegex = new RegExp(
   String.raw`^(?:${pnPrefix})?:` +
     String.raw`(?:(?:[${pnBase}_0-9:]|${plx})` +
