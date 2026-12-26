@@ -23,6 +23,7 @@ export interface ParseGremlinOptions extends Pick<
  * Accepts a full Gremlin traversal or a chain of `.has()` steps.
  * Pattern steps (`.hasLabel()`, `.out()`, `.in()`, `.both()`, `.as()`) are
  * consumed but discarded — only `.has()` filter predicates are returned.
+ * `.and()`, `.or()`, and `.not()` steps become groups.
  *
  * @example
  * ```ts
@@ -53,10 +54,42 @@ export function parseGremlin(
   const trimmed = gremlin.trim();
   if (!trimmed) return { combinator: 'and', rules: [] };
 
-  const rules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
-  const steps = tokenizeGremlinSteps(trimmed);
+  const group = parseGremlinTraversal(trimmed, options);
+  return { ...group, rules: filterRulesByFields(group.rules, options) };
+}
 
-  for (const step of steps) {
+/** Parses the steps of a traversal into a group. A lone nested group is returned as is. */
+const parseGremlinTraversal = (
+  traversal: string,
+  options: ParseGremlinOptions
+): DefaultRuleGroupType => {
+  const rules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
+
+  for (const step of tokenizeGremlinSteps(traversal)) {
+    // .and(...), .or(...), .not(...) — anonymous traversals as arguments
+    const compoundMatch = step.match(/^(and|or|not)\(([\s\S]*)\)$/);
+    if (compoundMatch) {
+      const [, stepName, args] = compoundMatch;
+      const groups = splitTopLevel(args, ',')
+        .map(arg => parseGremlinTraversal(arg, options))
+        .filter(g => g.rules.length > 0);
+      if (groups.length === 0) continue;
+      if (stepName === 'not') {
+        const [group] = groups;
+        rules.push(
+          group.not
+            ? { combinator: 'and', not: true, rules: [group] }
+            : { combinator: group.combinator, not: true, rules: group.rules }
+        );
+      } else {
+        rules.push({
+          combinator: stepName as 'and' | 'or',
+          rules: groups.map(unwrapSingleRule),
+        });
+      }
+      continue;
+    }
+
     // Skip pattern steps — only extract filter predicates
     // .hasLabel('Label') — pattern step, skip
     if (step.startsWith('hasLabel(')) continue;
@@ -101,8 +134,12 @@ export function parseGremlin(
     }
   }
 
-  return { combinator: 'and', rules: filterRulesByFields(rules, options) };
-}
+  return rules.length === 1 && 'rules' in rules[0] ? rules[0] : { combinator: 'and', rules };
+};
+
+/** Returns the only member of a non-negated group, or the group itself. */
+const unwrapSingleRule = (group: DefaultRuleGroupType) =>
+  group.rules.length === 1 && !group.not ? group.rules[0] : group;
 
 /** Tokenizes a Gremlin traversal string into individual step strings. */
 const tokenizeGremlinSteps = (gremlin: string): string[] => {
