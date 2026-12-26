@@ -134,6 +134,15 @@ describe('parseSPARQL', () => {
     }
   });
 
+  it('only treats xsd:boolean literals as booleans', () => {
+    const valueOf = (literal: string) =>
+      (parseSPARQL(`?a = ${literal}`).rules[0] as DefaultRuleType).value;
+    expect(valueOf('"1"^^xsd:boolean')).toBe(true);
+    expect(valueOf('"0"^^xsd:boolean')).toBe(false);
+    expect(valueOf('"true"^^<http://www.w3.org/2001/XMLSchema#boolean>')).toBe(true);
+    expect(valueOf('"enabled"^^<https://example.org/types#boolean>')).toBe('enabled');
+  });
+
   it('round-trips in/notIn and nested groups', () => {
     const query: RuleGroupType = {
       combinator: 'and',

@@ -157,8 +157,8 @@ const termToLiteralValue = (term: TraqulaTerm | TraqulaExpression): unknown => {
         // e.g. `INF` w/ a custom datatype
         return Number.isNaN(num) ? raw : num;
       }
-      if (datatypeIRI.endsWith('#boolean')) {
-        return raw === 'true';
+      if (datatypeIRI === `${xsdNamespace}boolean`) {
+        return raw === 'true' || raw === '1';
       }
     }
     const num = Number(raw);
