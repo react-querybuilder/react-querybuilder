@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1177] `formatQuery` with the "cel" format adds the `u` suffix or `.0` to integers outside the `int64` range, which are otherwise invalid.
 - [#1177] `formatQuery` with the vector database formats no longer truncates numeric strings containing separators (e.g. `"1_000"`) when parsing numbers.
 - [#1177] `parseSPARQL` no longer returns no rules when a prefixed name (e.g. `xsd:double`) follows a `<` or `<=` operator.
+- [#1179] `parseSPARQL` imports `IN`/`NOT IN` as `in`/`notIn` rules (previously ignored), keeps `&&` conditions within `||` in their own "and" group, and imports prefixed `xsd:boolean` literals as booleans.
 - [#1174] Unnecessary re-renders in large queries:
   - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.
   - Adding or removing a rule or group no longer re-renders siblings that haven't moved, unless their position-dependent props change (e.g. `shiftDownDisabled` for the previously last rule). `usePathsMemo` reuses entries that haven't changed.
@@ -2798,6 +2799,7 @@ _TL;DR: These are probably not breaking changes._
 [#1174]: https://github.com/react-querybuilder/react-querybuilder/pull/1174
 [#1176]: https://github.com/react-querybuilder/react-querybuilder/pull/1176
 [#1177]: https://github.com/react-querybuilder/react-querybuilder/pull/1177
+[#1179]: https://github.com/react-querybuilder/react-querybuilder/pull/1179
 
 <!-- #endregion -->
 
