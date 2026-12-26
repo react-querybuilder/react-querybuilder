@@ -181,3 +181,69 @@ describe('quote/escape-aware parsing (#1135)', () => {
     ]);
   });
 });
+
+describe('compound steps', () => {
+  const a = { field: 'a', operator: '=', value: 1 };
+  const b = { field: 'b', operator: '=', value: 2 };
+  const c = { field: 'c', operator: '=', value: 3 };
+
+  it('parses and(), or(), and not()', () => {
+    expect(parseGremlin("g.V().or(__.has('a', 1), __.has('b', 2))")).toEqual({
+      combinator: 'or',
+      rules: [a, b],
+    });
+    expect(parseGremlin(".has('a', 1).or(__.has('b', 2), __.has('c', 3))")).toEqual({
+      combinator: 'and',
+      rules: [a, { combinator: 'or', rules: [b, c] }],
+    });
+    expect(parseGremlin(".and(__.has('a', 1), __.or(__.has('b', 2), __.has('c', 3)))")).toEqual({
+      combinator: 'and',
+      rules: [a, { combinator: 'or', rules: [b, c] }],
+    });
+    expect(parseGremlin(".not(__.has('a', 1))")).toEqual({
+      combinator: 'and',
+      not: true,
+      rules: [a],
+    });
+    expect(parseGremlin(".not(__.not(__.has('a', 1)))")).toEqual({
+      combinator: 'and',
+      not: true,
+      rules: [{ combinator: 'and', not: true, rules: [a] }],
+    });
+  });
+
+  it('groups chained steps within an argument', () => {
+    expect(parseGremlin(".or(has('a', 1).has('b', 2), has('c', 3))")).toEqual({
+      combinator: 'or',
+      rules: [{ combinator: 'and', rules: [a, b] }, c],
+    });
+  });
+
+  it('ignores arguments without filters', () => {
+    expect(parseGremlin(".has('a', 1).or(__.out('knows')).not()")).toEqual({
+      combinator: 'and',
+      rules: [a],
+    });
+  });
+
+  it('applies the fields option to nested rules', () => {
+    expect(
+      parseGremlin(".has('a', 1).or(__.has('b', 2), __.has('c', 3))", {
+        fields: [
+          { name: 'a', label: 'a' },
+          { name: 'b', label: 'b' },
+        ],
+      })
+    ).toEqual({ combinator: 'and', rules: [a, { combinator: 'or', rules: [b] }] });
+  });
+
+  it('round-trips nested groups', () => {
+    for (const query of [
+      { combinator: 'or', rules: [a, b] },
+      { combinator: 'or', not: true, rules: [a, { combinator: 'and', rules: [b, c] }] },
+      { combinator: 'and', rules: [a, { combinator: 'or', not: true, rules: [b, c] }] },
+    ]) {
+      expect(parseGremlin(formatQuery(query, 'gremlin'))).toEqual(query);
+    }
+  });
+});
