@@ -107,71 +107,58 @@ let currentPrefixes = new Map<string, string>();
 
 const xsdNamespace = 'http://www.w3.org/2001/XMLSchema#';
 
+const xsdNumericTypes = new Set(
+  [
+    'integer',
+    'decimal',
+    'double',
+    'float',
+    'long',
+    'int',
+    'short',
+    'byte',
+    'nonNegativeInteger',
+    'positiveInteger',
+    'nonPositiveInteger',
+    'negativeInteger',
+    'unsignedLong',
+    'unsignedInt',
+    'unsignedShort',
+    'unsignedByte',
+  ].map(t => `${xsdNamespace}${t}`)
+);
+
 // ─── AST Walker ──────────────────────────────────────────────────────────────
 
-/** Serializes a Traqula term into a user-facing string. */
-const termToString = (term: TraqulaTerm): string => {
-  if (term.type === 'term') {
-    switch (term.subType) {
-      case 'variable':
-        return `?${term.value}`;
-      case 'namedNode':
-        if (term.prefix !== undefined) {
-          return `${term.prefix}:${term.value}`;
-        }
-        return term.value ?? '';
-      case 'literal':
-        return term.value ?? '';
-      case 'blankNode':
-        return `_:${(term as { label?: string }).label ?? ''}`;
-      default:
-        return term.value ?? '';
-    }
-  }
-  return '';
+type TraqulaOperand = TraqulaTerm | TraqulaExpression;
+
+/** Variables and IRIs can be fields; literals and expressions can't. */
+const isFieldTerm = (term: TraqulaOperand): boolean =>
+  term.type === 'term' && (term.subType === 'variable' || term.subType === 'namedNode');
+
+/** Serializes a variable or IRI term as it would appear in a query. */
+const termToString = (term: TraqulaOperand): string => {
+  if (term.subType === 'variable') return `?${term.value}`;
+  return term.prefix === undefined ? `<${term.value}>` : `${term.prefix}:${term.value}`;
 };
 
 /** Extracts a literal JS value from a Traqula term. */
-const termToLiteralValue = (term: TraqulaTerm | TraqulaExpression): unknown => {
-  if (term.type === 'term' && term.subType === 'literal') {
-    const raw = term.value ?? '';
-    if (term.langOrIri && typeof term.langOrIri === 'object') {
-      const iri = term.langOrIri as TraqulaTerm;
-      const datatype = iri.value ?? '';
-      // `Number` doesn't understand XSD's `INF`
-      const datatypeIRI =
-        iri.prefix === undefined ? datatype : `${currentPrefixes.get(iri.prefix)}${datatype}`;
-      const isFloat =
-        datatypeIRI === `${xsdNamespace}double` || datatypeIRI === `${xsdNamespace}float`;
-      if (isFloat && /^[+-]?INF$/.test(raw)) {
-        return raw.startsWith('-') ? -Infinity : Infinity;
-      }
-      if (isFloat && raw === 'NaN') return Number.NaN;
-      if (
-        datatype.endsWith('#integer') ||
-        datatype.endsWith('#decimal') ||
-        datatype.endsWith('#double') ||
-        datatype.endsWith('#float')
-      ) {
-        const num = Number(raw);
-        // e.g. `INF` w/ a custom datatype
-        return Number.isNaN(num) ? raw : num;
-      }
-      if (datatypeIRI === `${xsdNamespace}boolean`) {
-        return raw === 'true' || raw === '1';
-      }
-    }
-    const num = Number(raw);
-    if (raw !== '' && !Number.isNaN(num)) return num;
-    return raw;
+const termToLiteralValue = (term: TraqulaOperand): unknown => {
+  if (isFieldTerm(term)) return termToString(term);
+  const raw = term.value ?? '';
+  // Untyped and language-tagged literals are strings, even if they look like numbers
+  if (!term.langOrIri || typeof term.langOrIri !== 'object') return raw;
+  const { prefix, value } = term.langOrIri as TraqulaTerm;
+  const datatype = prefix === undefined ? value : `${currentPrefixes.get(prefix)}${value}`;
+  if (datatype === `${xsdNamespace}boolean`) return raw === 'true' || raw === '1';
+  if (!xsdNumericTypes.has(datatype!)) return raw;
+  if (datatype === `${xsdNamespace}double` || datatype === `${xsdNamespace}float`) {
+    // `Number` doesn't understand XSD's `INF`
+    if (/^[+-]?INF$/.test(raw)) return raw.startsWith('-') ? -Infinity : Infinity;
+    if (raw === 'NaN') return Number.NaN;
   }
-  if (term.type === 'term' && term.subType === 'variable') {
-    return `?${term.value}`;
-  }
-  if (term.type === 'term' && term.subType === 'namedNode') {
-    return termToString(term as TraqulaTerm);
-  }
-  return term.value ?? '';
+  const num = Number(raw);
+  return raw.trim() === '' || Number.isNaN(num) ? raw : num;
 };
 
 /** Walks patterns, extracting only FILTER expressions (skipping BGP triples). */
@@ -218,14 +205,14 @@ const visitPatterns = (
   }
 };
 
-/** Maps a SPARQL comparison operator string to an RQB operator. */
-const sparqlOpToRqb: Record<string, string> = {
+/** Maps comparison operators to their equivalents when the operands are swapped. */
+const flippedOperators: Record<string, string> = {
   '=': '=',
   '!=': '!=',
-  '<': '<',
-  '>': '>',
-  '<=': '<=',
-  '>=': '>=',
+  '<': '>',
+  '>': '<',
+  '<=': '>=',
+  '>=': '<=',
 };
 
 /** Converts a FILTER expression into rules. */
@@ -257,7 +244,9 @@ const visitFilter = (
           subRules.push(...branchRules);
         }
       }
-      out.push({ combinator: 'or', rules: subRules });
+      if (subRules.length > 0) {
+        out.push({ combinator: 'or', rules: subRules });
+      }
       return;
     }
 
@@ -279,26 +268,33 @@ const visitFilter = (
         visitFilter(inner, innerRules);
         if (innerRules.length === 1 && !('combinator' in innerRules[0])) {
           out.push(negateRule(innerRules[0]));
-        } else {
+        } else if (innerRules.length > 0) {
           out.push({ combinator: 'and', not: true, rules: innerRules });
         }
         return;
       }
     }
 
+    // Literal-on-left comparison (`20 < ?age` → `?age > 20`)
+    if (op in flippedOperators && args[0].subType === 'literal' && isFieldTerm(args[1])) {
+      const flipped = { ...expr, operator: flippedOperators[op], args: [args[1], args[0]] };
+      visitFilter(flipped, out);
+      return;
+    }
+
+    // Other operands (e.g. `1 + 2`, `LCASE(?x)`) can't be represented
+    if (!args.length || !isFieldTerm(args[0]) || args.some(arg => arg.type !== 'term')) return;
+
     // Comparison operators
-    if (op in sparqlOpToRqb && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
-      const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: sparqlOpToRqb[op], value } as DefaultRuleType);
+    if (op in flippedOperators) {
+      const field = termToString(args[0]);
+      out.push({ field, operator: op, value: termToLiteralValue(args[1]) } as DefaultRuleType);
       return;
     }
 
     // ?x IN (...) / ?x NOT IN (...)
     if (op === 'in' || op === 'notin') {
-      // Operands that aren't terms (e.g. `1 + 2`) can't be represented
-      if (args.some(arg => arg.type !== 'term')) return;
-      const [fieldTerm, ...list] = args as TraqulaTerm[];
+      const [fieldTerm, ...list] = args;
       out.push({
         field: termToString(fieldTerm),
         operator: op === 'in' ? 'in' : 'notIn',
@@ -309,20 +305,20 @@ const visitFilter = (
 
     // BOUND(?x) → notNull
     if (op === 'bound' && args.length === 1) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       out.push({ field, operator: 'notNull', value: null } as DefaultRuleType);
       return;
     }
 
     // String functions
     if (op === 'contains' && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
       out.push({ field, operator: 'contains', value } as DefaultRuleType);
       return;
     }
     if (op === 'strstarts' && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
       out.push({ field, operator: 'beginsWith', value } as DefaultRuleType);
       return;
@@ -333,7 +329,7 @@ const visitFilter = (
       const isLiteral = (t?: TraqulaTerm) => t?.type === 'term' && t.subType === 'literal';
       // Non-literal pattern/flags (e.g. variables) can't be represented
       if (!isLiteral(patternTerm) || (flagsTerm && !isLiteral(flagsTerm))) return;
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       const value = patternTerm.value ?? '';
       if (!shouldParseRegex(regexOpts, field)) {
         out.push({ field, operator: 'contains', value } as DefaultRuleType);
@@ -351,7 +347,7 @@ const visitFilter = (
       return;
     }
     if (op === 'strends' && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
       out.push({ field, operator: 'endsWith', value } as DefaultRuleType);
       return;

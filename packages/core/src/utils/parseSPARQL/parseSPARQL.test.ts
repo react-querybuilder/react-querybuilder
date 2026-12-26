@@ -143,6 +143,64 @@ describe('parseSPARQL', () => {
     expect(valueOf('"enabled"^^<https://example.org/types#boolean>')).toBe('enabled');
   });
 
+  it('only converts literals with numeric datatypes to numbers', () => {
+    const valueOf = (literal: string) =>
+      (parseSPARQL(`?a = ${literal}`).rules[0] as DefaultRuleType).value;
+    expect(valueOf('"001"')).toBe('001');
+    expect(valueOf('"1"@en')).toBe('1');
+    expect(valueOf('"1"^^ex:custom')).toBe('1');
+    expect(valueOf('"1"^^<https://example.org/types#integer>')).toBe('1');
+    expect(valueOf('"1"^^xsd:string')).toBe('1');
+    expect(valueOf('"x"^^xsd:integer')).toBe('x');
+    expect(valueOf('""^^xsd:integer')).toBe('');
+    expect(valueOf('"1"^^xsd:int')).toBe(1);
+    expect(valueOf('"1.5"^^xsd:decimal')).toBe(1.5);
+    expect(valueOf('-1')).toBe(-1);
+    expect(valueOf('1e3')).toBe(1000);
+    expect(parseSPARQL('?a IN ("001", 1)').rules).toEqual([
+      { field: '?a', operator: 'in', value: ['001', 1] },
+    ]);
+    expect(parseSPARQL('CONTAINS(?a, "1")').rules).toEqual([
+      { field: '?a', operator: 'contains', value: '1' },
+    ]);
+  });
+
+  it('flips comparisons w/ a literal on the left', () => {
+    const flips = { '=': '=', '!=': '!=', '<': '>', '>': '<', '<=': '>=', '>=': '<=' };
+    for (const [op, operator] of Object.entries(flips)) {
+      expect(parseSPARQL(`20 ${op} ?a`).rules).toEqual([{ field: '?a', operator, value: 20 }]);
+    }
+  });
+
+  it('ignores conditions that cannot be represented', () => {
+    for (const expr of [
+      '1 IN (?a, ?b)',
+      '1 = 2',
+      'STRLEN(?a) = 1',
+      '1 = STRLEN(?a)',
+      '?a = 1 + 2',
+      'CONTAINS("abc", ?a)',
+      'CONTAINS(LCASE(?a), "x")',
+      '!(1 IN (?a))',
+      '1 IN (?a) || 2 IN (?b)',
+    ]) {
+      expect(parseSPARQL(expr).rules).toEqual([]);
+    }
+  });
+
+  it('round-trips strings, IRIs, and prefixed names', () => {
+    const value = ['001', '10:30', 'http://x/y', '<http://x/y>', 'ex:b', '?b', 'a:b) || (1 = 1'];
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        ...value.map(v => ({ field: '?a', operator: '=', value: v })),
+        { field: '?a', operator: 'in', value },
+        { field: '<http://x/y>', operator: 'notIn', value },
+      ],
+    };
+    expect(parseSPARQL(formatQuery(query, 'sparql'))).toEqual(query);
+  });
+
   it('round-trips in/notIn and nested groups', () => {
     const query: RuleGroupType = {
       combinator: 'and',
@@ -224,7 +282,7 @@ describe('parseSPARQL', () => {
         { field: '?x', operator: '=', value: 'ex:foo' },
       ]);
       expect(parseSPARQL('?x = <http://x/foo>').rules).toEqual([
-        { field: '?x', operator: '=', value: 'http://x/foo' },
+        { field: '?x', operator: '=', value: '<http://x/foo>' },
       ]);
     });
 

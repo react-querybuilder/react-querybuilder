@@ -26,6 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1177] `formatQuery` with the vector database formats no longer truncates numeric strings containing separators (e.g. `"1_000"`) when parsing numbers.
 - [#1177] `parseSPARQL` no longer returns no rules when a prefixed name (e.g. `xsd:double`) follows a `<` or `<=` operator.
 - [#1179] `parseSPARQL` imports `IN`/`NOT IN` as `in`/`notIn` rules (previously ignored), keeps `&&` conditions within `||` in their own "and" group, and imports prefixed `xsd:boolean` literals as booleans.
+- [#1180] `formatQuery` with the "sparql" format only leaves string values unquoted if the entire value is a variable, an IRI in angle brackets, or a prefixed name. Previously any value starting with `?` or `<`, or containing `:`, was emitted verbatim (e.g. `10:30`, `http://example.org`), producing invalid output.
+- [#1180] `parseSPARQL` fixes:
+  - String literals that look like numbers (e.g. `"001"`) are no longer converted to numbers. Only literals with a numeric XSD datatype are.
+  - Full IRIs keep their angle brackets (`<http://example.org>` instead of `http://example.org`), so they round-trip.
+  - Comparisons with a literal on the left are flipped (`20 < ?age` → `?age > 20`) instead of using the literal as the field.
+  - Conditions with operands that can't be represented (e.g. `STRLEN(?a) = 1`, `1 IN (?a, ?b)`) are ignored instead of producing rules with an empty or incorrect `field` or `value`.
 - [#1174] Unnecessary re-renders in large queries:
   - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.
   - Adding or removing a rule or group no longer re-renders siblings that haven't moved, unless their position-dependent props change (e.g. `shiftDownDisabled` for the previously last rule). `usePathsMemo` reuses entries that haven't changed.
@@ -2800,6 +2806,7 @@ _TL;DR: These are probably not breaking changes._
 [#1176]: https://github.com/react-querybuilder/react-querybuilder/pull/1176
 [#1177]: https://github.com/react-querybuilder/react-querybuilder/pull/1177
 [#1179]: https://github.com/react-querybuilder/react-querybuilder/pull/1179
+[#1180]: https://github.com/react-querybuilder/react-querybuilder/pull/1180
 
 <!-- #endregion -->
 

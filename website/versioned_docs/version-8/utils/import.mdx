@@ -587,6 +587,8 @@ Output (`RuleGroupType`):
 }
 ```
 
+Only literals with a numeric datatype become numbers (`30` or `"30"^^xsd:integer`, but not `"30"`). Full IRIs keep their angle brackets (`<http://example.org/item>`). Conditions with operands other than variables, IRIs, and literals (e.g. `STRLEN(?name) > 5`) are ignored.
+
 ## Gremlin
 
 ```ts

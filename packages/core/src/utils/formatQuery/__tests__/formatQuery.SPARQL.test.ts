@@ -117,6 +117,43 @@ it('handles SPARQL variable refs, URIs, and prefixed names', () => {
   ).toBe(`?f = ?x && ?f = <http://example.org> && ?f = rdf:type`);
 });
 
+it('quotes strings that only resemble variable refs, IRIs, or prefixed names', () => {
+  const fq = (value: unknown, operator = '=') =>
+    formatQuery({ combinator: 'and', rules: [{ field: 'f', operator, value }] }, 'sparql');
+
+  for (const value of [
+    '10:30',
+    'http://x.org/y',
+    'mailto:a@b.c',
+    'Note: x',
+    '_:b',
+    'ex:a.',
+    'a:b) || (1 = 1',
+    '? || true',
+    '?',
+    '?x = 1',
+    '<x> || <y>',
+    '< 1 || 1 = 1',
+  ]) {
+    expect(fq(value)).toBe(`?f = "${value}"`);
+    expect(fq([value], 'in')).toBe(`?f IN ("${value}")`);
+  }
+  expect(fq('a:b" || 1 = 1 || "')).toBe(String.raw`?f = "a:b\" || 1 = 1 || \""`);
+
+  for (const value of [
+    '?été',
+    '<>',
+    '<urn:a:b>',
+    ':a',
+    'ex:',
+    'my-ns.x:a.b-c',
+    'ex:a%20b',
+    String.raw`ex:a\/b`,
+  ]) {
+    expect(fq(value)).toBe(`?f = ${value}`);
+  }
+});
+
 it('handles empty notin and short notBetween', () => {
   expect(
     formatQuery(

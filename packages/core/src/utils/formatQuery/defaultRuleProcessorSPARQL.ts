@@ -8,6 +8,15 @@ const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
 
 const nonFiniteSPARQL = ['"NaN"^^xsd:double', '"INF"^^xsd:double', '"-INF"^^xsd:double'] as const;
 
+// Complete `?var`, `<IRI>`, or `prefix:local` tokens (partial matches could inject syntax)
+const sparqlVarRegex = /^\?[\p{L}\d_]+$/u;
+const sparqlIRIRegex = /^<[^\s<>"{}|^`\\\p{Cc}]*>$/u;
+const sparqlPrefixedNameRegex =
+  /^(?:\p{L}[\p{L}\d_-]*(?:\.+[\p{L}\d_-]+)*)?:(?:(?:[\p{L}\d_:]|%[\da-f]{2}|\\[_~.!$&'()*+,;=/?#@%-])(?:[\p{L}\d_:-]|%[\da-f]{2}|\\[_~.!$&'()*+,;=/?#@%-]|\.+(?=[^.]))*)?$/iu;
+
+const isSPARQLTerm = (s: string) =>
+  sparqlVarRegex.test(s) || sparqlIRIRegex.test(s) || sparqlPrefixedNameRegex.test(s);
+
 /** Auto-prefix a SPARQL variable name with `?` unless it's already prefixed, a URI, or a prefixed name.
  *
  * @group Export
@@ -43,8 +52,8 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     /* v8 ignore start -- @preserve */
     const s = typeof v === 'string' ? v : (JSON.stringify(v) ?? '');
     /* v8 ignore stop -- @preserve */
-    // Don't quote variable references or URIs
-    if (s.startsWith('?') || s.startsWith('<') || s.includes(':')) return s;
+    // Don't quote variable references, IRIs, or prefixed names
+    if (isSPARQLTerm(s)) return s;
     return `"${escapeDoubleQuotes(s, escapeQuotes)}"`;
   };
 
