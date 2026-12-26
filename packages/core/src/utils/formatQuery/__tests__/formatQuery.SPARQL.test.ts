@@ -170,11 +170,13 @@ it('quotes strings that only resemble variable refs, IRIs, or prefixed names', (
     'e·x:a',
     '<urn:a\u00A0b>',
     '<urn:a\u0085b>',
-    String.raw`<urn:\u0061>`,
-    String.raw`<urn:\U0001F600>`,
   ]) {
     expect(fq(value)).toBe(`?f = ${value}`);
   }
+
+  // Escaped IRIs are decoded
+  expect(fq(String.raw`<urn:\u0061>`)).toBe('?f = <urn:a>');
+  expect(fq(String.raw`<urn:\U0001F600>`)).toBe('?f = <urn:\u{1F600}>');
 });
 
 it('handles empty notin and short notBetween', () => {

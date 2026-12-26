@@ -221,6 +221,22 @@ describe('parseSPARQL', () => {
     expect(union('FILTER(?b = 2) FILTER(STRLEN(?b) = 2)')).toEqual([c3]);
     expect(union('OPTIONAL { FILTER(STRLEN(?b) = 2) }')).toEqual([c3]);
     expect(union('{ FILTER(STRLEN(?b) = 2) } ?s ?p ?b')).toEqual([c3]);
+    expect(union('FILTER(?b = 2) OPTIONAL { ?s ?p ?d . FILTER(?d = 4) }')).toEqual([c3]);
+    // Unconditional branch
+    expect(union('?s ?p ?b')).toEqual([c3]);
+    // Nested UNION w/o conditions
+    expect(union('FILTER(?b = 2) { ?s ?p ?d } UNION { ?s ?p ?e }')).toEqual([
+      { combinator: 'or', rules: [a1, b2] },
+      c3,
+    ]);
+  });
+
+  it('omits OPTIONAL filters', () => {
+    expect(
+      parseSPARQL(
+        'SELECT * WHERE { ?s ?p ?a OPTIONAL { ?s ?p ?b . FILTER(?b > 1) } FILTER(?a = 1) }'
+      ).rules
+    ).toEqual([{ field: '?a', operator: '=', value: 1 }]);
   });
 
   it('respects bigIntOnOverflow', () => {

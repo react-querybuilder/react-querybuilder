@@ -184,9 +184,15 @@ const visitPatterns = (
         case 'bgp':
           // Skip triple patterns — Phase 1 only extracts filter conditions
           break;
-        case 'optional':
-          complete = visitPatterns((p as TraqulaOptional).patterns, out) && complete;
+        case 'optional': {
+          // OPTIONAL filters don't exclude rows, so they can't be emitted as rules
+          const optionalRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
+          complete =
+            visitPatterns((p as TraqulaOptional).patterns, optionalRules) &&
+            optionalRules.length === 0 &&
+            complete;
           break;
+        }
         case 'filter':
           complete = visitFilter((p as TraqulaFilter).expression, out) && complete;
           break;
@@ -206,8 +212,8 @@ const visitPatterns = (
               subRules.push({ combinator: 'and', rules: branchRules });
             }
           }
-          // Omitting part of a branch would change which rows match
-          if (!unionComplete) {
+          // Omitting all or part of a branch would change which rows match
+          if (!unionComplete || (subRules.length > 0 && subRules.length < union.patterns.length)) {
             complete = false;
           } else if (subRules.length > 0) {
             out.push({ combinator: 'or', rules: subRules });

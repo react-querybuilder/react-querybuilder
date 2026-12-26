@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Full IRIs keep their angle brackets (`<http://example.org>` instead of `http://example.org`), so they round-trip. If the `fields` option includes full IRIs, add the brackets to their names.
   - Comparisons with a literal on the left are flipped (`20 < ?age` → `?age > 20`) instead of using the literal as the field.
   - Conditions with operands that can't be represented (e.g. `STRLEN(?a) = 1`, `1 IN (?a, ?b)`) are ignored instead of producing rules with an empty or incorrect `field` or `value`. `||` expressions, negations, and `UNION`s containing such conditions are ignored entirely.
+  - `FILTER`s within `OPTIONAL`, and `UNION`s in which only some branches have conditions, are ignored instead of producing rules that exclude valid results.
   - The `bigIntOnOverflow` option is now supported.
   - Undeclared prefixed names no longer cause the entire query to be ignored when the prefix or local name starts with a non-ASCII character (e.g. `éx:b`, `ex:été`), the local name is empty or starts with an escape, or the prefix is `http`, `https`, or `urn`.
 - [#1174] Unnecessary re-renders in large queries:

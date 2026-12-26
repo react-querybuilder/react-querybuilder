@@ -31,9 +31,7 @@ const decodeCodepointEscapes = (s: string) =>
   });
 
 const isSPARQLTerm = (s: string) =>
-  sparqlVarRegex.test(s) ||
-  sparqlIRIRegex.test(decodeCodepointEscapes(s)) ||
-  sparqlPrefixedNameRegex.test(s);
+  sparqlVarRegex.test(s) || sparqlIRIRegex.test(s) || sparqlPrefixedNameRegex.test(s);
 
 /** Auto-prefix a SPARQL variable name with `?` unless it's already prefixed, a URI, or a prefixed name.
  *
@@ -72,6 +70,9 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     /* v8 ignore stop -- @preserve */
     // Don't quote variable references, IRIs, or prefixed names
     if (isSPARQLTerm(s)) return s;
+    // Some parsers don't support escapes in IRIs
+    const decoded = decodeCodepointEscapes(s);
+    if (sparqlIRIRegex.test(decoded)) return decoded;
     return `"${escapeDoubleQuotes(s, escapeQuotes)}"`;
   };
 
