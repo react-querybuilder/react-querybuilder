@@ -188,6 +188,57 @@ describe('parseSPARQL', () => {
     }
   });
 
+  it('omits "or" groups and negations w/ unsupported conditions', () => {
+    const a1 = { field: '?a', operator: '=', value: 1 };
+    const c3 = { field: '?c', operator: '=', value: 3 };
+    for (const expr of [
+      '?a = 1 || STRLEN(?b) = 2',
+      'STRLEN(?b) = 2 || ?a = 1',
+      '?a = 1 || (?d = 4 && STRLEN(?b) = 2)',
+      '!(?a = 1 || STRLEN(?b) = 2)',
+      '!(?a = 1 && STRLEN(?b) = 2)',
+      '!(STRLEN(?b) = 2 && ?a = 1)',
+      '!(!(?a = 1 && STRLEN(?b) = 2))',
+      '?a = 1 || EXISTS { ?a ?b ?c }',
+      '?a = 1 || REGEX(?b, ?p)',
+    ]) {
+      expect(parseSPARQL(expr).rules).toEqual([]);
+      expect(parseSPARQL(`(${expr}) && ?c = 3`).rules).toEqual([c3]);
+    }
+    // Top-level conjuncts are independent
+    expect(parseSPARQL('?a = 1 && STRLEN(?b) = 2 && ?c = 3').rules).toEqual([a1, c3]);
+  });
+
+  it('omits UNIONs w/ unsupported conditions', () => {
+    const union = (filter: string) =>
+      parseSPARQL(
+        `SELECT * WHERE { { ?s ?p ?a . FILTER(?a = 1) } UNION { ${filter} } FILTER(?c = 3) }`
+      ).rules;
+    const a1 = { field: '?a', operator: '=', value: 1 };
+    const b2 = { field: '?b', operator: '=', value: 2 };
+    const c3 = { field: '?c', operator: '=', value: 3 };
+    expect(union('FILTER(?b = 2)')).toEqual([{ combinator: 'or', rules: [a1, b2] }, c3]);
+    expect(union('FILTER(?b = 2) FILTER(STRLEN(?b) = 2)')).toEqual([c3]);
+    expect(union('OPTIONAL { FILTER(STRLEN(?b) = 2) }')).toEqual([c3]);
+    expect(union('{ FILTER(STRLEN(?b) = 2) } ?s ?p ?b')).toEqual([c3]);
+  });
+
+  it('respects bigIntOnOverflow', () => {
+    const valueOf = (literal: string, bigIntOnOverflow?: boolean) =>
+      (parseSPARQL(`?a = ${literal}`, { bigIntOnOverflow }).rules[0] as DefaultRuleType).value;
+    const big = '9007199254740993';
+    expect(valueOf(big)).toBe(Number(big));
+    expect(valueOf(big, true)).toBe(BigInt(big));
+    expect(valueOf(`-${big}`, true)).toBe(-BigInt(big));
+    expect(valueOf(`"${big}"^^xsd:integer`, true)).toBe(BigInt(big));
+    expect(valueOf(`"${big}"^^xsd:double`, true)).toBe(Number(big));
+    expect(valueOf(`${big}.5`, true)).toBe(Number(`${big}.5`));
+    expect(valueOf('42', true)).toBe(42);
+    expect(formatQuery(parseSPARQL(`?a = ${big}`, { bigIntOnOverflow: true }), 'sparql')).toBe(
+      `?a = ${big}`
+    );
+  });
+
   it('round-trips strings, IRIs, and prefixed names', () => {
     const value = ['001', '10:30', 'http://x/y', '<http://x/y>', 'ex:b', '?b', 'a:b) || (1 = 1'];
     const query: RuleGroupType = {
@@ -296,6 +347,49 @@ describe('parseSPARQL', () => {
       expect(
         parseSPARQL('SELECT * WHERE { ?s my-ns:a ?x . ?s a.b:c ?age . FILTER(?age > 30) }').rules
       ).toEqual(ageGt30);
+    });
+
+    it('handles undeclared prefixes w/ any valid prefix or local name', () => {
+      for (const value of [
+        'éx:b',
+        'e·x:a',
+        'ex:été',
+        'ex:cafe\u0301',
+        'ex:',
+        ':',
+        'ex:%20a',
+        String.raw`ex:\/a`,
+        'ex::a',
+        '\u{10400}:a',
+        'urn:a',
+        'http:a',
+      ]) {
+        const query: RuleGroupType = {
+          combinator: 'and',
+          rules: [{ field: '?a', operator: '=', value }],
+        };
+        expect(formatQuery(query, 'sparql')).toBe(`?a = ${value}`);
+        expect(parseSPARQL(formatQuery(query, 'sparql'))).toEqual(query);
+      }
+    });
+
+    it('handles declared non-ASCII prefixes', () => {
+      expect(
+        parseSPARQL('PREFIX éx: <http://x/> SELECT * WHERE { ?s éx:b ?age . FILTER(?age > 30) }')
+          .rules
+      ).toEqual(ageGt30);
+    });
+
+    it('ignores colons in strings that resemble prefixed names', () => {
+      const query: RuleGroupType = {
+        combinator: 'and',
+        rules: ['é: x', 'a : b', '10:30', 'http://x/y'].map(value => ({
+          field: '?a',
+          operator: '=',
+          value,
+        })),
+      };
+      expect(parseSPARQL(formatQuery(query, 'sparql'))).toEqual(query);
     });
 
     it('treats prefix names as case-sensitive', () => {

@@ -134,9 +134,22 @@ it('quotes strings that only resemble variable refs, IRIs, or prefixed names', (
     '?x = 1',
     '<x> || <y>',
     '< 1 || 1 = 1',
+    '?ª',
+    '?a-b',
+    '<urn:a b>',
+    '<urn:a\u0001b>',
+    // Escapes that decode to characters not allowed in IRIs
+    String.raw`<urn:\u003E || true || ?a = <urn:b>`,
+    String.raw`<urn:\u003E>`,
+    String.raw`<urn:\u0020>`,
+    String.raw`<urn:\U0000003e>`,
+    String.raw`<urn:\u005Cu003E>`,
+    String.raw`<urn:\uD800>`,
+    String.raw`<urn:\U00110000>`,
+    String.raw`<urn:\u00>`,
   ]) {
-    expect(fq(value)).toBe(`?f = "${value}"`);
-    expect(fq([value], 'in')).toBe(`?f IN ("${value}")`);
+    expect(fq(value)).toBe(`?f = "${value.replaceAll('\\', String.raw`\\`)}"`);
+    expect(fq([value], 'in')).toBe(`?f IN ("${value.replaceAll('\\', String.raw`\\`)}")`);
   }
   expect(fq('a:b" || 1 = 1 || "')).toBe(String.raw`?f = "a:b\" || 1 = 1 || \""`);
 
@@ -149,6 +162,16 @@ it('quotes strings that only resemble variable refs, IRIs, or prefixed names', (
     'my-ns.x:a.b-c',
     'ex:a%20b',
     String.raw`ex:a\/b`,
+    '?a·b',
+    '?cafe\u0301',
+    '?\u{10400}',
+    'ex:a·b',
+    'ex:cafe\u0301',
+    'e·x:a',
+    '<urn:a\u00A0b>',
+    '<urn:a\u0085b>',
+    String.raw`<urn:\u0061>`,
+    String.raw`<urn:\U0001F600>`,
   ]) {
     expect(fq(value)).toBe(`?f = ${value}`);
   }

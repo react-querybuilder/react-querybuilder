@@ -29,9 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1180] `formatQuery` with the "sparql" format only leaves string values unquoted if the entire value is a variable, an IRI in angle brackets, or a prefixed name. Previously any value starting with `?` or `<`, or containing `:`, was emitted verbatim (e.g. `10:30`, `http://example.org`), producing invalid output.
 - [#1180] `parseSPARQL` fixes:
   - String literals that look like numbers (e.g. `"001"`) are no longer converted to numbers. Only literals with a numeric XSD datatype are.
-  - Full IRIs keep their angle brackets (`<http://example.org>` instead of `http://example.org`), so they round-trip.
+  - Full IRIs keep their angle brackets (`<http://example.org>` instead of `http://example.org`), so they round-trip. If the `fields` option includes full IRIs, add the brackets to their names.
   - Comparisons with a literal on the left are flipped (`20 < ?age` → `?age > 20`) instead of using the literal as the field.
-  - Conditions with operands that can't be represented (e.g. `STRLEN(?a) = 1`, `1 IN (?a, ?b)`) are ignored instead of producing rules with an empty or incorrect `field` or `value`.
+  - Conditions with operands that can't be represented (e.g. `STRLEN(?a) = 1`, `1 IN (?a, ?b)`) are ignored instead of producing rules with an empty or incorrect `field` or `value`. `||` expressions, negations, and `UNION`s containing such conditions are ignored entirely.
+  - The `bigIntOnOverflow` option is now supported.
+  - Undeclared prefixed names no longer cause the entire query to be ignored when the prefix or local name starts with a non-ASCII character (e.g. `éx:b`, `ex:été`), the local name is empty or starts with an escape, or the prefix is `http`, `https`, or `urn`.
 - [#1174] Unnecessary re-renders in large queries:
   - Event callback props (`onQueryChange`, `onAddRule`, `onAddGroup`, `onRemove`, `onMoveRule`, `onMoveGroup`, `onGroupRule`, `onGroupGroup`, `onUngroup`, `onLog`) no longer need a stable reference. Defining them inline used to re-render every rule on every change.
   - Adding or removing a rule or group no longer re-renders siblings that haven't moved, unless their position-dependent props change (e.g. `shiftDownDisabled` for the previously last rule). `usePathsMemo` reuses entries that haven't changed.

@@ -1,5 +1,6 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
+import { nameChars, pnBase, pnPrefix } from '../sparqlGrammar';
 import { getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
 import { regexFallbackRule, sanitizeRegexFlags, shouldRenderAsNumber } from './utils';
 
@@ -8,14 +9,31 @@ const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
 
 const nonFiniteSPARQL = ['"NaN"^^xsd:double', '"INF"^^xsd:double', '"-INF"^^xsd:double'] as const;
 
+// PLX from the SPARQL grammar
+const plx = String.raw`%[\dA-Fa-f]{2}|\\[_~.!$&'()*+,;=\/?#@%\-]`;
+
 // Complete `?var`, `<IRI>`, or `prefix:local` tokens (partial matches could inject syntax)
-const sparqlVarRegex = /^\?[\p{L}\d_]+$/u;
-const sparqlIRIRegex = /^<[^\s<>"{}|^`\\\p{Cc}]*>$/u;
-const sparqlPrefixedNameRegex =
-  /^(?:\p{L}[\p{L}\d_-]*(?:\.+[\p{L}\d_-]+)*)?:(?:(?:[\p{L}\d_:]|%[\da-f]{2}|\\[_~.!$&'()*+,;=/?#@%-])(?:[\p{L}\d_:-]|%[\da-f]{2}|\\[_~.!$&'()*+,;=/?#@%-]|\.+(?=[^.]))*)?$/iu;
+const sparqlVarRegex = new RegExp(String.raw`^\?[${pnBase}_0-9][${nameChars}]*$`, 'u');
+const sparqlIRIRegex = /^<(?:[^\p{Cc} <>"{}|^`\\]|[\x7F-\x9F])*>$/u;
+const sparqlPrefixedNameRegex = new RegExp(
+  String.raw`^(?:${pnPrefix})?:` +
+    String.raw`(?:(?:[${pnBase}_0-9:]|${plx})` +
+    String.raw`(?:(?:[${nameChars}.:\-]|${plx})*(?:[${nameChars}:\-]|${plx}))?)?$`,
+  'u'
+);
+
+// Escapes are decoded before tokenization, so e.g. `\u003E` would close an IRI.
+// Invalid code points become spaces (never valid in an IRI).
+const decodeCodepointEscapes = (s: string) =>
+  s.replaceAll(/\\u([\dA-Fa-f]{4})|\\U([\dA-Fa-f]{8})/g, (_, u4?: string, u8?: string) => {
+    const cp = Number.parseInt((u4 ?? u8)!, 16);
+    return cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff) ? ' ' : String.fromCodePoint(cp);
+  });
 
 const isSPARQLTerm = (s: string) =>
-  sparqlVarRegex.test(s) || sparqlIRIRegex.test(s) || sparqlPrefixedNameRegex.test(s);
+  sparqlVarRegex.test(s) ||
+  sparqlIRIRegex.test(decodeCodepointEscapes(s)) ||
+  sparqlPrefixedNameRegex.test(s);
 
 /** Auto-prefix a SPARQL variable name with `?` unless it's already prefixed, a URI, or a prefixed name.
  *
