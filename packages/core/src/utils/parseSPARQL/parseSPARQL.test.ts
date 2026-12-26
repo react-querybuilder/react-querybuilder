@@ -209,6 +209,33 @@ describe('parseSPARQL', () => {
     expect(parseSPARQL('?a = 1 && STRLEN(?b) = 2 && ?c = 3').rules).toEqual([a1, c3]);
   });
 
+  it('skips boolean literals that have no effect', () => {
+    const a1 = { field: '?a', operator: '=', value: 1 };
+    const b2 = { field: '?b', operator: '=', value: 2 };
+    const rulesOf = (expr: string) => parseSPARQL(expr).rules;
+    for (const expr of [
+      '?a = 1 || false',
+      'false || ?a = 1',
+      'false || false || ?a = 1',
+      '?a = 1 || "0"^^xsd:boolean',
+    ]) {
+      expect(rulesOf(expr)).toEqual([{ combinator: 'or', rules: [a1] }]);
+    }
+    expect(rulesOf('?a = 1 || (true && ?b = 2)')).toEqual([{ combinator: 'or', rules: [a1, b2] }]);
+    expect(rulesOf('!(?a = 1 && true)')).toEqual([{ ...a1, operator: '!=' }]);
+    // These change the result, so they can't be skipped
+    for (const expr of [
+      '?a = 1 || true',
+      '?a = 1 || (true && true)',
+      '?a = 1 || (false && ?b = 2)',
+      '?a = 1 || "false"',
+      'false || false',
+      '!(true && true)',
+    ]) {
+      expect(rulesOf(expr)).toEqual([]);
+    }
+  });
+
   it('omits UNIONs w/ unsupported conditions', () => {
     const union = (filter: string) =>
       parseSPARQL(

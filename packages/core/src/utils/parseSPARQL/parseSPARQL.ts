@@ -238,6 +238,12 @@ const flippedOperators: Record<string, string> = {
   '>=': '<=',
 };
 
+/** Determines if an operand has no effect (`true` within `&&`, `false` within `||`). */
+const isNoOp = (arg: TraqulaOperand, op: '&&' | '||'): boolean =>
+  arg.type === 'expression'
+    ? arg.operator === op && arg.args!.every(a => isNoOp(a, op))
+    : arg.subType === 'literal' && termToLiteralValue(arg) === (op === '&&');
+
 /** Converts a FILTER expression into rules. Returns `false` if any condition was omitted. */
 const visitFilter = (
   expr: TraqulaExpression,
@@ -250,15 +256,18 @@ const visitFilter = (
 
     // Logical operators
     if (op === '&&') {
-      let complete = true;
-      for (const arg of args) {
+      const operands = args.filter(arg => !isNoOp(arg, op));
+      let complete = operands.length > 0;
+      for (const arg of operands) {
         complete = visitFilter(arg as TraqulaExpression, out) && complete;
       }
       return complete;
     }
     if (op === '||') {
+      const operands = args.filter(arg => !isNoOp(arg, op));
+      if (operands.length === 0) return false;
       const subRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
-      for (const arg of args) {
+      for (const arg of operands) {
         const branchRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
         // Omitting part of a branch would change which rows match
         if (!visitFilter(arg as TraqulaExpression, branchRules)) return false;
