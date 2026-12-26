@@ -1,4 +1,4 @@
-import type { DefaultRuleGroupType, DefaultRuleType } from '../../types';
+import type { DefaultRuleGroupType, DefaultRuleType, RuleGroupType } from '../../types';
 import { formatQuery } from '../formatQuery';
 import { parseSPARQL } from './parseSPARQL';
 
@@ -86,6 +86,74 @@ describe('parseSPARQL', () => {
     expect(result.rules.length).toBe(1);
     const group = result.rules[0];
     expect('combinator' in group && group.combinator).toBe('or');
+  });
+
+  it('keeps && groups within ||', () => {
+    expect(parseSPARQL('?a = 1 || (?b = 2 && ?c = 3)')).toEqual({
+      combinator: 'and',
+      rules: [
+        {
+          combinator: 'or',
+          rules: [
+            { field: '?a', operator: '=', value: 1 },
+            {
+              combinator: 'and',
+              rules: [
+                { field: '?b', operator: '=', value: 2 },
+                { field: '?c', operator: '=', value: 3 },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('parses IN and NOT IN', () => {
+    const inRule = { field: '?a', operator: 'in', value: [1, 'x', '?b'] };
+    const notInRule = { ...inRule, operator: 'notIn' };
+    expect(parseSPARQL('?a IN (1, "x", ?b)').rules).toEqual([inRule]);
+    expect(parseSPARQL('?a NOT IN (1, "x", ?b)').rules).toEqual([notInRule]);
+    expect(parseSPARQL('!(?a IN (1, "x", ?b))').rules).toEqual([notInRule]);
+    expect(parseSPARQL('!(?a NOT IN (1, "x", ?b))').rules).toEqual([inRule]);
+    expect(parseSPARQL('?a IN ()').rules).toEqual([{ field: '?a', operator: 'in', value: [] }]);
+  });
+
+  it('ignores IN and NOT IN w/ operands that are not terms', () => {
+    expect(parseSPARQL('?a IN (1 + 2)').rules).toEqual([]);
+    expect(parseSPARQL('STRLEN(?a) NOT IN (1, 2)').rules).toEqual([]);
+  });
+
+  it('parses prefixed xsd:boolean literals', () => {
+    for (const value of [true, false]) {
+      const rule = { field: '?a', operator: '=', value };
+      expect(parseSPARQL(`?a = "${value}"^^xsd:boolean`).rules).toEqual([rule]);
+      expect(
+        parseSPARQL(formatQuery({ rules: [rule], combinator: 'and' }, 'sparql')).rules
+      ).toEqual([rule]);
+    }
+  });
+
+  it('round-trips in/notIn and nested groups', () => {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        {
+          combinator: 'or',
+          rules: [
+            { field: '?a', operator: 'in', value: [1, 2] },
+            {
+              combinator: 'and',
+              rules: [
+                { field: '?b', operator: 'notIn', value: ['x', 'y'] },
+                { field: '?c', operator: '=', value: 'z' },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(parseSPARQL(formatQuery(query, 'sparql'))).toEqual(query);
   });
 
   it('skips triple patterns (BGPs) and returns only FILTERs', () => {

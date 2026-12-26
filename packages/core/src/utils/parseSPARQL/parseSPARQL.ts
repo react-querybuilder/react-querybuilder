@@ -157,7 +157,7 @@ const termToLiteralValue = (term: TraqulaTerm | TraqulaExpression): unknown => {
         // e.g. `INF` w/ a custom datatype
         return Number.isNaN(num) ? raw : num;
       }
-      if (datatype.endsWith('#boolean')) {
+      if (datatypeIRI.endsWith('#boolean')) {
         return raw === 'true';
       }
     }
@@ -250,7 +250,12 @@ const visitFilter = (
       for (const arg of args) {
         const branchRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
         visitFilter(arg as TraqulaExpression, branchRules);
-        subRules.push(...branchRules);
+        if (branchRules.length > 1) {
+          // `&&` binds its operands together, so they can't be siblings in the "or" group
+          subRules.push({ combinator: 'and', rules: branchRules });
+        } else {
+          subRules.push(...branchRules);
+        }
       }
       out.push({ combinator: 'or', rules: subRules });
       return;
@@ -286,6 +291,19 @@ const visitFilter = (
       const field = termToString(args[0] as TraqulaTerm);
       const value = termToLiteralValue(args[1]);
       out.push({ field, operator: sparqlOpToRqb[op], value } as DefaultRuleType);
+      return;
+    }
+
+    // ?x IN (...) / ?x NOT IN (...)
+    if (op === 'in' || op === 'notin') {
+      // Operands that aren't terms (e.g. `1 + 2`) can't be represented
+      if (args.some(arg => arg.type !== 'term')) return;
+      const [fieldTerm, ...list] = args as TraqulaTerm[];
+      out.push({
+        field: termToString(fieldTerm),
+        operator: op === 'in' ? 'in' : 'notIn',
+        value: list.map(item => termToLiteralValue(item)),
+      } as DefaultRuleType);
       return;
     }
 
@@ -350,6 +368,8 @@ const negateRule = (rule: DefaultRuleType): DefaultRuleType => {
     endsWith: 'doesNotEndWith',
     notNull: 'null',
     null: 'notNull',
+    in: 'notIn',
+    notIn: 'in',
     '=': '!=',
     '!=': '=',
     '<': '>=',
