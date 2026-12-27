@@ -7,6 +7,7 @@ import type {
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
 import { filterRulesByFields, shouldParseRegex } from '../parserUtils';
+import { nameChars, pnPrefix } from '../sparqlGrammar';
 
 // Reuse a single parser instance (Chevrotain-backed; creating parsers is expensive)
 let parserInstance: SparqlParser | undefined;
@@ -107,106 +108,114 @@ let currentPrefixes = new Map<string, string>();
 
 const xsdNamespace = 'http://www.w3.org/2001/XMLSchema#';
 
+const xsdNumericTypes = new Set(
+  [
+    'integer',
+    'decimal',
+    'double',
+    'float',
+    'long',
+    'int',
+    'short',
+    'byte',
+    'nonNegativeInteger',
+    'positiveInteger',
+    'nonPositiveInteger',
+    'negativeInteger',
+    'unsignedLong',
+    'unsignedInt',
+    'unsignedShort',
+    'unsignedByte',
+  ].map(t => `${xsdNamespace}${t}`)
+);
+
 // ─── AST Walker ──────────────────────────────────────────────────────────────
 
-/** Serializes a Traqula term into a user-facing string. */
-const termToString = (term: TraqulaTerm): string => {
-  if (term.type === 'term') {
-    switch (term.subType) {
-      case 'variable':
-        return `?${term.value}`;
-      case 'namedNode':
-        if (term.prefix !== undefined) {
-          return `${term.prefix}:${term.value}`;
-        }
-        return term.value ?? '';
-      case 'literal':
-        return term.value ?? '';
-      case 'blankNode':
-        return `_:${(term as { label?: string }).label ?? ''}`;
-      default:
-        return term.value ?? '';
-    }
-  }
-  return '';
+type TraqulaOperand = TraqulaTerm | TraqulaExpression;
+
+/** Variables and IRIs can be fields; literals and expressions can't. */
+const isFieldTerm = (term: TraqulaOperand): boolean =>
+  term.type === 'term' && (term.subType === 'variable' || term.subType === 'namedNode');
+
+/** Serializes a variable or IRI term as it would appear in a query. */
+const termToString = (term: TraqulaOperand): string => {
+  if (term.subType === 'variable') return `?${term.value}`;
+  return term.prefix === undefined ? `<${term.value}>` : `${term.prefix}:${term.value}`;
 };
 
 /** Extracts a literal JS value from a Traqula term. */
-const termToLiteralValue = (term: TraqulaTerm | TraqulaExpression): unknown => {
-  if (term.type === 'term' && term.subType === 'literal') {
-    const raw = term.value ?? '';
-    if (term.langOrIri && typeof term.langOrIri === 'object') {
-      const iri = term.langOrIri as TraqulaTerm;
-      const datatype = iri.value ?? '';
-      // `Number` doesn't understand XSD's `INF`
-      const datatypeIRI =
-        iri.prefix === undefined ? datatype : `${currentPrefixes.get(iri.prefix)}${datatype}`;
-      const isFloat =
-        datatypeIRI === `${xsdNamespace}double` || datatypeIRI === `${xsdNamespace}float`;
-      if (isFloat && /^[+-]?INF$/.test(raw)) {
-        return raw.startsWith('-') ? -Infinity : Infinity;
-      }
-      if (isFloat && raw === 'NaN') return Number.NaN;
-      if (
-        datatype.endsWith('#integer') ||
-        datatype.endsWith('#decimal') ||
-        datatype.endsWith('#double') ||
-        datatype.endsWith('#float')
-      ) {
-        const num = Number(raw);
-        // e.g. `INF` w/ a custom datatype
-        return Number.isNaN(num) ? raw : num;
-      }
-      if (datatypeIRI === `${xsdNamespace}boolean`) {
-        return raw === 'true' || raw === '1';
-      }
-    }
-    const num = Number(raw);
-    if (raw !== '' && !Number.isNaN(num)) return num;
-    return raw;
+const termToLiteralValue = (term: TraqulaOperand): unknown => {
+  if (isFieldTerm(term)) return termToString(term);
+  const raw = term.value ?? '';
+  // Untyped and language-tagged literals are strings, even if they look like numbers
+  if (!term.langOrIri || typeof term.langOrIri !== 'object') return raw;
+  const { prefix, value } = term.langOrIri as TraqulaTerm;
+  const datatype = prefix === undefined ? value : `${currentPrefixes.get(prefix)}${value}`;
+  if (datatype === `${xsdNamespace}boolean`) return raw === 'true' || raw === '1';
+  if (!xsdNumericTypes.has(datatype!)) return raw;
+  const isFloat = datatype === `${xsdNamespace}double` || datatype === `${xsdNamespace}float`;
+  if (isFloat) {
+    // `Number` doesn't understand XSD's `INF`
+    if (/^[+-]?INF$/.test(raw)) return raw.startsWith('-') ? -Infinity : Infinity;
+    if (raw === 'NaN') return Number.NaN;
   }
-  if (term.type === 'term' && term.subType === 'variable') {
-    return `?${term.value}`;
-  }
-  if (term.type === 'term' && term.subType === 'namedNode') {
-    return termToString(term as TraqulaTerm);
-  }
-  return term.value ?? '';
+  const num = Number(raw);
+  if (raw.trim() === '' || Number.isNaN(num)) return raw;
+  return currentOptions.bigIntOnOverflow &&
+    !isFloat &&
+    !Number.isSafeInteger(num) &&
+    /^[+-]?\d+$/.test(raw.trim())
+    ? BigInt(raw)
+    : num;
 };
 
-/** Walks patterns, extracting only FILTER expressions (skipping BGP triples). */
+/**
+ * Walks patterns, extracting only FILTER expressions (skipping BGP triples).
+ * Returns `false` if any FILTER condition was omitted.
+ */
 const visitPatterns = (
   patterns: TraqulaPattern[],
   out: (DefaultRuleType | DefaultRuleGroupType)[]
-): void => {
+): boolean => {
+  let complete = true;
   for (const p of patterns) {
     if (p.type === 'pattern') {
       switch (p.subType) {
         case 'bgp':
           // Skip triple patterns — Phase 1 only extracts filter conditions
           break;
-        case 'optional':
-          visitPatterns((p as TraqulaOptional).patterns, out);
+        case 'optional': {
+          // OPTIONAL filters don't exclude rows, so they can't be emitted as rules
+          const optionalRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
+          complete =
+            visitPatterns((p as TraqulaOptional).patterns, optionalRules) &&
+            optionalRules.length === 0 &&
+            complete;
           break;
+        }
         case 'filter':
-          visitFilter((p as TraqulaFilter).expression, out);
+          complete = visitFilter((p as TraqulaFilter).expression, out) && complete;
           break;
         case 'group':
-          visitPatterns((p as TraqulaPatternGroup).patterns, out);
+          complete = visitPatterns((p as TraqulaPatternGroup).patterns, out) && complete;
           break;
         case 'union': {
           const union = p as TraqulaUnion;
           const subRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
+          let unionComplete = true;
           for (const branch of union.patterns) {
             const branchRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
-            visitPatterns(branch.patterns, branchRules);
+            unionComplete = visitPatterns(branch.patterns, branchRules) && unionComplete;
             if (branchRules.length === 1) {
               subRules.push(branchRules[0]);
             } else if (branchRules.length > 1) {
               subRules.push({ combinator: 'and', rules: branchRules });
             }
           }
-          if (subRules.length > 0) {
+          // Omitting all or part of a branch would change which rows match
+          if (!unionComplete || (subRules.length > 0 && subRules.length < union.patterns.length)) {
+            complete = false;
+          } else if (subRules.length > 0) {
             out.push({ combinator: 'or', rules: subRules });
           }
           break;
@@ -216,23 +225,30 @@ const visitPatterns = (
       }
     }
   }
+  return complete;
 };
 
-/** Maps a SPARQL comparison operator string to an RQB operator. */
-const sparqlOpToRqb: Record<string, string> = {
+/** Maps comparison operators to their equivalents when the operands are swapped. */
+const flippedOperators: Record<string, string> = {
   '=': '=',
   '!=': '!=',
-  '<': '<',
-  '>': '>',
-  '<=': '<=',
-  '>=': '>=',
+  '<': '>',
+  '>': '<',
+  '<=': '>=',
+  '>=': '<=',
 };
 
-/** Converts a FILTER expression into rules. */
+/** Determines if an operand has no effect (`true` within `&&`, `false` within `||`). */
+const isNoOp = (arg: TraqulaOperand, op: '&&' | '||'): boolean =>
+  arg.type === 'expression'
+    ? arg.operator === op && arg.args!.every(a => isNoOp(a, op))
+    : arg.subType === 'literal' && termToLiteralValue(arg) === (op === '&&');
+
+/** Converts a FILTER expression into rules. Returns `false` if any condition was omitted. */
 const visitFilter = (
   expr: TraqulaExpression,
   out: (DefaultRuleType | DefaultRuleGroupType)[]
-): void => {
+): boolean => {
   const regexOpts = currentOptions;
   if (expr.type === 'expression' && expr.subType === 'operation') {
     const op = expr.operator ?? '';
@@ -240,16 +256,21 @@ const visitFilter = (
 
     // Logical operators
     if (op === '&&') {
-      for (const arg of args) {
-        visitFilter(arg as TraqulaExpression, out);
+      const operands = args.filter(arg => !isNoOp(arg, op));
+      let complete = operands.length > 0;
+      for (const arg of operands) {
+        complete = visitFilter(arg as TraqulaExpression, out) && complete;
       }
-      return;
+      return complete;
     }
     if (op === '||') {
+      const operands = args.filter(arg => !isNoOp(arg, op));
+      if (operands.length === 0) return false;
       const subRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
-      for (const arg of args) {
+      for (const arg of operands) {
         const branchRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
-        visitFilter(arg as TraqulaExpression, branchRules);
+        // Omitting part of a branch would change which rows match
+        if (!visitFilter(arg as TraqulaExpression, branchRules)) return false;
         if (branchRules.length > 1) {
           // `&&` binds its operands together, so they can't be siblings in the "or" group
           subRules.push({ combinator: 'and', rules: branchRules });
@@ -258,7 +279,7 @@ const visitFilter = (
         }
       }
       out.push({ combinator: 'or', rules: subRules });
-      return;
+      return true;
     }
 
     // Negation
@@ -273,71 +294,80 @@ const visitFilter = (
         ) {
           const field = termToString((inner.args?.[0] ?? {}) as TraqulaTerm);
           out.push({ field, operator: 'null', value: null } as DefaultRuleType);
-          return;
+          return true;
         }
         const innerRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
-        visitFilter(inner, innerRules);
+        // Negating a partial expression would exclude too much or too little
+        if (!visitFilter(inner, innerRules)) return false;
         if (innerRules.length === 1 && !('combinator' in innerRules[0])) {
           out.push(negateRule(innerRules[0]));
         } else {
           out.push({ combinator: 'and', not: true, rules: innerRules });
         }
-        return;
+        return true;
       }
     }
 
+    // Literal-on-left comparison (`20 < ?age` → `?age > 20`)
+    if (op in flippedOperators && args[0].subType === 'literal' && isFieldTerm(args[1])) {
+      const flipped = { ...expr, operator: flippedOperators[op], args: [args[1], args[0]] };
+      return visitFilter(flipped, out);
+    }
+
+    // Other operands (e.g. `1 + 2`, `LCASE(?x)`) can't be represented
+    if (!args.length || !isFieldTerm(args[0]) || args.some(arg => arg.type !== 'term')) {
+      return false;
+    }
+
     // Comparison operators
-    if (op in sparqlOpToRqb && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
-      const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: sparqlOpToRqb[op], value } as DefaultRuleType);
-      return;
+    if (op in flippedOperators) {
+      const field = termToString(args[0]);
+      out.push({ field, operator: op, value: termToLiteralValue(args[1]) } as DefaultRuleType);
+      return true;
     }
 
     // ?x IN (...) / ?x NOT IN (...)
     if (op === 'in' || op === 'notin') {
-      // Operands that aren't terms (e.g. `1 + 2`) can't be represented
-      if (args.some(arg => arg.type !== 'term')) return;
-      const [fieldTerm, ...list] = args as TraqulaTerm[];
+      const [fieldTerm, ...list] = args;
       out.push({
         field: termToString(fieldTerm),
         operator: op === 'in' ? 'in' : 'notIn',
         value: list.map(item => termToLiteralValue(item)),
       } as DefaultRuleType);
-      return;
+      return true;
     }
 
     // BOUND(?x) → notNull
     if (op === 'bound' && args.length === 1) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       out.push({ field, operator: 'notNull', value: null } as DefaultRuleType);
-      return;
+      return true;
     }
 
     // String functions
     if (op === 'contains' && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
       out.push({ field, operator: 'contains', value } as DefaultRuleType);
-      return;
+      return true;
     }
     if (op === 'strstarts' && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
       out.push({ field, operator: 'beginsWith', value } as DefaultRuleType);
-      return;
+      return true;
     }
     // REGEX(?f, "pattern"[, "flags"])
     if (op === 'regex' && (args.length === 2 || args.length === 3)) {
       const [, patternTerm, flagsTerm] = args as TraqulaTerm[];
       const isLiteral = (t?: TraqulaTerm) => t?.type === 'term' && t.subType === 'literal';
       // Non-literal pattern/flags (e.g. variables) can't be represented
-      if (!isLiteral(patternTerm) || (flagsTerm && !isLiteral(flagsTerm))) return;
-      const field = termToString(args[0] as TraqulaTerm);
+      if (!isLiteral(patternTerm) || (flagsTerm && !isLiteral(flagsTerm))) return false;
+      const field = termToString(args[0]);
       const value = patternTerm.value ?? '';
       if (!shouldParseRegex(regexOpts, field)) {
         out.push({ field, operator: 'contains', value } as DefaultRuleType);
-        return;
+        return true;
       }
       const regexFlags = [...new Set(flagsTerm?.value ?? '')]
         .filter(f => 'ims'.includes(f))
@@ -348,15 +378,16 @@ const visitFilter = (
         value,
         ...(regexFlags && { regexFlags }),
       } as DefaultRuleType);
-      return;
+      return true;
     }
     if (op === 'strends' && args.length === 2) {
-      const field = termToString(args[0] as TraqulaTerm);
+      const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
       out.push({ field, operator: 'endsWith', value } as DefaultRuleType);
-      return;
+      return true;
     }
   }
+  return false;
 };
 
 /** Negates a rule by converting its operator. */
@@ -380,30 +411,31 @@ const negateRule = (rule: DefaultRuleType): DefaultRuleType => {
   return { ...rule, operator: negMap[rule.operator] ?? rule.operator } as DefaultRuleType;
 };
 
+const prefixDeclRegex = new RegExp(
+  String.raw`\b[Pp][Rr][Ee][Ff][Ii][Xx]\s+((?:${pnPrefix})?):`,
+  'gu'
+);
+
+// PN_PREFIX (optional; empty = default prefix) + ':'. Local name is irrelevant (may be empty).
+// Lookbehind excludes `_:` blank nodes, digits (e.g. times), and mid-token matches.
+// First alternative consumes IRI refs whole (vs. `<`/`<=` operators) so their contents are skipped.
+const prefixUsageRegex = new RegExp(
+  String.raw`<[^\s"<>{}|^\x60\\]*>|(?<![${nameChars}.\-?$:])((?:${pnPrefix})?):`,
+  'gu'
+);
+
 /**
  * Ensures all prefixed names in a SPARQL query have corresponding PREFIX
  * declarations so the parser accepts them without requiring full URIs.
  */
 const ensurePrefixes = (sparql: string): string => {
-  const declaredPrefixes = new Set<string>();
-  const prefixDeclRegex = /PREFIX\s+([\w.-]*):/gi;
-  let m: RegExpExecArray | null;
-  while ((m = prefixDeclRegex.exec(sparql)) !== null) {
-    // Prefix names are case-sensitive (only the PREFIX keyword isn't)
-    declaredPrefixes.add(m[1]);
-  }
+  // Prefix names are case-sensitive (only the PREFIX keyword isn't)
+  const declaredPrefixes = new Set([...sparql.matchAll(prefixDeclRegex)].map(m => m[1]));
 
   const usedPrefixes = new Set<string>();
-  // PN_PREFIX (optional; empty = default prefix) + ':' + local name start.
-  // Lookbehind excludes `_:` blank nodes, digits (e.g. times), and mid-token matches.
-  // First alternative consumes IRI refs whole (vs. `<`/`<=` operators) so their contents are skipped.
-  const prefixUsageRegex =
-    /<[^\s"<>{}|^`\\]*>|(?<![\w.\-?$:])((?:[A-Za-z](?:[\w.-]*\w)?)?):(?=\w)/g;
-  while ((m = prefixUsageRegex.exec(sparql)) !== null) {
-    const prefix: string | undefined = m[1];
-    if (prefix === undefined) continue;
-    if (/^https?$/i.test(prefix) || /^urn$/i.test(prefix)) continue;
-    if (!declaredPrefixes.has(prefix)) {
+  for (const [, prefix] of sparql.matchAll(prefixUsageRegex)) {
+    // `undefined` = IRI ref
+    if (prefix !== undefined && !declaredPrefixes.has(prefix)) {
       usedPrefixes.add(prefix);
     }
   }
@@ -423,7 +455,7 @@ const ensurePrefixes = (sparql: string): string => {
  */
 export interface ParseSPARQLOptions extends Pick<
   ParserCommonOptions,
-  'fields' | 'getValueSources' | 'parseRegex'
+  'bigIntOnOverflow' | 'fields' | 'getValueSources' | 'parseRegex'
 > {
   independentCombinators?: boolean;
 }

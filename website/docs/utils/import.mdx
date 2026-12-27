@@ -587,6 +587,10 @@ Output (`RuleGroupType`):
 }
 ```
 
+Only literals with a numeric datatype become numbers (`30` or `"30"^^xsd:integer`, but not `"30"`). Integers outside the safe range of the `number` type lose precision unless the `bigIntOnOverflow` option is `true`, in which case they become `bigint` values. Full IRIs keep their angle brackets (`<http://example.org/item>`), so include the brackets in the `name` of any corresponding `fields`.
+
+Conditions with operands other than variables, IRIs, and literals (e.g. `STRLEN(?name) > 5`) are ignored. If an ignored condition is part of an `||` expression, a negation, or a `UNION`, that entire expression is ignored, since keeping only part of it would change its meaning. The same applies to a `UNION` in which only some branches have conditions. `FILTER`s within `OPTIONAL` are also ignored, since they don't exclude results.
+
 ## Gremlin
 
 ```ts

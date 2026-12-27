@@ -818,6 +818,8 @@ Output (string):
 ?firstName = "Steve" && ?lastName = "Vai"
 ```
 
+String values are quoted unless the entire value is a variable (`?age`), an IRI in angle brackets (`<http://example.org/item>`), or a prefixed name (`ex:item`).
+
 ### Gremlin
 
 Generate [Apache TinkerPop Gremlin](https://tinkerpop.apache.org/) `.has()` steps using the "gremlin" format:

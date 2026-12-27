@@ -149,7 +149,7 @@ it.each([
 describe('SPARQL prefixes', () => {
   it('distinguishes IRI refs from operators', () => {
     expect(parseSPARQL('?f = <https://example.org/ex:item>').rules).toMatchObject([
-      { operator: '=', value: 'https://example.org/ex:item' },
+      { operator: '=', value: '<https://example.org/ex:item>' },
     ]);
     expect(parseSPARQL('?f <"1"^^xsd:double && ?g > 2').rules).toHaveLength(2);
     expect(parseSPARQL('?f <= "1"^^xsd:double && ?g = <urn:a:b>').rules).toHaveLength(2);
