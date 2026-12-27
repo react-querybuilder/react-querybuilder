@@ -77,6 +77,36 @@ describe('parseGremlin', () => {
     expect(rule.value).toEqual([25, 65]);
   });
 
+  it('parses predicates qualified with their class', () => {
+    expect(
+      parseGremlin(".has('a', P.gt(1)).has('b', P.within(1, 2)).has('c', TextP.containing('x'))")
+        .rules
+    ).toEqual([
+      { field: 'a', operator: '>', value: 1 },
+      { field: 'b', operator: 'in', value: [1, 2] },
+      { field: 'c', operator: 'contains', value: 'x' },
+    ]);
+  });
+
+  it('ignores values that are not literals', () => {
+    for (const value of [
+      'gt(1).and(lt(5))',
+      'P.gt(1).or(P.lt(5))',
+      'gt(foo(1))',
+      'foo(1)',
+      'P.not(within(1, 2))',
+      "__.out('knows')",
+      "'b', 1",
+    ]) {
+      expect(parseGremlin(`.has('a', ${value}).has('c', 3)`).rules).toEqual([
+        { field: 'c', operator: '=', value: 3 },
+      ]);
+    }
+    expect(parseGremlin(".has('a', 'P.gt(30)')").rules).toEqual([
+      { field: 'a', operator: '=', value: 'P.gt(30)' },
+    ]);
+  });
+
   it('parses hasNot (null check)', () => {
     const result = parseGremlin("g.V().hasNot('email')");
     const rule = result.rules[0] as DefaultRuleType;
@@ -238,6 +268,8 @@ describe('compound steps', () => {
       "not(__.has('a', 1).as('x'))",
       "not(__.has('a', 1).dedup())",
       "not(__.has('a', 1).has('b', unknown(2)))",
+      "or(__.has('a', 1), __.has('b', gt(1).and(lt(5))))",
+      "or(__.has('a', 1), __.identity().has('b', 2))",
       "not(__.has('a', 1).or().has('b', 2))",
       "not(__.has('a', 1).and().has('b', 2))",
       "not(__.and(__.has('a', 1), __.out('knows')))",
@@ -251,6 +283,7 @@ describe('compound steps', () => {
       "and(__.has('a', 1), __.has('b', 2), __.out('knows'))",
       "and(__.has('a', 1), __.hasLabel('Person').has('b', 2))",
       "and(__.has('a', 1), __.has('b', 2).out('knows').has('c', 3))",
+      "and(__.has('a', 1), __.identity().has('b', 2))",
       "and(__.has('a', 1), __.has('b', 2), __.or(__.has('c', 3), __.out('knows')))",
       "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).or().has('c', 4))",
     ]) {

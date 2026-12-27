@@ -159,7 +159,7 @@ const parseGremlinTraversal = (
     // Anything else (.hasLabel(), .out(), .as(), etc.) is omitted
     complete = false;
     // Within an argument, later steps may no longer apply to the current vertex
-    if (nested && !/^(?:has|hasLabel|as)\(/.test(step)) break;
+    if (nested && !/^(?:has|hasLabel|as|identity)\(/.test(step)) break;
   }
 
   return {
@@ -247,10 +247,14 @@ const parseGremlinPredicate = (
   }
 
   // Predicate functions: gt(), lt(), gte(), lte(), neq(), within(), without(), between(), outside()
-  const predicateMatch = rawValue.match(/^(\w+)\((.+)\)$/);
+  // (`P.`/`TextP.` optional)
+  const predicateMatch = rawValue.match(/^(?:(?:P|TextP)\.)?(\w+)\((.+)\)$/);
   if (predicateMatch) {
     const [, predName, args] = predicateMatch;
-    const parsedArgs = parseGremlinArgs(args);
+    const rawArgs = splitTopLevel(args, ',');
+    // Composed predicates, traversals, function calls, etc. can't be represented
+    if (!rawArgs.every(isGremlinLiteral)) return null;
+    const parsedArgs = rawArgs.map(parseGremlinLiteral);
 
     switch (predName) {
       case 'gt':
@@ -300,13 +304,15 @@ const parseGremlinPredicate = (
     }
   }
 
+  if (!isGremlinLiteral(rawValue)) return null;
+
   // Plain value — equality
   return { field: prop, operator: '=', value: parseGremlinLiteral(rawValue) } as DefaultRuleType;
 };
 
-/** Parses a comma-separated argument list. */
-const parseGremlinArgs = (args: string): unknown[] =>
-  splitTopLevel(args, ',').map(parseGremlinLiteral);
+/** Tests for a single quoted string or a bare token (number, boolean, etc.). */
+const isGremlinLiteral = (raw: string) =>
+  /^(?:'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|[^'"()]+)$/.test(raw);
 
 /** Parses a Gremlin literal value. */
 const parseGremlinLiteral = (raw: string): unknown => {
