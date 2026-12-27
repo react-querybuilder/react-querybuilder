@@ -23,7 +23,8 @@ export interface ParseGremlinOptions extends Pick<
  * Accepts a full Gremlin traversal or a chain of `.has()` steps.
  * Pattern steps (`.hasLabel()`, `.out()`, `.in()`, `.both()`, `.as()`) are
  * consumed but discarded — only `.has()` filter predicates are returned.
- * `.and()`, `.or()`, and `.not()` steps become groups.
+ * `.and()`, `.or()`, and `.not()` steps become groups. An `.or()` or `.not()` step is
+ * ignored if any part of its arguments can't be represented.
  *
  * @example
  * ```ts
@@ -54,26 +55,56 @@ export function parseGremlin(
   const trimmed = gremlin.trim();
   if (!trimmed) return { combinator: 'and', rules: [] };
 
-  const group = parseGremlinTraversal(trimmed, options);
-  return { ...group, rules: filterRulesByFields(group.rules, options) };
+  const { group } = parseGremlinTraversal(trimmed, options);
+  const rules = filterRulesByFields(group.rules, options);
+  return rules.length > 0 ? { ...group, rules } : { combinator: 'and', rules };
 }
 
-/** Parses the steps of a traversal into a group. A lone nested group is returned as is. */
+interface ParsedTraversal {
+  group: DefaultRuleGroupType;
+  /** `false` if any step was omitted from `group`. */
+  complete: boolean;
+}
+
+/**
+ * Parses the steps of a traversal into a group. A lone nested group is returned as is.
+ * `nested` traversals are the arguments of `and()`, `or()`, and `not()`.
+ */
 const parseGremlinTraversal = (
   traversal: string,
-  options: ParseGremlinOptions
-): DefaultRuleGroupType => {
+  options: ParseGremlinOptions,
+  nested = false
+): ParsedTraversal => {
   const rules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
+  let complete = true;
 
   for (const step of tokenizeGremlinSteps(traversal)) {
+    // Start of an anonymous traversal
+    if (step === '__') continue;
+
     // .and(...), .or(...), .not(...) — anonymous traversals as arguments
     const compoundMatch = step.match(/^(and|or|not)\(([\s\S]*)\)$/);
     if (compoundMatch) {
       const [, stepName, args] = compoundMatch;
-      const groups = splitTopLevel(args, ',')
-        .map(arg => parseGremlinTraversal(arg, options))
-        .filter(g => g.rules.length > 0);
-      if (groups.length === 0) continue;
+      const parsedArgs = splitTopLevel(args, ',').map(arg =>
+        parseGremlinTraversal(arg, options, true)
+      );
+      if (parsedArgs.length === 0) {
+        complete = false;
+        // Infix or() — the steps on either side of it are alternatives
+        if (nested && stepName === 'or') {
+          return { group: { combinator: 'and', rules: [] }, complete };
+        }
+        continue;
+      }
+
+      const groups = parsedArgs.map(p => p.group).filter(g => g.rules.length > 0);
+      if (groups.length < parsedArgs.length || parsedArgs.some(p => !p.complete)) {
+        complete = false;
+        // Omitting part of an or() or not() would exclude valid results
+        if (stepName !== 'and' || groups.length === 0) continue;
+      }
+
       if (stepName === 'not') {
         const [group] = groups;
         rules.push(
@@ -89,16 +120,6 @@ const parseGremlinTraversal = (
       }
       continue;
     }
-
-    // Skip pattern steps — only extract filter predicates
-    // .hasLabel('Label') — pattern step, skip
-    if (step.startsWith('hasLabel(')) continue;
-    // .as('alias') — pattern step, skip
-    if (step.startsWith('as(')) continue;
-    // .out('edge'), .in('edge'), .both('edge') — pattern step, skip
-    if (/^(out|in|both)\(/.test(step)) continue;
-    // .V(), .E() — traversal source, skip
-    if (/^[VE]\(/.test(step)) continue;
 
     // .hasNot('prop') — null check
     const hasNotMatch = step.match(/^hasNot\('((?:[^'\\]|\\.)+)'\)$/);
@@ -129,12 +150,22 @@ const parseGremlinTraversal = (
       const parsed = parseGremlinPredicate(unescape(prop), rawValue.trim(), options);
       if (parsed) {
         rules.push(parsed);
+      } else {
+        complete = false;
       }
       continue;
     }
+
+    // Anything else (.hasLabel(), .out(), .as(), etc.) is omitted
+    complete = false;
+    // Within an argument, later steps may no longer apply to the current vertex
+    if (nested && !/^(?:has|hasLabel|as)\(/.test(step)) break;
   }
 
-  return rules.length === 1 && 'rules' in rules[0] ? rules[0] : { combinator: 'and', rules };
+  return {
+    group: rules.length === 1 && 'rules' in rules[0] ? rules[0] : { combinator: 'and', rules },
+    complete,
+  };
 };
 
 /** Returns the only member of a non-negated group, or the group itself. */

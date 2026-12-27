@@ -226,6 +226,45 @@ describe('compound steps', () => {
     });
   });
 
+  it('ignores or() and not() steps that are only partially supported', () => {
+    for (const step of [
+      "or(__.has('a', 1), __.out('knows'))",
+      "or(__.has('a', 1), __.out('knows').has('b', 2))",
+      "or(__.has('a', 1), __.hasLabel('Person').has('b', 2))",
+      "or(__.has('a', 1), __.and(__.has('b', 2), __.out('knows')))",
+      "or(__.has('a', 1), __.has('b', 2).or().has('b', 3))",
+      "or(__.has('a', 1), __)",
+      "not(__.hasLabel('Person').has('a', 1))",
+      "not(__.has('a', 1).as('x'))",
+      "not(__.has('a', 1).dedup())",
+      "not(__.has('a', 1).has('b', unknown(2)))",
+      "not(__.has('a', 1).or().has('b', 2))",
+      "not(__.has('a', 1).and().has('b', 2))",
+      "not(__.and(__.has('a', 1), __.out('knows')))",
+    ]) {
+      expect(parseGremlin(`.has('c', 3).${step}`)).toEqual({ combinator: 'and', rules: [c] });
+    }
+  });
+
+  it('keeps the supported parts of and()', () => {
+    for (const step of [
+      "and(__.has('a', 1), __.has('b', 2), __.out('knows'))",
+      "and(__.has('a', 1), __.hasLabel('Person').has('b', 2))",
+      "and(__.has('a', 1), __.has('b', 2).out('knows').has('c', 3))",
+      "and(__.has('a', 1), __.has('b', 2), __.or(__.has('c', 3), __.out('knows')))",
+      "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).or().has('c', 4))",
+    ]) {
+      expect(parseGremlin(`.${step}`)).toEqual({ combinator: 'and', rules: [a, b] });
+    }
+  });
+
+  it('resets the root group if all rules are filtered out', () => {
+    const fields = [{ name: 'z', label: 'z' }];
+    for (const query of [".not(__.has('a', 1))", ".or(__.has('a', 1), __.has('b', 2))"]) {
+      expect(parseGremlin(query, { fields })).toEqual({ combinator: 'and', rules: [] });
+    }
+  });
+
   it('applies the fields option to nested rules', () => {
     expect(
       parseGremlin(".has('a', 1).or(__.has('b', 2), __.has('c', 3))", {
