@@ -98,9 +98,10 @@ export const getDatetimeRuleProcessorJSONata =
         }
 
         const [first, second] = valueAsDateArray;
-        const [firstDate, secondDate] = apiFns.isBefore(first, second)
-          ? [first, second]
-          : [second, first];
+        const [firstDate, secondDate] =
+          opts.preserveValueOrder || apiFns.isBefore(first, second)
+            ? [first, second]
+            : [second, first];
         const expression = `${fldToMs(field)} >= ${valToMs(firstDate)} and ${fldToMs(field)} <= ${valToMs(secondDate)}`;
         return operator === 'between' ? `(${expression})` : negate(expression, true);
       }

@@ -65,6 +65,7 @@ formatQuery(query, { format: 'sql', ruleProcessor: expressionRuleProcessorSQL })
 | `elasticsearch`          | `expressionRuleProcessorElasticSearch` | `getExpressionRuleProcessorElasticSearch` | —                                                                          |
 | `natural_language`       | `expressionRuleProcessorNL`            | `getExpressionRuleProcessorNL`            | —                                                                          |
 | `drizzle`                | `expressionRuleProcessorDrizzle`       | `getExpressionRuleProcessorDrizzle`       | `columns`, `drizzleOperators`                                              |
+| `prisma_orm`             | `expressionRuleProcessorPrismaORM`     | `getExpressionRuleProcessorPrismaORM`     | — (provided by Prisma)                                                     |
 | `sequelize`              | `expressionRuleProcessorSequelize`     | `getExpressionRuleProcessorSequelize`     | `sequelizeOperators`, `sequelizeWhere`, `sequelizeLiteral`, `sequelizeCol` |
 | `tanstack_db`            | `expressionRuleProcessorTanStackDB`    | `getExpressionRuleProcessorTanStackDB`    | `tanStackDbOperators`, `_tanstackDbRefs`, `_tanstackDbPrimaryRef`          |
 

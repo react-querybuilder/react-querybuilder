@@ -9,12 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [#1182] Support for Prisma ORM 8+ with the new "prisma_orm" format for `formatQuery`. It generates a function for the `.where()` method: `db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all()`. The "prisma" format is unchanged and still targets Prisma 7 and earlier.
+  - `@react-querybuilder/datetime`: `datetimeRuleProcessorPrismaORM` and `getDatetimeRuleProcessorPrismaORM`.
+  - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
 - [#1174] `recordHistory`, `undoHistory`, `redoHistory`, and `clearHistory`: pure functions for managing undo/redo state, plus the `QueryHistoryState` type. Used by both `QueryManager` and `react-querybuilder/history`.
 - [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
 
 ### Fixed
 
+- [#1182] `@react-querybuilder/datetime` rule processors now respect the `preserveValueOrder` option for `between`/`notBetween`. The option has no effect on "jsonlogic", which orders the dates during evaluation.
+- [#1182] `formatQuery` handles `and`/`or` combinators case-insensitively in all formats. Previously `"OR"` was treated as "and" by "drizzle", "ldap", and "tanstack_db", and uppercase combinators produced invalid output for "cel", "cypher", "gql", "sparql", "jsonata", and "jsonlogic".
 - [#1176] `formatQuery` with the "cel" and "spel" formats no longer quotes number and boolean values in `in`/`notIn` rules when `parseNumbers` isn't set, and "jsonata" no longer quotes boolean values.
 - [#1177] Non-finite values (`NaN` and `±Infinity`, including numeric strings like `"1e999"` when `parseNumbers` is set) no longer produce invalid or misleading output:
   - "cel", "spel", "jsonata", and "sparql" use each language's expression for the value, which `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` can import.
@@ -2810,6 +2815,7 @@ _TL;DR: These are probably not breaking changes._
 [#1177]: https://github.com/react-querybuilder/react-querybuilder/pull/1177
 [#1179]: https://github.com/react-querybuilder/react-querybuilder/pull/1179
 [#1180]: https://github.com/react-querybuilder/react-querybuilder/pull/1180
+[#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 
 <!-- #endregion -->
 

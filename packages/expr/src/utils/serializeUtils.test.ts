@@ -3,6 +3,7 @@ import type { ExpressionNode } from '../types';
 import { serializeDrizzle } from './serializeDrizzle';
 import { serializeInfix, quoteLeaf } from './serializeInfix';
 import { serializeMongoAgg } from './serializeMongoAgg';
+import { serializePrismaORM } from './serializePrismaORM';
 import { serializeTanStackDb } from './serializeTanStackDb';
 
 const field = (f: string): ExpressionNode => ({ kind: 'field', field: f });
@@ -40,6 +41,19 @@ describe('serialize util defensive branches', () => {
     const ctx2 = { sql: dz.sql, columns: { a: dz.sql`a` } };
     expect(() => serializeDrizzle(fn('bogus', field('a')), {}, ctx2)).toThrow(
       'No "drizzle" serializer for expression function "bogus"'
+    );
+  });
+
+  it('serializePrismaORM handles leaf nodes and throws for unknown function', () => {
+    const ctx = { raw: () => '', model: { a: 'A' } };
+    const five: ExpressionNode = { kind: 'value', value: '5' };
+    expect(serializePrismaORM(field('a'), {}, ctx)).toBe('A');
+    expect(serializePrismaORM({ kind: 'parameter', parameter: 'p1' }, {}, ctx)).toBe('p1');
+    expect(serializePrismaORM(five, {}, ctx)).toBe('5');
+    expect(serializePrismaORM(five, {}, ctx, { parseNumbers: true })).toBe(5);
+    expect(serializePrismaORM(five, {}, { ...ctx, bindValue: v => [v] })).toEqual(['5']);
+    expect(() => serializePrismaORM(fn('bogus', field('a')), {}, ctx)).toThrow(
+      'No "prisma_orm" serializer for expression function "bogus"'
     );
   });
 

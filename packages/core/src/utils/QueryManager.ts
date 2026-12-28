@@ -55,6 +55,7 @@ import type { RuleContext, RuleGroupContext } from './deriveRuleContext';
 import { deriveRuleContext, deriveRuleGroupContext, getFieldData } from './deriveRuleContext';
 import type {
   defaultRuleGroupProcessorDrizzle,
+  defaultRuleGroupProcessorPrismaORM,
   defaultRuleGroupProcessorSequelize,
   defaultRuleGroupProcessorTanStackDB,
 } from './formatQuery';
@@ -1454,11 +1455,15 @@ export class QueryManager<
     options: 'mongodb_query' | (FormatQueryOptions & { format: 'mongodb_query' })
     // oxlint-disable-next-line typescript/no-explicit-any
   ): Record<string, any>;
-  /** Generates a Prisma ORM query object from the current query. */
+  /** Generates a Prisma ORM (version 7 or earlier) query object from the current query. */
   format(
     options: 'prisma' | (FormatQueryOptions & { format: 'prisma' })
     // oxlint-disable-next-line typescript/no-explicit-any
   ): Record<string, any>;
+  /** Generates a Prisma ORM 8+ query function from the current query. */
+  format(
+    options: 'prisma_orm' | (FormatQueryOptions & { format: 'prisma_orm' })
+  ): ReturnType<typeof defaultRuleGroupProcessorPrismaORM>;
   /** Generates a Drizzle ORM query object from the current query. */
   format(
     options: 'drizzle' | (FormatQueryOptions & { format: 'drizzle' })

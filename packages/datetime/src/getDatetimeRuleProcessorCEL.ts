@@ -63,9 +63,10 @@ export const getDatetimeRuleProcessorCEL =
       case 'notbetween': {
         if (valueAsDateArray.length < 2) return '';
         const [first, second] = valueAsDateArray;
-        const [firstDate, secondDate] = apiFns.isBefore(first, second)
-          ? [first, second]
-          : [second, first];
+        const [firstDate, secondDate] =
+          opts.preserveValueOrder || apiFns.isBefore(first, second)
+            ? [first, second]
+            : [second, first];
         return operatorTL === 'between'
           ? `(${rule.field} >= ${ts(firstDate)} && ${rule.field} <= ${ts(secondDate)})`
           : `(${rule.field} < ${ts(firstDate)} || ${rule.field} > ${ts(secondDate)})`;

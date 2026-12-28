@@ -2,6 +2,7 @@ import type { DefaultCombinatorName, RuleGroupProcessor, RuleGroupTypeAny } from
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
+import { normalizeCombinator } from './internalUtils';
 import { celCombinatorMap } from './utils';
 
 /**
@@ -41,7 +42,7 @@ export const defaultRuleGroupProcessorCEL: RuleGroupProcessor<string> = (ruleGro
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator = celCombinatorMap[rule as DefaultCombinatorName];
+        precedingCombinator = celCombinatorMap[normalizeCombinator(rule) as DefaultCombinatorName];
         continue;
       }
 
@@ -90,7 +91,9 @@ export const defaultRuleGroupProcessorCEL: RuleGroupProcessor<string> = (ruleGro
     }
 
     const expression = processedRules.join(
-      isRuleGroupType(rg) ? ` ${celCombinatorMap[rg.combinator as DefaultCombinatorName]} ` : ' '
+      isRuleGroupType(rg)
+        ? ` ${celCombinatorMap[normalizeCombinator(rg.combinator) as DefaultCombinatorName]} `
+        : ' '
     );
 
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? '!' : ''}(`, ')'] : ['', ''];

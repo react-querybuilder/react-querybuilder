@@ -2,6 +2,7 @@ import type { RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
+import { normalizeCombinator } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "jsonata" format.
@@ -43,7 +44,7 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator = rule;
+        precedingCombinator = normalizeCombinator(rule);
         continue;
       }
 
@@ -91,7 +92,9 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
       }
     }
 
-    const expression = processedRules.join(isRuleGroupType(rg) ? ` ${rg.combinator} ` : ' ');
+    const expression = processedRules.join(
+      isRuleGroupType(rg) ? ` ${normalizeCombinator(rg.combinator)} ` : ' '
+    );
 
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? '$not' : ''}(`, ')'] : ['', ''];
 

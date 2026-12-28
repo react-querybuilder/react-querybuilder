@@ -100,6 +100,27 @@ export type DrizzleSerializer = (
 export type DrizzleSerializerRegistry = Record<string, DrizzleSerializer>;
 
 /**
+ * Template tag based on Prisma ORM's `fns.raw`. Interpolated fields and fragments are rendered as
+ * SQL; other values are bound as parameters. Unlike `fns.raw` itself, results can be interpolated
+ * into other fragments without calling `.returns()`.
+ */
+export type PrismaORMRawTag = (strings: TemplateStringsArray, ...values: unknown[]) => unknown;
+
+/**
+ * Prisma ORM serializer: receives the raw SQL tag, the format options, then the already-serialized
+ * argument operands (Prisma fields, SQL fragments, or literal values), and returns a SQL fragment.
+ * Used for the "prisma_orm" format.
+ */
+export type PrismaORMSerializer = (
+  raw: PrismaORMRawTag,
+  opts: ValueProcessorOptions,
+  ...args: unknown[]
+) => unknown;
+
+/** Map of registry keys to {@link PrismaORMSerializer} entries. */
+export type PrismaORMSerializerRegistry = Record<string, PrismaORMSerializer>;
+
+/**
  * TanStack DB serializer: receives the `tanStackDbOperators` object (its expression
  * functions — `add`, `upper`, etc.), the format options, then the already-serialized
  * argument operands (ref columns, nested expression results, or literal values), and returns

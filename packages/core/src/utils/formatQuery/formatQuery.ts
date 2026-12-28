@@ -46,6 +46,10 @@ import { defaultRuleGroupProcessorNL } from './defaultRuleGroupProcessorNL';
 import { defaultRuleGroupProcessorParameterized } from './defaultRuleGroupProcessorParameterized';
 import { defaultRuleGroupProcessorPinecone } from './defaultRuleGroupProcessorPinecone';
 import { defaultRuleGroupProcessorPrisma, prismaFallback } from './defaultRuleGroupProcessorPrisma';
+import {
+  defaultRuleGroupProcessorPrismaORM,
+  prismaORMFallback,
+} from './defaultRuleGroupProcessorPrismaORM';
 import { defaultRuleGroupProcessorQdrant } from './defaultRuleGroupProcessorQdrant';
 import { defaultRuleGroupProcessorSequelize } from './defaultRuleGroupProcessorSequelize';
 import { defaultRuleGroupProcessorSPARQL } from './defaultRuleGroupProcessorSPARQL';
@@ -69,6 +73,7 @@ import { defaultOperatorProcessorNL, defaultRuleProcessorNL } from './defaultRul
 import { defaultRuleProcessorParameterized } from './defaultRuleProcessorParameterized';
 import { defaultRuleProcessorPinecone } from './defaultRuleProcessorPinecone';
 import { defaultRuleProcessorPrisma } from './defaultRuleProcessorPrisma';
+import { defaultRuleProcessorPrismaORM } from './defaultRuleProcessorPrismaORM';
 import { defaultRuleProcessorQdrant } from './defaultRuleProcessorQdrant';
 import { defaultRuleProcessorSequelize } from './defaultRuleProcessorSequelize';
 import { defaultRuleProcessorSPARQL } from './defaultRuleProcessorSPARQL';
@@ -144,6 +149,7 @@ const defaultRuleProcessors = {
   parameterized_named: defaultRuleProcessorParameterized,
   parameterized: defaultRuleProcessorParameterized,
   prisma: defaultRuleProcessorPrisma,
+  prisma_orm: defaultRuleProcessorPrismaORM,
   sequelize: defaultRuleProcessorSequelize,
   spel: defaultRuleProcessorSpEL,
   sql: defaultRuleProcessorSQL,
@@ -177,6 +183,7 @@ const defaultOperatorProcessors = {
   parameterized_named: defaultOperatorProcessorSQL,
   parameterized: defaultOperatorProcessorSQL,
   prisma: defaultOperatorProcessor,
+  prisma_orm: defaultOperatorProcessor,
   sequelize: defaultOperatorProcessor,
   spel: defaultOperatorProcessor,
   sql: defaultOperatorProcessorSQL,
@@ -254,6 +261,7 @@ const valueProcessorCanActAsRuleProcessor = new Set<ExportFormat>([
   'pinecone',
   'chroma',
   'prisma',
+  'prisma_orm',
   'qdrant',
   'weaviate',
   'milvus',
@@ -268,6 +276,7 @@ const sqlFormats = new Set<ExportFormat>([
   'parameterized_named',
   'drizzle',
   'prisma',
+  'prisma_orm',
   'sequelize',
 ]);
 
@@ -416,7 +425,8 @@ function formatQuery(
   options: 'mongodb' | (FormatQueryOptions & { format: 'mongodb' })
 ): string;
 /**
- * Generates a Prisma ORM query object from an RQB query object.
+ * Generates a Prisma ORM (version 7 or earlier) query object from an RQB query object. For
+ * Prisma ORM 8+, use the "prisma_orm" format.
  *
  * @group Export
  */
@@ -425,6 +435,16 @@ function formatQuery(
   options: 'prisma' | (FormatQueryOptions & { format: 'prisma' })
   // oxlint-disable-next-line typescript/no-explicit-any
 ): Record<string, any>;
+/**
+ * Generates a Prisma ORM 8+ query function from an RQB query object. The function can
+ * be passed to the `.where()` method of a model.
+ *
+ * @group Export
+ */
+function formatQuery(
+  ruleGroup: RuleGroupTypeAny,
+  options: 'prisma_orm' | (FormatQueryOptions & { format: 'prisma_orm' })
+): ReturnType<typeof defaultRuleGroupProcessorPrismaORM>;
 /**
  * Generates a Drizzle ORM query function from an RQB query object. The function can
  * be assigned to the `where` property in the Drizzle relational queries API.
@@ -610,20 +630,24 @@ function formatQuery(
                   ? mongoDbFallback
                   : format === 'prisma'
                     ? prismaFallback
-                    : format === 'jsonlogic'
-                      ? false
-                      : format === 'elasticsearch' ||
-                          format === 'pinecone' ||
-                          format === 'chroma' ||
-                          format === 'qdrant' ||
-                          format === 'weaviate'
-                        ? {}
-                        : format === 'drizzle' || format === 'sequelize' || format === 'tanstack_db'
-                          ? undefined
-                          : format === 'natural_language' &&
-                              typeof optObj.nlPostProcessor === 'function'
-                            ? optObj.nlPostProcessor(fallbackExpression)
-                            : fallbackExpression;
+                    : format === 'prisma_orm'
+                      ? prismaORMFallback
+                      : format === 'jsonlogic'
+                        ? false
+                        : format === 'elasticsearch' ||
+                            format === 'pinecone' ||
+                            format === 'chroma' ||
+                            format === 'qdrant' ||
+                            format === 'weaviate'
+                          ? {}
+                          : format === 'drizzle' ||
+                              format === 'sequelize' ||
+                              format === 'tanstack_db'
+                            ? undefined
+                            : format === 'natural_language' &&
+                                typeof optObj.nlPostProcessor === 'function'
+                              ? optObj.nlPostProcessor(fallbackExpression)
+                              : fallbackExpression;
         }
       }
     } else {
@@ -747,6 +771,9 @@ function formatQuery(
 
     case 'prisma':
       return defaultRuleGroupProcessorPrisma(ruleGroup, finalOptions);
+
+    case 'prisma_orm':
+      return defaultRuleGroupProcessorPrismaORM(ruleGroup, finalOptions);
 
     case 'drizzle':
       return defaultRuleGroupProcessorDrizzle(ruleGroup, finalOptions);

@@ -12,6 +12,7 @@ export * from './getDatetimeRuleProcessorMongoDBQuery';
 export * from './getDatetimeRuleProcessorNL';
 export * from './getDatetimeRuleProcessorParameterized';
 export * from './getDatetimeRuleProcessorPrisma';
+export * from './getDatetimeRuleProcessorPrismaORM';
 export * from './getDatetimeRuleProcessorChroma';
 export * from './getDatetimeRuleProcessorMilvus';
 export * from './getDatetimeRuleProcessorPinecone';

@@ -48,7 +48,7 @@ const descriptions = {
     `Object outputs: parameterized/parameterized_named ({ sql, params }), mongodb_query, ` +
     `jsonlogic, elasticsearch, pinecone/chroma/qdrant/weaviate (vector DB metadata filters), diagnostics. Use "natural_language" to explain a query in plain ` +
     `English. Pass options.fields for field-aware output (e.g. parseNumbers by inputType). ` +
-    `ORM formats (drizzle, prisma, sequelize, tanstack_db) need live ORM objects and are not ` +
+    `ORM formats (drizzle, prisma, prisma_orm, sequelize, tanstack_db) need live ORM objects and are not ` +
     `supported here.`,
   parse_query:
     `Parse a query string/object (${importFormats.join(', ')}) into an RQB query object ` +

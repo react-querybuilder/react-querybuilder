@@ -292,7 +292,7 @@ export const formatMap: [ExportFormat, string, HttpsURL, string][] = [
   ['jsonlogic', 'JsonLogic', 'https://jsonlogic.com/', 'jsonlogic'],
   ['jsonata', 'JSONata', 'https://jsonata.org/', 'jsonata'],
   ['ldap', 'LDAP', 'https://en.wikipedia.org/wiki/Lightweight_Directory_Access_Protocol', 'ldap'],
-  ['prisma', 'Prisma ORM', 'https://www.prisma.io/', 'prisma-orm'],
+  ['prisma', 'Prisma ORM (≤7)', 'https://www.prisma.io/', 'prisma-orm'],
   ['elasticsearch', 'ElasticSearch', 'https://www.elastic.co/', 'elasticsearch'],
   ['pinecone', 'Pinecone', 'https://www.pinecone.io/', 'pinecone'],
   ['chroma', 'Chroma', 'https://www.trychroma.com/', 'chroma'],

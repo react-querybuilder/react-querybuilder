@@ -8,6 +8,7 @@ import { defaultJSONataSerializers } from './jsonata';
 import { defaultMongoDBSerializers } from './mongodb';
 import { defaultNLSerializers } from './nl';
 import { defaultPainlessSerializers } from './painless';
+import { defaultPrismaORMSerializers } from './prismaORM';
 import { defaultSPARQLSerializers } from './sparql';
 import { defaultSpELSerializers } from './spel';
 import { defaultTanStackDbSerializers } from './tanstackDb';
@@ -72,6 +73,27 @@ describe('drizzle serializers', () => {
     expect(r.min(dz.sql, { preset: 'sqlite' }, dz.sql`a`, dz.sql`b`)).toBeDefined();
     expect(r.max(dz.sql, {}, dz.sql`a`, dz.sql`b`)).toBeDefined();
     expect(r.max(dz.sql, { preset: 'sqlite' }, dz.sql`a`, dz.sql`b`)).toBeDefined();
+  });
+});
+
+describe('prisma_orm serializers', () => {
+  const raw = (s: TemplateStringsArray, ...v: unknown[]) => String.raw({ raw: s }, ...v);
+  const call = (key: string, args: string[], preset?: 'sqlite') =>
+    defaultPrismaORMSerializers[key](raw, { preset }, ...args);
+
+  it('serializes every built-in function', () => {
+    expect(call('add', ['a', 'b'])).toBe('(a + b)');
+    expect(call('subtract', ['a', 'b'])).toBe('(a - b)');
+    expect(call('multiply', ['a', 'b'])).toBe('(a * b)');
+    expect(call('divide', ['a', 'b'])).toBe('(a / b)');
+    expect(call('mod', ['a', 'b'])).toBe('(a % b)');
+    expect(call('abs', ['x'])).toBe('abs(x)');
+    expect(call('upper', ['x'])).toBe('upper(x)');
+    expect(call('lower', ['x'])).toBe('lower(x)');
+    expect(call('min', ['a', 'b', 'c'])).toBe('least(least(a, b), c)');
+    expect(call('max', ['a', 'b', 'c'])).toBe('greatest(greatest(a, b), c)');
+    expect(call('min', ['a', 'b'], 'sqlite')).toBe('min(a, b)');
+    expect(call('max', ['a', 'b'], 'sqlite')).toBe('max(a, b)');
   });
 });
 

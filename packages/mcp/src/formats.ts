@@ -1,7 +1,7 @@
 import type { ExportFormat } from '@react-querybuilder/core';
 
 /** ORM formats: need live ORM objects (columns, `Op`, etc.); unsupported over JSON. */
-export type OrmFormat = 'drizzle' | 'prisma' | 'sequelize' | 'tanstack_db';
+export type OrmFormat = 'drizzle' | 'prisma' | 'prisma_orm' | 'sequelize' | 'tanstack_db';
 
 /** `format_query` formats (every {@link ExportFormat} except {@link OrmFormat}s). */
 export type McpExportFormat = Exclude<ExportFormat, OrmFormat>;
@@ -19,7 +19,13 @@ export type McpImportFormat =
   | 'gremlin'
   | 'sparql';
 
-export const ormFormats: readonly OrmFormat[] = ['drizzle', 'prisma', 'sequelize', 'tanstack_db'];
+export const ormFormats: readonly OrmFormat[] = [
+  'drizzle',
+  'prisma',
+  'prisma_orm',
+  'sequelize',
+  'tanstack_db',
+];
 
 // Record keys enforce completeness (fails typecheck if `ExportFormat` gains a member)
 const exportFormatMap: Record<McpExportFormat, true> = {

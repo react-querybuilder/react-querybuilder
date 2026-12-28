@@ -35,6 +35,7 @@ export type ExportFormat =
   | 'drizzle'
   | 'tanstack_db'
   | 'prisma'
+  | 'prisma_orm'
   | 'sequelize'
   | 'cypher'
   | 'gql'
@@ -247,6 +248,9 @@ export interface FormatQueryOptions {
    * in values for "contains", "beginsWith", "endsWith" (and negations) rules, and appends `ESCAPE '\'`
    * to the `LIKE` expression, so values match literally. Applies only to SQL formats
    * ("sql", "parameterized", "parameterized_named") and only when `valueSource` is "value".
+   *
+   * The "prisma_orm" format also escapes values, but can't append `ESCAPE`. This is sufficient for
+   * PostgreSQL, MySQL, and MariaDB (where `\` is the default escape character) but not SQLite.
    *
    * @default false
    */
@@ -464,6 +468,7 @@ export type ValueProcessor = ValueProcessorLegacy;
  * | `drizzle`                | {@link defaultRuleProcessorDrizzle}       |
  * | `tanstack_db`            | {@link defaultRuleProcessorTanStackDB}    |
  * | `prisma`                 | {@link defaultRuleProcessorPrisma}        |
+ * | `prisma_orm`             | {@link defaultRuleProcessorPrismaORM}     |
  * | `sequelize`              | {@link defaultRuleProcessorSequelize}     |
  * | `cypher`                 | {@link defaultRuleProcessorCypher}        |
  * | `sparql`                 | {@link defaultRuleProcessorSPARQL}        |
@@ -510,6 +515,7 @@ export type RuleProcessor = (
  * | `drizzle`                | {@link defaultRuleGroupProcessorDrizzle}       |
  * | `tanstack_db`            | {@link defaultRuleGroupProcessorTanStackDB}    |
  * | `prisma`                 | {@link defaultRuleGroupProcessorPrisma}        |
+ * | `prisma_orm`             | {@link defaultRuleGroupProcessorPrismaORM}     |
  * | `sequelize`              | {@link defaultRuleGroupProcessorSequelize}     |
  * | `cypher`                 | {@link defaultRuleGroupProcessorCypher}        |
  * | `sparql`                 | {@link defaultRuleGroupProcessorSPARQL}        |

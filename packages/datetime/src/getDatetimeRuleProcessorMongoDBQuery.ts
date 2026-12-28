@@ -59,7 +59,10 @@ export const getDatetimeRuleProcessorMongoDBQuery =
       case 'notBetween': {
         if (valueAsDateArray.length < 2) return '';
         const [first, second] = valueAsDateArray;
-        const orderedArray = apiFns.isBefore(first, second) ? [first, second] : [second, first];
+        const orderedArray =
+          opts.preserveValueOrder || apiFns.isBefore(first, second)
+            ? [first, second]
+            : [second, first];
         return operator === 'between'
           ? { [field]: { $gte: orderedArray[0], $lte: orderedArray[1] } }
           : {

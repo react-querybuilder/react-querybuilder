@@ -21,6 +21,7 @@ import { getDatetimeRuleProcessorNL } from './getDatetimeRuleProcessorNL';
 import { getDatetimeRuleProcessorParameterized } from './getDatetimeRuleProcessorParameterized';
 import { getDatetimeRuleProcessorPinecone } from './getDatetimeRuleProcessorPinecone';
 import { getDatetimeRuleProcessorPrisma } from './getDatetimeRuleProcessorPrisma';
+import { getDatetimeRuleProcessorPrismaORM } from './getDatetimeRuleProcessorPrismaORM';
 import { getDatetimeRuleProcessorQdrant } from './getDatetimeRuleProcessorQdrant';
 import { getDatetimeRuleProcessorSequelize } from './getDatetimeRuleProcessorSequelize';
 import { getDatetimeRuleProcessorSPARQL } from './getDatetimeRuleProcessorSPARQL';
@@ -140,6 +141,12 @@ export const datetimeRuleProcessorGremlin: RuleProcessor =
  */
 export const datetimeRuleProcessorPrisma: RuleProcessor =
   getDatetimeRuleProcessorPrisma(rqbDateTimeLibraryAPI);
+
+/**
+ * {@link @react-querybuilder/core!formatQuery formatQuery} rule processor for "prisma_orm" format
+ */
+export const datetimeRuleProcessorPrismaORM: RuleProcessor =
+  getDatetimeRuleProcessorPrismaORM(rqbDateTimeLibraryAPI);
 
 /**
  * {@link @react-querybuilder/core!formatQuery formatQuery} rule processor for "sequelize" format

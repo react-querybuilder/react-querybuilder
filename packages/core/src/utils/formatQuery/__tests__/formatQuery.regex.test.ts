@@ -185,6 +185,13 @@ describe('fallback formats (contains)', () => {
     );
   });
 
+  it('prisma_orm', () => {
+    const like = vi.fn((_pattern: string) => ({}));
+    const fns = { and: (...x: unknown[]) => x, or: (...x: unknown[]) => x };
+    formatQuery(q(matchesRule), 'prisma_orm')({ f1: { like } }, { fns });
+    expect(like).toHaveBeenCalledWith('%Te.st%');
+  });
+
   it('vector formats', () => {
     for (const format of ['weaviate', 'milvus', 'qdrant'] as const) {
       expect(formatQuery(q(matchesRule), { format })).toEqual(

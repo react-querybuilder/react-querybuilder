@@ -2,6 +2,7 @@ import type { DefaultCombinatorName, RuleGroupProcessor, RuleGroupTypeAny } from
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
+import { normalizeCombinator } from './internalUtils';
 
 /**
  * Maps a {@link DefaultCombinatorName} to a Cypher combinator keyword.
@@ -53,7 +54,8 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator = cypherCombinatorMap[rule as DefaultCombinatorName];
+        precedingCombinator =
+          cypherCombinatorMap[normalizeCombinator(rule) as DefaultCombinatorName];
         continue;
       }
 
@@ -102,7 +104,9 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
     }
 
     const expression = processedRules.join(
-      isRuleGroupType(rg) ? ` ${cypherCombinatorMap[rg.combinator as DefaultCombinatorName]} ` : ' '
+      isRuleGroupType(rg)
+        ? ` ${cypherCombinatorMap[normalizeCombinator(rg.combinator) as DefaultCombinatorName]} `
+        : ' '
     );
 
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? 'NOT ' : ''}(`, ')'] : ['', ''];

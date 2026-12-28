@@ -6,6 +6,14 @@ import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 // Internal helpers (not re-exported).
 
 /**
+ * Lowercases default combinators for case-sensitive formats. Custom combinators are unchanged.
+ *
+ * @internal
+ */
+export const normalizeCombinator = (combinator: string): string =>
+  /^(?:and|or)$/i.test(combinator) ? lc(combinator) : combinator;
+
+/**
  * Returns `v` as a number if it's `NaN`/`±Infinity`, including numeric strings that overflow when
  * `parseNumbers` is set, else `undefined`.
  *
