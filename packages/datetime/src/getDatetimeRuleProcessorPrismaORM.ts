@@ -2,8 +2,8 @@ import type { RuleProcessor } from '@react-querybuilder/core';
 import { defaultRuleProcessorPrismaORM, lc, toArray } from '@react-querybuilder/core';
 import type { RQBDateTimeLibraryAPI } from './types';
 import {
+  getCalendarDate,
   isDateOnlyDatatype,
-  isISOStringDateOnly,
   isNonDateValueSource,
   materializeForExport,
   processIsDateField,
@@ -13,14 +13,6 @@ import {
 type PrismaModel = Record<string, { returnType?: { codecId?: string } } | undefined>;
 
 const listOperators = new Set(['in', 'notin', 'between', 'notbetween']);
-
-/** Trimmed date-only string if it's a real calendar date, else `null`. Independent of time zone. */
-const getCalendarDate = (v: unknown): string | null => {
-  if (!isISOStringDateOnly(v)) return null;
-  const date = v.trim();
-  const utc = new Date(date);
-  return !Number.isNaN(utc.getTime()) && utc.toISOString().startsWith(date) ? date : null;
-};
 
 /**
  * Generates a rule processor with date/time features for use by

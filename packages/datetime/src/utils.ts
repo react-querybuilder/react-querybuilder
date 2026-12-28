@@ -12,6 +12,14 @@ import type {
 export const isISOStringDateOnly = (date: unknown): date is `${string}-${number}-${number}` =>
   typeof date === 'string' && /^(?:[+-]\d{6}|\d{4})-\d{2}-\d{2}\s*$/.test(date);
 
+/** Trimmed date-only string if it's a real calendar date, else `null`. Independent of time zone. */
+export const getCalendarDate = (v: unknown): string | null => {
+  if (!isISOStringDateOnly(v)) return null;
+  const date = v.trim();
+  const utc = new Date(date);
+  return !Number.isNaN(utc.getTime()) && utc.toISOString().startsWith(date) ? date : null;
+};
+
 /**
  * Whether a rule's value source is one that datetime processors must NOT materialize as a
  * date (`field` references another column; `parameter` is a named bind placeholder). Both
@@ -141,8 +149,11 @@ export const materializeForExport = (
   if (!opts?.preserveValueOrder && Array.isArray(materialized) && materialized.length >= 2) {
     const opLC = operator.toLowerCase();
     if (opLC === 'between' || opLC === 'notbetween') {
-      const first = apiFns.toDate(materialized[0] as string | Date);
-      const second = apiFns.toDate(materialized[1] as string | Date);
+      const calendarDates = materialized.slice(0, 2).map(getCalendarDate);
+      // Compare date-only bounds in UTC; distinct dates can be the same local instant (skipped days)
+      const [first, second] = calendarDates.every(d => d !== null)
+        ? calendarDates.map(d => new Date(d))
+        : materialized.slice(0, 2).map(v => apiFns.toDate(v as string | Date));
       if (apiFns.isValid(first) && apiFns.isValid(second) && apiFns.isBefore(second, first)) {
         prepared = [materialized[1], materialized[0], ...materialized.slice(2)];
       }

@@ -1,8 +1,8 @@
 import type { DefaultCombinatorName, RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { normalizeCombinator } from './internalUtils';
 import { celCombinatorMap } from './utils';
 
 /**
@@ -44,7 +44,7 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator = celCombinatorMap[lc(rule) as DefaultCombinatorName];
+        precedingCombinator = celCombinatorMap[normalizeCombinator(rule) as DefaultCombinatorName];
         continue;
       }
 
@@ -94,7 +94,7 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
 
     const expression = processedRules.join(
       isRuleGroupType(rg)
-        ? ` ${celCombinatorMap[lc(rg.combinator) as DefaultCombinatorName]} `
+        ? ` ${celCombinatorMap[normalizeCombinator(rg.combinator) as DefaultCombinatorName]} `
         : ' '
     );
 

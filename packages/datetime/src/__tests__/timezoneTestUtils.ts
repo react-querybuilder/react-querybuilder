@@ -86,10 +86,16 @@ export const getTimezoneResults = (): Record<string, TimezoneResults> =>
           skippedDayPrismaORM: [
             { operator: '=', value: '2011-12-30' },
             { operator: 'between', value: ['2011-12-30', '2011-12-31'] },
-          ].map(rule =>
+            { operator: 'between', value: ['2011-12-31', '2011-12-30'] },
+            {
+              operator: 'between',
+              value: ['2011-12-31', '2011-12-30'],
+              preserveValueOrder: true,
+            },
+          ].map(({ preserveValueOrder, ...rule }) =>
             getDatetimeRuleProcessorPrismaORM(apiFns)(
               { field: 'd', ...rule },
-              { fieldData: dateField, context: prismaContext }
+              { fieldData: dateField, context: prismaContext, preserveValueOrder }
             )
           ),
           skippedDayOrder: [

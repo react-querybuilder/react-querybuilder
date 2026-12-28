@@ -37,3 +37,12 @@ describe.each(Object.entries(format))('%s', (_name, fq) => {
 it('does not change the case of custom combinators', () => {
   expect(formatQuery({ combinator: 'myOp', rules: [a, b] }, 'jsonlogic')).toHaveProperty('myOp');
 });
+
+it.each(['cel', 'cypher', 'gql', 'sparql'])(
+  'does not resolve custom combinators to inherited properties (%s)',
+  f => {
+    for (const query of Object.values(queries('Constructor', 'Constructor'))) {
+      expect(format[f](query)).not.toContain('native code');
+    }
+  }
+);
