@@ -286,6 +286,9 @@ describe('compound steps', () => {
       "and(__.has('a', 1), __.identity().has('b', 2))",
       "and(__.has('a', 1), __.has('b', 2), __.or(__.has('c', 3), __.out('knows')))",
       "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).or().has('c', 4))",
+      "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).dedup().or().has('c', 4))",
+      "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).out('knows').or().has('c', 4))",
+      "and(__.has('a', 1), __.has('b', 2).dedup().has('c', 3))",
     ]) {
       expect(parseGremlin(`.${step}`)).toEqual({ combinator: 'and', rules: [a, b] });
     }

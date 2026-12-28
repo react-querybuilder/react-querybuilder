@@ -75,10 +75,16 @@ const parseGremlinTraversal = (
   options: ParseGremlinOptions,
   nested = false
 ): ParsedTraversal => {
+  const steps = tokenizeGremlinSteps(traversal);
+  // Infix or() — the steps on either side of it are alternatives
+  if (nested && steps.some(step => /^or\(\s*\)$/.test(step))) {
+    return { group: { combinator: 'and', rules: [] }, complete: false };
+  }
+
   const rules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
   let complete = true;
 
-  for (const step of tokenizeGremlinSteps(traversal)) {
+  for (const step of steps) {
     // Start of an anonymous traversal
     if (step === '__') continue;
 
@@ -91,10 +97,6 @@ const parseGremlinTraversal = (
       );
       if (parsedArgs.length === 0) {
         complete = false;
-        // Infix or() — the steps on either side of it are alternatives
-        if (nested && stepName === 'or') {
-          return { group: { combinator: 'and', rules: [] }, complete };
-        }
         continue;
       }
 
