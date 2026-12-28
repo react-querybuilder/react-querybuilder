@@ -4,7 +4,7 @@
 [![Demo][badge-demo]](https://react-querybuilder.js.org/demo)
 [![Docs][badge-docs]](https://react-querybuilder.js.org/)
 [![Learn from the maintainer][badge-training]](https://www.newline.co/courses/building-advanced-admin-reporting-in-react)
-[![Chat][badge-discord]](https://react-querybuilder.js.org/discord)
+[![Chat][badge-discord]](https://react-querybuilder.js.org/discord)<br />
 [![CI][badge-ci]](https://github.com/react-querybuilder/react-querybuilder/actions/workflows/main.yml)
 [![codecov.io][badge-codecov]][codecov-link]
 [![All Contributors][badge-all-contributors]](#contributors-)
