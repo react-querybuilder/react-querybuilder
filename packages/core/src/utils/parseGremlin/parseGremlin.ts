@@ -312,17 +312,20 @@ const parseGremlinPredicate = (
   return { field: prop, operator: '=', value: parseGremlinLiteral(rawValue) } as DefaultRuleType;
 };
 
-/** Tests for a single quoted string or a bare token (number, boolean, etc.). */
-const isGremlinLiteral = (raw: string) =>
-  /^(?:'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|[^'"()]+)$/.test(raw);
+/** Parses a number w/ optional type suffix (e.g. `30L`, `1.5d`); `NaN` if invalid. */
+const parseGremlinNumber = (raw: string) =>
+  Number(/^[+-]?[\d.]+(?:e[+-]?\d+)?[bsnilfdm]$/i.test(raw) ? raw.slice(0, -1) : raw);
 
-/** Parses a Gremlin literal value. */
+/** Tests for a single quoted string, number, boolean, or `null`. */
+const isGremlinLiteral = (raw: string) =>
+  /^(?:'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|true|false|null)$/.test(raw) ||
+  !Number.isNaN(parseGremlinNumber(raw));
+
+/** Parses a Gremlin literal value (see {@link isGremlinLiteral}). */
 const parseGremlinLiteral = (raw: string): unknown => {
   if (/^'[\s\S]*'$|^"[\s\S]*"$/.test(raw)) return unescape(raw.slice(1, -1));
   if (raw === 'null') return null;
   if (raw === 'true') return true;
   if (raw === 'false') return false;
-  const num = Number(raw);
-  if (!Number.isNaN(num)) return num;
-  return raw;
+  return parseGremlinNumber(raw);
 };

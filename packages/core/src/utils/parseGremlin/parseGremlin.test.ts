@@ -97,14 +97,42 @@ describe('parseGremlin', () => {
       'P.not(within(1, 2))',
       "__.out('knows')",
       "'b', 1",
+      '1 + 2',
+      'limit',
+      '[1, 2]',
+      '1.2.3d',
+      'P.gt(limit)',
+      'within(1, limit)',
     ]) {
       expect(parseGremlin(`.has('a', ${value}).has('c', 3)`).rules).toEqual([
         { field: 'c', operator: '=', value: 3 },
       ]);
     }
-    expect(parseGremlin(".has('a', 'P.gt(30)')").rules).toEqual([
-      { field: 'a', operator: '=', value: 'P.gt(30)' },
-    ]);
+    for (const value of ['P.gt(30)', '1 + 2', 'limit']) {
+      expect(parseGremlin(`.has('a', '${value}')`).rules).toEqual([
+        { field: 'a', operator: '=', value },
+      ]);
+    }
+  });
+
+  it('parses bare literals', () => {
+    const literals: [string, unknown][] = [
+      ['true', true],
+      ['false', false],
+      ['null', null],
+      ['-1.5', -1.5],
+      ['1e3', 1000],
+      ['30L', 30],
+      ['1.5d', 1.5],
+      ['-2e3f', -2000],
+    ];
+
+    for (const [literal, value] of literals) {
+      expect(parseGremlin(`.has('a', ${literal}).has('a', neq(${literal}))`).rules).toEqual([
+        { field: 'a', operator: '=', value },
+        { field: 'a', operator: '!=', value },
+      ]);
+    }
   });
 
   it('parses hasNot (null check)', () => {
@@ -269,6 +297,8 @@ describe('compound steps', () => {
       "not(__.has('a', 1).dedup())",
       "not(__.has('a', 1).has('b', unknown(2)))",
       "or(__.has('a', 1), __.has('b', gt(1).and(lt(5))))",
+      "or(__.has('a', 1), __.has('b', 1 + 2))",
+      "not(__.has('a', P.gt(limit)))",
       "or(__.has('a', 1), __.identity().has('b', 2))",
       "not(__.has('a', 1).or().has('b', 2))",
       "not(__.has('a', 1).and().has('b', 2))",
