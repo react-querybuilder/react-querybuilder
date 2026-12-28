@@ -32,7 +32,7 @@ If the `rqb` MCP server (`@react-querybuilder/mcp`) is available, use its tools 
 | `search_docs`      | Search docs matching the server's version; follow up with `get_doc` (page or `#anchor`) |
 
 - Pass `fields` whenever you have them; they make parsing, formatting, and validation more accurate. Only the JSON-serializable subset of `Field` works (no `validator` or other functions).
-- ORM formats (`drizzle`, `prisma`, `sequelize`, `tanstack_db`) aren't available over MCP. See [export-formats](references/export-formats.md).
+- ORM formats (`drizzle`, `prisma`, `prisma_orm`, `sequelize`, `tanstack_db`) aren't available over MCP. See [export-formats](references/export-formats.md).
 - Resources: `rqb://docs/{slug}`, `rqb://types/{name}` (e.g. `RuleGroupType`, `FormatQueryOptions`, `QueryBuilderProps`).
 - Not configured? Suggest adding it (e.g. `claude mcp add rqb -- npx -y @react-querybuilder/mcp`). [Setup for other clients](https://react-querybuilder.js.org/docs/ai).
 
@@ -87,7 +87,7 @@ Full list: [pitfalls](references/pitfalls.md).
 4. **Components declared inside components** (or inline arrows in `controlElements`) remount every render and lose input focus. Declare custom components at module scope and pass the reference: `controlElements={{ valueEditor: MyEditor }}`.
 5. **Mixing `RuleGroupType` and `RuleGroupTypeIC`**: detect with `isRuleGroupTypeIC`, convert with `convertToIC`/`convertFromIC`/`convertQuery`.
 6. **Mutating `query`**: always produce a new object. Use `add`/`update`/`remove`/`move`/`insert`/`group` from core (immutable) or `QueryManager`.
-7. **ORM formats need extra context**: `sequelize` needs `context.sequelizeOperators` (`Op`), `tanstack_db` needs `context.tanStackDbOperators`; `drizzle` returns a function. Without it they return `undefined`.
+7. **ORM formats need extra context**: `sequelize` needs `context.sequelizeOperators` (`Op`), `tanstack_db` needs `context.tanStackDbOperators`; `drizzle` and `prisma_orm` return functions. Without it they return `undefined`.
 8. **Validation only applies when given**: `formatQuery` skips invalid rules only if you pass `validator` and/or `fields` (with per-field `validator`). It never validates `json`/`json_without_ids` output.
 
 ## Docs

@@ -119,8 +119,8 @@ export const resolveDatetimeOperator = (...[rule, opts]: Parameters<RuleProcesso
 
 /**
  * Prepares a date/time rule for delegation to a non-symbolic default rule processor
- * (e.g. "parameterized", "spel", "ldap", "gremlin", "prisma", "sequelize", "drizzle",
- * "tanstack_db"). Relative values are materialized to concrete dates (these formats have
+ * (e.g. "parameterized", "spel", "ldap", "gremlin", "prisma", "prisma_orm", "sequelize",
+ * "drizzle", "tanstack_db"). Relative values are materialized to concrete dates (these formats have
  * no symbolic relative form), and `between`/`notBetween` operands are ordered
  * chronologically (defaults can't reorder non-numeric date operands). When `asDate` is
  * set, each valid value is converted to a `Date` (for object-based formats); otherwise

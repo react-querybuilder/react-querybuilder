@@ -23,7 +23,8 @@ formatQuery(query, { format: 'sql', fields, parseNumbers: true }); // options ob
 | SQL (inline values)    | `sql`                 | string                                        | `WHERE` clause body. **Not for untrusted input**; prefer parameterized.                                                                                                                    |
 | SQL (bind params)      | `parameterized`       | `{ sql, params: unknown[] }`                  | `?` placeholders, or `$1`… with `numberedParams`/`preset: 'postgresql'`.                                                                                                                   |
 | SQL (named params)     | `parameterized_named` | `{ sql, params: Record<string, unknown> }`    | `:field_1` placeholders; keys lack prefix unless `paramsKeepPrefix`.                                                                                                                       |
-| Prisma                 | `prisma`              | object                                        | Pass as `where`. No `valueSource: 'field'`.                                                                                                                                                |
+| Prisma (≤7)            | `prisma`              | object                                        | Pass as `where`. No `valueSource: 'field'`.                                                                                                                                                |
+| Prisma (8+)            | `prisma_orm`          | `(model, { fns }) => condition`               | Pass to `.where()`: `db.orm.public.User.where(where).all()`.                                                                                                                               |
 | Drizzle                | `drizzle`             | `(columns, operators) => SQL \| undefined`    | Pass as relational `where`, or call with `(table, getOperators())`.                                                                                                                        |
 | Sequelize              | `sequelize`           | object \| `undefined`                         | Requires `context: { sequelizeOperators: Op }`; field-to-field also needs `sequelizeCol: col` (+ `sequelizeFn: fn`).                                                                       |
 | TanStack DB            | `tanstack_db`         | `refs => expression` \| `undefined`           | Requires `context: { tanStackDbOperators }` (whole `@tanstack/db` module or picked ops).                                                                                                   |
@@ -78,7 +79,10 @@ await db.query(`SELECT * FROM users WHERE ${sql}`, params);
 <!-- snippet:skip -->
 
 ```ts
-// Prisma
+// Prisma 8+ (throws on unknown fields; empty query matches all rows, but not for bulk writes)
+const users = await db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all();
+
+// Prisma 7 and earlier
 const users = await prisma.user.findMany({ where: formatQuery(query, 'prisma') });
 
 // Drizzle (relational queries API)
@@ -142,11 +146,11 @@ formatQuery(query, { format: 'sql', ruleProcessor });
 - The return type is **format-specific**: a string for `sql`/`cel`/etc., an object for `mongodb_query`/`jsonlogic`/etc., and `{ sql, params }` for `parameterized`/`parameterized_named`. Never reuse a SQL processor for `parameterized`. Unknown operators fall through the default processor as garbage (e.g. `age isadult ''`), so handle every custom operator.
 - Format-specific options (e.g. `parameterized`'s param-name generator) arrive in `opts`. Always forward `opts` to the default processor unchanged.
 
-Defaults exist per format: `defaultRuleProcessorSQL`, `defaultRuleProcessorParameterized`, `defaultRuleProcessorMongoDBQuery`, `defaultRuleProcessorJsonLogic`, `defaultRuleProcessorCEL`, `defaultRuleProcessorSpEL`, `defaultRuleProcessorElasticSearch`, `defaultRuleProcessorJSONata`, `defaultRuleProcessorLDAP`, `defaultRuleProcessorPrisma`, `defaultRuleProcessorDrizzle`, `defaultRuleProcessorSequelize`, `defaultRuleProcessorTanStackDB`, `defaultRuleProcessorNL`, `defaultRuleProcessorCypher`, `defaultRuleProcessorSPARQL`, `defaultRuleProcessorGremlin`. Check the installed exports.
+Defaults exist per format: `defaultRuleProcessorSQL`, `defaultRuleProcessorParameterized`, `defaultRuleProcessorMongoDBQuery`, `defaultRuleProcessorJsonLogic`, `defaultRuleProcessorCEL`, `defaultRuleProcessorSpEL`, `defaultRuleProcessorElasticSearch`, `defaultRuleProcessorJSONata`, `defaultRuleProcessorLDAP`, `defaultRuleProcessorPrisma`, `defaultRuleProcessorPrismaORM`, `defaultRuleProcessorDrizzle`, `defaultRuleProcessorSequelize`, `defaultRuleProcessorTanStackDB`, `defaultRuleProcessorNL`, `defaultRuleProcessorCypher`, `defaultRuleProcessorSPARQL`, `defaultRuleProcessorGremlin`. Check the installed exports.
 
 ## Field-to-field (`valueSource: 'field'`)
 
-The rule's `value` is another field name. Supported by most formats. **Not** supported by `prisma`, `ldap`, `pinecone`, `chroma`, `qdrant`, `weaviate` (rule dropped); `milvus` supports it for comparison ops and `between` only. `elasticsearch` supports it only via scripts with string values.
+The rule's `value` is another field name. Supported by most formats. **Not** supported by `prisma`, `ldap`, `pinecone`, `chroma`, `qdrant`, `weaviate` (rule dropped); `milvus` supports it for comparison ops and `between` only; `prisma_orm` supports it except with `contains`/`beginsWith`/`endsWith` and their negations. `elasticsearch` supports it only via scripts with string values.
 
 ## RAG metadata filters (vector DBs)
 

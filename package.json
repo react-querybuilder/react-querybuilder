@@ -248,6 +248,11 @@
     },
     "test": {
       "@prisma/client": "^7.10.1",
+      "@prisma/orm-family-sql": "^8.0.1",
+      "@prisma/orm-framework": "^8.0.1",
+      "@prisma/orm-postgres": "^8.0.1",
+      "@prisma/orm-target-postgres": "^8.0.1",
+      "@prisma/orm-toolchain": "^8.0.1",
       "@grafeo-db/js": "^0.6.4",
       "@electric-sql/pglite": "0.6.4",
       "@electric-sql/pglite-pgvector": "0.2.0",
@@ -257,16 +262,19 @@
       "@testing-library/jest-dom": "^8.0.0",
       "@testing-library/react": "^16.3.3",
       "@testing-library/user-event": "14.6.15",
+      "@types/pg": "^8.20.0",
       "drizzle-orm": "^0.45.4",
       "fast-check": "^5.0.1",
       "mongodb-memory-server-core": "^12.1.0",
       "mongoose": "^9.13.7",
+      "pg": "^8.22.0",
       "pglite-prisma-adapter": "^0.7.2",
       "prisma": "^7.10.0",
       "sequelize": "^6.37.8",
       "sqlite-regex": "^0.2.4-alpha.1",
       "sqlite-vec": "^0.1.9",
-      "sqlite3": "^6.0.1"
+      "sqlite3": "^6.0.1",
+      "temporal-polyfill": "^1.0.8"
     }
   },
   "devDependencies": {

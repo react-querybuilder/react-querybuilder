@@ -899,7 +899,7 @@ export default function Demo({
                   },
                   {
                     value: 'prisma',
-                    label: 'Prisma ORM',
+                    label: 'Prisma ORM (≤7)',
                     attributes: getExportTabAttributes('prisma'),
                   },
                   {

@@ -9,6 +9,7 @@ import { getExpressionRuleProcessorMongoDB } from './processors/getExpressionRul
 import { getExpressionRuleProcessorMongoDBQuery } from './processors/getExpressionRuleProcessorMongoDBQuery';
 import { getExpressionRuleProcessorNL } from './processors/getExpressionRuleProcessorNL';
 import { getExpressionRuleProcessorParameterized } from './processors/getExpressionRuleProcessorParameterized';
+import { getExpressionRuleProcessorPrismaORM } from './processors/getExpressionRuleProcessorPrismaORM';
 import { getExpressionRuleProcessorSequelize } from './processors/getExpressionRuleProcessorSequelize';
 import { getExpressionRuleProcessorSPARQL } from './processors/getExpressionRuleProcessorSPARQL';
 import { getExpressionRuleProcessorSpEL } from './processors/getExpressionRuleProcessorSpEL';
@@ -25,6 +26,7 @@ export * from './functions/mongodb';
 export * from './functions/nl';
 export * from './functions/painless';
 export * from './functions/parameterized';
+export * from './functions/prismaORM';
 export * from './functions/sparql';
 export * from './functions/spel';
 export * from './functions/sql';
@@ -46,6 +48,7 @@ export * from './processors/getExpressionRuleProcessorMongoDB';
 export * from './processors/getExpressionRuleProcessorMongoDBQuery';
 export * from './processors/getExpressionRuleProcessorNL';
 export * from './processors/getExpressionRuleProcessorParameterized';
+export * from './processors/getExpressionRuleProcessorPrismaORM';
 export * from './processors/getExpressionRuleProcessorSequelize';
 export * from './processors/getExpressionRuleProcessorSPARQL';
 export * from './processors/getExpressionRuleProcessorSpEL';
@@ -57,6 +60,7 @@ export * from './utils/createExpressionValidator';
 export * from './utils/serializeDrizzle';
 export * from './utils/serializeInfix';
 export * from './utils/serializeMongoAgg';
+export * from './utils/serializePrismaORM';
 export * from './utils/serializeTanStackDb';
 export * from './utils/stringExprProcessor';
 export * from './utils/validateExpression';
@@ -101,6 +105,10 @@ export const expressionRuleProcessorMongoDB: RuleProcessor = getExpressionRulePr
 
 /** Ready-to-use "drizzle" rule processor bound to {@link defaultDrizzleSerializers}. */
 export const expressionRuleProcessorDrizzle: RuleProcessor = getExpressionRuleProcessorDrizzle();
+
+/** Ready-to-use "prisma_orm" rule processor bound to {@link defaultPrismaORMSerializers}. */
+export const expressionRuleProcessorPrismaORM: RuleProcessor =
+  getExpressionRuleProcessorPrismaORM();
 
 /** Ready-to-use "sequelize" rule processor bound to {@link defaultSQLSerializers}. */
 export const expressionRuleProcessorSequelize: RuleProcessor =

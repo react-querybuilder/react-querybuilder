@@ -52,9 +52,14 @@ const formats = {
     notes: '`:field_1` placeholders; keys lack prefix unless `paramsKeepPrefix`.',
   },
   prisma: {
-    target: 'Prisma',
+    target: 'Prisma (≤7)',
     returns: 'object',
     notes: "Pass as `where`. No `valueSource: 'field'`.",
+  },
+  prisma_orm: {
+    target: 'Prisma (8+)',
+    returns: '`(model, { fns }) => condition`',
+    notes: 'Pass to `.where()`: `db.orm.public.User.where(where).all()`.',
   },
   drizzle: {
     target: 'Drizzle',

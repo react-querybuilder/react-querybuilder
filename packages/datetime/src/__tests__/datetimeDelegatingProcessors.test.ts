@@ -1,4 +1,4 @@
-import type { FullField, RuleGroupType } from '@react-querybuilder/core';
+import type { FullField, RuleGroupType, RuleType } from '@react-querybuilder/core';
 import { formatQuery } from '@react-querybuilder/core';
 import { dateLibraryFunctions, fields } from '../dbqueryTestUtils';
 import { getDatetimeRuleProcessorChroma } from '../getDatetimeRuleProcessorChroma';
@@ -10,6 +10,7 @@ import { getDatetimeRuleProcessorMongoDB } from '../getDatetimeRuleProcessorMong
 import { getDatetimeRuleProcessorParameterized } from '../getDatetimeRuleProcessorParameterized';
 import { getDatetimeRuleProcessorPinecone } from '../getDatetimeRuleProcessorPinecone';
 import { getDatetimeRuleProcessorPrisma } from '../getDatetimeRuleProcessorPrisma';
+import { getDatetimeRuleProcessorPrismaORM } from '../getDatetimeRuleProcessorPrismaORM';
 import { getDatetimeRuleProcessorQdrant } from '../getDatetimeRuleProcessorQdrant';
 import { getDatetimeRuleProcessorSpEL } from '../getDatetimeRuleProcessorSpEL';
 import { getDatetimeRuleProcessorWeaviate } from '../getDatetimeRuleProcessorWeaviate';
@@ -230,6 +231,57 @@ describe('prisma (date objects)', () => {
       }
     ) as { birthdate: string };
     expect(result.birthdate).toBe('not-a-date');
+  });
+});
+
+describe('prisma_orm', () => {
+  const apiFns = dateLibraryFunctions.find(([name]) => name === 'Day.js')![1];
+  const ruleProcessor = getDatetimeRuleProcessorPrismaORM(apiFns);
+  const echo = (...args: unknown[]) => args;
+  const prismaFns = { and: echo, or: echo };
+
+  const run = (rule: RuleType, codecId?: string, datatype = 'date') =>
+    ruleProcessor(rule, {
+      fieldData: { name: 'd', value: 'd', label: 'd', datatype },
+      context: {
+        prismaFns,
+        prismaModel: {
+          d: {
+            returnType: codecId ? { codecId } : undefined,
+            eq: (v: unknown) => v,
+            gte: (v: unknown) => v,
+            lte: (v: unknown) => v,
+          },
+        },
+      },
+    });
+  const eq = (value: unknown): RuleType => ({ field: 'd', operator: '=', value });
+
+  test('uses the type accepted by the field', () => {
+    const value = '1957-01-01T12:00:00';
+    const date = apiFns.toDate(value);
+    expect(run(eq(value), 'pg/date-string@1', 'timestamp')).toBe('1957-01-01');
+    expect(run(eq(value), 'pg/timestamptz-string@1')).toBe(date.toISOString());
+    expect(run(eq(value), 'pg/timestamptz-date@1')).toEqual(date);
+  });
+
+  test('uses the datatype if the codec is unknown', () => {
+    expect(run(eq('1957-01-01'))).toBe('1957-01-01');
+    expect(run(eq('1957-01-01'), undefined, 'timestamp')).toEqual(apiFns.toDate('1957-01-01'));
+  });
+
+  test('orders between operands', () => {
+    const rule = { field: 'd', operator: 'between', value: ['1969-01-01', '1957-01-01'] };
+    expect(run(rule, 'pg/date-string@1')).toEqual(['1957-01-01', '1969-01-01']);
+  });
+
+  test('keeps an unparseable value as-is', () => {
+    expect(run(eq('not-a-date'), 'pg/date-string@1')).toBe('not-a-date');
+  });
+
+  test('defers to the default processor for non-date fields and missing context', () => {
+    expect(run(eq('1957-01-01'), 'pg/text@1', 'text')).toBe('1957-01-01');
+    expect(ruleProcessor(eq('1957-01-01'), { context: { isDateField: true } })).toBeUndefined();
   });
 });
 

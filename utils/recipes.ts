@@ -101,7 +101,14 @@ const formats = {
     lang: 'text',
     note: '**Display only.** Never parse it back.',
   },
-  prisma: { lang: 'json', note: "Pass as `where`. No `valueSource: 'field'` support." },
+  prisma: {
+    lang: 'json',
+    note: "For Prisma ORM 7 and earlier. Pass as `where`. No `valueSource: 'field'` support.",
+  },
+  prisma_orm: {
+    noOutput:
+      'For Prisma ORM 8+. Returns `(model, { fns }) => condition`. Pass to `.where()`, e.g. `db.orm.public.User.where(where).all()`.',
+  },
   drizzle: {
     noOutput:
       'Returns `(columns, operators) => SQL | undefined`. Pass as a relational query `where`, or call with `(table, getOperators())` from `drizzle-orm`.',

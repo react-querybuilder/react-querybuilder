@@ -198,6 +198,30 @@ const sparql = formatQuery(query, {
 // or:  `NOW() - ?lastLogin > "P30D"^^xsd:duration`
 ```
 
+### Prisma ORM 8+
+
+The `datetimeRuleProcessorPrismaORM` rule processor handles the "prisma_orm" export format. Values are converted to the type that the Prisma field accepts:
+
+| Prisma field type                                         | Value                   |
+| --------------------------------------------------------- | ----------------------- |
+| `DateTime`                                                | `Date`                  |
+| `Date`                                                    | String (`"1969-01-01"`) |
+| `DateTime(as: string)`                                    | String (full ISO 8601)  |
+| `Time`                                                    | Unchanged               |
+| Types based on `Temporal` (e.g. `DateTime(as: temporal)`) | Not supported           |
+
+```ts
+import { datetimeRuleProcessorPrismaORM } from '@react-querybuilder/datetime/dayjs';
+
+const where = formatQuery(query, {
+  format: 'prisma_orm',
+  fields,
+  ruleProcessor: datetimeRuleProcessorPrismaORM,
+});
+
+const users = await db.orm.public.User.where(where).all();
+```
+
 ### Natural language
 
 The `datetimeRuleProcessorNL` formats date/time values using `Intl.DateTimeFormat`. By default, the formatter is instantiated as follows:

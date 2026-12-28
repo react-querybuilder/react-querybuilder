@@ -14,7 +14,7 @@ Local (stdio) [Model Context Protocol](https://modelcontextprotocol.io) server f
 | `search_docs`      | Full-text search of the docs (matching this package's version)                                          |
 | `get_doc`          | A docs page (or `#anchor` section) as markdown                                                          |
 
-ORM formats (`drizzle`, `prisma`, `sequelize`, `tanstack_db`) need live ORM objects and aren't available over MCP. `fields` input accepts the JSON-serializable subset of `Field` (no function props such as `validator`).
+ORM formats (`drizzle`, `prisma`, `prisma_orm`, `sequelize`, `tanstack_db`) need live ORM objects and aren't available over MCP. `fields` input accepts the JSON-serializable subset of `Field` (no function props such as `validator`).
 
 Also provides:
 

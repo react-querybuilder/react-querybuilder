@@ -7,6 +7,8 @@ import {
   expressionRuleProcessorDrizzle,
   expressionRuleProcessorMongoDB,
   expressionRuleProcessorMongoDBQuery,
+  expressionRuleProcessorPrismaORM,
+  getExpressionRuleProcessorPrismaORM,
 } from '../index';
 import type { ExpressionNode, ResolvedExpressions } from '../types';
 
@@ -380,5 +382,132 @@ describe('Drizzle processor', () => {
     );
     // Rule omitted → group still yields a callable Drizzle builder (no `bogus`).
     expect(out).toBeDefined();
+  });
+});
+
+describe('Prisma ORM processor', () => {
+  // Fragments render as strings; bound values are rendered as `$value`
+  class Fragment {
+    constructor(public sql: string) {}
+    returns() {
+      return this;
+    }
+  }
+  const str = (v: unknown) => (v instanceof Fragment ? v.sql : `$${v}`);
+  const method = (f: string, op: string) => (v: unknown) => new Fragment(`${f}.${op}(${str(v)})`);
+  const model = new Proxy(
+    {},
+    {
+      get: (_t, f: string) =>
+        Object.assign(new Fragment(f), {
+          eq: method(f, 'eq'),
+          gte: method(f, 'gte'),
+          lte: method(f, 'lte'),
+        }),
+    }
+  );
+  const getFns = (codecId: string) => ({
+    and: (...x: unknown[]) =>
+      Object.assign(new Fragment(x.map(v => str(v)).join(' and ')), { returnType: { codecId } }),
+    or: (...x: unknown[]) => new Fragment(x.map(v => str(v)).join(' or ')),
+    raw: (s: TemplateStringsArray, ...v: unknown[]) =>
+      new Fragment(String.raw({ raw: s }, ...v.map(x => str(x)))),
+  });
+
+  const pq = (
+    rule: RuleType,
+    codecId = 'sqlite/bool@1',
+    ruleProcessor = expressionRuleProcessorPrismaORM
+  ) =>
+    (
+      formatQuery(group(rule), { format: 'prisma_orm', ruleProcessor })(model, {
+        fns: getFns(codecId),
+      }) as Fragment
+    ).sql;
+
+  it('serializes comparisons', () => {
+    const lhs = fn('add', field('a'), field('b'));
+    for (const [operator, symbol] of [
+      ['=', '='],
+      ['!=', '<>'],
+      ['<', '<'],
+      ['<=', '<='],
+      ['>', '>'],
+      ['>=', '>='],
+    ]) {
+      expect(pq(exprRule({ operator, value: 1 }, { lhs }))).toBe(`(a + b) ${symbol} $1`);
+    }
+  });
+
+  it('serializes string matching', () => {
+    const rule = (operator: string) => exprRule({ operator, value: 'x' }, { lhs: field('a') });
+    expect(pq(rule('contains'))).toBe(`a like ('%' || $x || '%')`);
+    expect(pq(rule('doesNotContain'))).toBe(`a not like ('%' || $x || '%')`);
+    expect(pq(rule('beginsWith'))).toBe(`a like ($x || '%')`);
+    expect(pq(rule('doesNotBeginWith'))).toBe(`a not like ($x || '%')`);
+    expect(pq(rule('endsWith'))).toBe(`a like ('%' || $x)`);
+    expect(pq(rule('doesNotEndWith'))).toBe(`a not like ('%' || $x)`);
+  });
+
+  it('serializes unary and between operators', () => {
+    const lhs = fn('abs', field('a'));
+    const range = { rhs: value(1), rhs2: field('b') };
+    expect(pq(exprRule({ operator: 'null' }, { lhs }))).toBe('abs(a) is null');
+    expect(pq(exprRule({ operator: 'notNull' }, { lhs }))).toBe('abs(a) is not null');
+    expect(pq(exprRule({ operator: 'between' }, { lhs, ...range }))).toBe(
+      'abs(a) between $1 and b'
+    );
+    expect(pq(exprRule({ field: 'c', operator: 'notBetween' }, range))).toBe(
+      'c not between $1 and b'
+    );
+    expect(pq(exprRule({ operator: 'between' }, { lhs, rhs: value(1) }))).toBe('');
+  });
+
+  it('casts numbers for PostgreSQL only', () => {
+    const rule = (v: unknown) => exprRule({ field: 'a', operator: '=' }, { rhs: value(v) });
+    expect(pq(rule(1.5))).toBe('a = $1.5');
+    const pg = (v: unknown) => pq(rule(v), 'pg/bool@1');
+    expect(pg(1.5)).toBe('a = cast($1.5 as numeric)');
+    expect(pg(2)).toBe('a = cast($2 as integer)');
+    expect(pg(2n)).toBe('a = cast($2 as integer)');
+    expect(pg(3_000_000_000)).toBe('a = cast($3000000000 as numeric)');
+    expect(pg(-3_000_000_000n)).toBe('a = cast($-3000000000 as numeric)');
+    expect(pg('x')).toBe('a = $x');
+  });
+
+  it('resolves plain values', () => {
+    const lhs = fn('abs', field('a'));
+    expect(pq(exprRule({ operator: '=', value: 'b', valueSource: 'field' }, { lhs }))).toBe(
+      'abs(a) = b'
+    );
+    expect(
+      expressionRuleProcessorPrismaORM(exprRule({ operator: '=', value: '5' }, { lhs }), {
+        parseNumbers: true,
+        context: { prismaModel: model, prismaFns: getFns('pg/bool@1') },
+      })
+    ).toMatchObject({ sql: 'abs(a) = cast($5 as integer)' });
+  });
+
+  it('supports custom serializers', () => {
+    const ruleProcessor = getExpressionRuleProcessorPrismaORM({
+      soundex: (raw, _o, x) => raw`soundex(${x})`,
+    });
+    const rule = exprRule({ operator: '=', value: 'x' }, { lhs: fn('soundex', field('a')) });
+    expect(pq(rule, undefined, ruleProcessor)).toBe('soundex(a) = $x');
+    expect(pq(rule)).toBe('');
+  });
+
+  it('omits rules with invalid expressions', () => {
+    const bad = fn('bogus', field('a'));
+    expect(pq(exprRule({ operator: '=' }, { lhs: field('a'), rhs: bad }))).toBe('');
+    expect(pq(exprRule({ operator: 'between' }, { rhs: field('a'), rhs2: bad }))).toBe('');
+  });
+
+  it('defers to the default processor', () => {
+    expect(pq({ field: 'a', operator: '=', value: 'x' })).toBe('a.eq($x)');
+    const lhs = fn('abs', field('a'));
+    expect(pq(exprRule({ operator: 'invalid' }, { lhs }))).toBe('');
+    expect(pq(exprRule({ operator: 'between' }, { lhs }))).toBe('');
+    expect(expressionRuleProcessorPrismaORM(exprRule({ operator: '=' }, { lhs }))).toBeUndefined();
   });
 });

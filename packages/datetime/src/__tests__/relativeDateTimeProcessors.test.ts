@@ -14,6 +14,7 @@ import {
   datetimeRuleProcessorNL,
   datetimeRuleProcessorParameterized,
   datetimeRuleProcessorPrisma,
+  datetimeRuleProcessorPrismaORM,
   datetimeRuleProcessorSPARQL,
   datetimeRuleProcessorSpEL,
   datetimeRuleProcessorSQL,
@@ -104,6 +105,35 @@ for (const [formatName, cfg] of Object.entries(materializingFormats)) {
     }
   });
 }
+
+// Output is a function, so compare the calls it makes
+describe('prisma_orm', () => {
+  const echo = (...args: unknown[]) => args;
+  const fns = { and: echo, or: echo };
+  const model = new Proxy(
+    {},
+    {
+      get: (_m, field) =>
+        new Proxy(
+          {},
+          { get: (_f, op) => (op === 'returnType' ? undefined : (v: unknown) => [field, op, v]) }
+        ),
+    }
+  );
+  for (const [caseName, query] of Object.entries(relativeCases)) {
+    test(`${caseName} matches materialized absolute`, () => {
+      const opts = {
+        format: 'prisma_orm' as const,
+        fields,
+        context: ctxObj,
+        ruleProcessor: datetimeRuleProcessorPrismaORM,
+      };
+      const relativeOut = formatQuery(query, opts)(model, { fns });
+      expect(relativeOut).toEqual(formatQuery(toAbsolute(query), opts)(model, { fns }));
+      expect(relativeOut).not.toEqual([]);
+    });
+  }
+});
 
 describe('SQL', () => {
   const liveOpts = {

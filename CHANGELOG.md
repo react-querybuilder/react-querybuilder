@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [#1098] Support for Prisma ORM 8+ with the new "prisma_orm" format for `formatQuery`. It generates a function for the `.where()` method: `db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all()`. The "prisma" format is unchanged and still targets Prisma 7 and earlier.
+  - `@react-querybuilder/datetime`: `datetimeRuleProcessorPrismaORM` and `getDatetimeRuleProcessorPrismaORM`.
+  - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
 - [#1174] `recordHistory`, `undoHistory`, `redoHistory`, and `clearHistory`: pure functions for managing undo/redo state, plus the `QueryHistoryState` type. Used by both `QueryManager` and `react-querybuilder/history`.
 - [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
@@ -2775,6 +2778,7 @@ _TL;DR: These are probably not breaking changes._
 [#1082]: https://github.com/react-querybuilder/react-querybuilder/pull/1082
 [#1084]: https://github.com/react-querybuilder/react-querybuilder/pull/1084
 [#1092]: https://github.com/react-querybuilder/react-querybuilder/issues/1092
+[#1098]: https://github.com/react-querybuilder/react-querybuilder/issues/1098
 [#1099]: https://github.com/react-querybuilder/react-querybuilder/pull/1099
 [#1101]: https://github.com/react-querybuilder/react-querybuilder/pull/1101
 [#1103]: https://github.com/react-querybuilder/react-querybuilder/pull/1103

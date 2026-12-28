@@ -700,6 +700,43 @@ const fields = Object.entries(getTableColumns(myTable)).map(([key, col]) =>
 
 #### Prisma ORM
 
+##### Prisma ORM 8+
+
+_Tested with `@prisma/orm-postgres` v8.0._
+
+The contract describes each model's fields. Relations are stored separately, so they don't need to be excluded.
+
+```ts
+import { contract } from './prisma/db';
+
+const inputTypes: Record<string, string> = {
+  text: 'text',
+  int4: 'number',
+  float8: 'number',
+  numeric: 'number',
+  date: 'date',
+  time: 'time',
+  timestamptz: 'datetime-local',
+};
+
+const { fields: modelFields } = contract.domain.namespaces.public.models.User;
+
+const fields = Object.entries(modelFields).map(([name, { type }]) => {
+  // e.g. "pg/timestamptz-date@1" => "timestamptz"
+  const datatype = type.codecId.replace(/^\w+\/(\w+).*$/, '$1');
+  return {
+    name,
+    value: name,
+    label: name,
+    datatype,
+    inputType: inputTypes[datatype] ?? null,
+    ...(datatype === 'bool' ? { valueEditorType: 'checkbox' } : {}),
+  };
+});
+```
+
+##### Prisma ORM 7 and earlier
+
 _Tested with `prisma`/`@prisma/client` v7.10 (`prisma-client-js` generator)._
 
 The generated client exposes the data model as `Prisma.dmmf`. Relation fields are excluded since they can't be filtered directly. The runtime DMMF omits default values, so `defaultValue` is not included.
@@ -773,7 +810,7 @@ const fields = Object.entries(User.getAttributes()).map(([key, attr]) => {
 
 :::tip
 
-To generate queries for ORMs, use [`formatQuery`](../utils/export#orms) with the `"drizzle"`, `"prisma"`, or `"sequelize"` format.
+To generate queries for ORMs, use [`formatQuery`](../utils/export#orms) with the `"drizzle"`, `"prisma"` (Prisma 7 and earlier), `"prisma_orm"` (Prisma 8+), or `"sequelize"` format.
 
 :::
 

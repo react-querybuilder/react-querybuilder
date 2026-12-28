@@ -55,7 +55,8 @@ formatQuery(query, 'sql');
 | [Gremlin](https://tinkerpop.apache.org/gremlin.html)                            | `"gremlin"`               | `string`                | Apache TinkerPop Gremlin traversal          |
 | Natural language                                                                | `"natural_language"`      | `string`                | Human-readable description                  |
 | [Drizzle](https://orm.drizzle.team/)                                            | `"drizzle"`               | Drizzle `SQL`           | Drizzle ORM `where` clause                  |
-| [Prisma](https://www.prisma.io/)                                                | `"prisma"`                | `Record<string, any>`   | Prisma `where` object                       |
+| [Prisma](https://www.prisma.io/) 8+                                             | `"prisma_orm"`            | `function`              | Callback for Prisma `.where()`              |
+| [Prisma](https://www.prisma.io/) 7 and earlier                                  | `"prisma"`                | `Record<string, any>`   | Prisma `where` object                       |
 | [Sequelize](https://sequelize.org/)                                             | `"sequelize"`             | `Record<string, any>`   | Sequelize `where` object                    |
 | [TanStack DB](https://tanstack.com/db)                                          | `"tanstack_db"`           | `function`              | Callback for TanStack DB `.where()`         |
 | Diagnostics                                                                     | `"diagnostics"`           | `DiagnosticsResult`     | Annotated tree, issues, stats               |
