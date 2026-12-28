@@ -105,7 +105,6 @@ const config: Config = {
             entryPoints: ['../packages/*'],
             // MCP server: CLI package, no public API docs
             exclude: ['../packages/mcp'],
-            // Option added by `patches/typedoc-ts7@*.patch`
             tsserverPath: '../node_modules/.bin/tsrs',
             out: './api',
             json: typedocJsonPath,

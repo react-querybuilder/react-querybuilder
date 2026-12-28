@@ -185,17 +185,15 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
       }
 
       return (
-        (
-          valueIsField
-            ? valsOneAndTwoOnly.map(v => wrapFieldName(v))
-            : valsOneAndTwoOnly.every(v => isBareNumber(v))
-              ? valsOneAndTwoOnly.map(v => parseNumber(v, { parseNumbers: 'strict' }))
-              : valsOneAndTwoOnly.map(v => wrapAndEscape(v))
-        )
-          // Note: `translations` should not be used for SQL.
-          // This is only here to support the "natural_language" format.
-          .join(` ${translations?.betweenAnd ?? translations?.and ?? 'and'} `)
-      );
+        valueIsField
+          ? valsOneAndTwoOnly.map(v => wrapFieldName(v))
+          : valsOneAndTwoOnly.every(v => isBareNumber(v))
+            ? valsOneAndTwoOnly.map(v => parseNumber(v, { parseNumbers: 'strict' }))
+            : valsOneAndTwoOnly.map(v => wrapAndEscape(v))
+      )
+        // Note: `translations` should not be used for SQL.
+        // This is only here to support the "natural_language" format.
+        .join(` ${translations?.betweenAnd ?? translations?.and ?? 'and'} `);
     }
 
     case 'contains':

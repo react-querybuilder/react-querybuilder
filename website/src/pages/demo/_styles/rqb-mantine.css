@@ -38,7 +38,7 @@
   }
 }
 
-/* BEGIN_MANTINE_STYLES v9.9.1
+/* BEGIN_MANTINE_STYLES v9.9.2
 The rest of this file was copied from node_modules/@mantine/core/styles.css.
 The "CSS reset" section (except for the `html, body` styles) and the `body` styles from
 the "Global styles" section have been commented here and copied into the `.rqb-mantine`
@@ -103,7 +103,7 @@ body,
   --mantine-z-index-overlay: 400;
   --mantine-z-index-max: 9999;
   --mantine-scale: 1;
-  --mantine-cursor-type: default;
+  --mantine-cursor-type: pointer;
   --mantine-webkit-font-smoothing: antialiased;
   --mantine-moz-font-smoothing: grayscale;
   --mantine-color-white: #fff;
@@ -6603,6 +6603,11 @@ fieldset:disabled .m_8ee546b8,
   gap: var(--ol-gap, var(--mantine-spacing-xs));
 }
 
+.m_f62ab2af:where([data-single-row]) {
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
 .m_4addd315 {
   --pagination-control-size-xs: calc(1.375rem * var(--mantine-scale));
   --pagination-control-size-sm: calc(1.625rem * var(--mantine-scale));
@@ -7333,6 +7338,13 @@ fieldset:disabled .m_8ee546b8,
   --radio-icon-size-lg: calc(0.875rem * var(--mantine-scale));
   --radio-icon-size-xl: calc(1rem * var(--mantine-scale));
 
+  --radio-icon-padding-xs: calc(0.3125rem * var(--mantine-scale));
+  --radio-icon-padding-sm: calc(0.375rem * var(--mantine-scale));
+  --radio-icon-padding-md: calc(0.4375rem * var(--mantine-scale));
+  --radio-icon-padding-lg: calc(0.5rem * var(--mantine-scale));
+  --radio-icon-padding-xl: calc(0.625rem * var(--mantine-scale));
+  --radio-icon-padding: var(--radio-icon-padding-sm);
+
   --radio-icon-size: var(--radio-icon-size-sm);
   --radio-size: var(--radio-size-sm);
   --radio-color: var(--mantine-primary-color-filled);
@@ -7353,6 +7365,10 @@ fieldset:disabled .m_8ee546b8,
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.m_717d7ff6:where([data-radio-dot]) {
+  overflow: clip;
 }
 
 :where([data-mantine-color-scheme='light']) .m_717d7ff6 {
@@ -7421,6 +7437,31 @@ fieldset:disabled .m_8ee546b8,
     opacity 100ms ease;
 }
 
+@media screen and (forced-colors: none) {
+  :where([data-radio-dot]) > .m_3e4da632 {
+    --padding: var(--radio-icon-padding, 0px);
+
+    flex: none;
+    box-sizing: content-box;
+    padding: var(--padding);
+    background-image: radial-gradient(
+      circle closest-side,
+      currentColor calc(100% - var(--padding) - 0.5px),
+      transparent calc(100% - var(--padding) + 0.5px)
+    );
+  }
+
+  :where([data-radio-dot]) > .m_3e4da632 > :where(circle) {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  [data-checked]:where([data-radio-dot]) > .m_3e4da632 > :where(circle) {
+    fill: CanvasText;
+  }
+}
+
 .m_f3f1af94 {
   --radio-size-xs: calc(1rem * var(--mantine-scale));
   --radio-size-sm: calc(1.25rem * var(--mantine-scale));
@@ -7436,6 +7477,13 @@ fieldset:disabled .m_8ee546b8,
   --radio-icon-size-xl: calc(1rem * var(--mantine-scale));
   --radio-icon-size: var(--radio-icon-size-sm);
   --radio-icon-color: var(--mantine-color-white);
+
+  --radio-icon-padding-xs: calc(0.3125rem * var(--mantine-scale));
+  --radio-icon-padding-sm: calc(0.375rem * var(--mantine-scale));
+  --radio-icon-padding-md: calc(0.4375rem * var(--mantine-scale));
+  --radio-icon-padding-lg: calc(0.5rem * var(--mantine-scale));
+  --radio-icon-padding-xl: calc(0.625rem * var(--mantine-scale));
+  --radio-icon-padding: var(--radio-icon-padding-sm);
 }
 
 .m_89c4f5e4 {
@@ -7468,6 +7516,39 @@ fieldset:disabled .m_8ee546b8,
   left: 50%;
 }
 
+:where([data-radio-dot]) > .m_f3ed6b2b {
+  position: static;
+  flex: none;
+  translate: none;
+}
+
+@media screen and (forced-colors: none) {
+  :where([data-radio-dot]) > .m_f3ed6b2b {
+    --padding: var(--radio-icon-padding, 0px);
+
+    box-sizing: content-box;
+    padding: var(--padding);
+    margin: calc((var(--radio-size) - var(--radio-icon-size)) / 2 - var(--padding));
+    width: stretch;
+    height: stretch;
+    background-image: radial-gradient(
+      circle closest-side,
+      currentColor calc(100% - var(--padding) - 0.5px),
+      transparent calc(100% - var(--padding) + 0.5px)
+    );
+  }
+
+  :where([data-radio-dot]) > .m_f3ed6b2b > :where(circle) {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :where([data-radio-dot]) > .m_f3ed6b2b {
+    color: CanvasText;
+  }
+}
+
 .m_8a3dbb89 {
   border: calc(0.0625rem * var(--mantine-scale)) solid;
   position: relative;
@@ -7486,6 +7567,16 @@ fieldset:disabled .m_8ee546b8,
   -webkit-tap-highlight-color: transparent;
 }
 
+.m_8a3dbb89 + :where([data-radio-dot]) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: clip;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 :where([data-mantine-color-scheme='light']) .m_8a3dbb89 {
   background-color: var(--mantine-color-white);
   border-color: var(--mantine-color-gray-4);
@@ -7501,7 +7592,7 @@ fieldset:disabled .m_8ee546b8,
   border-color: var(--radio-color, var(--mantine-primary-color-filled));
 }
 
-.m_8a3dbb89:checked + .m_f3ed6b2b {
+.m_8a3dbb89:checked + :is(.m_f3ed6b2b, [data-radio-dot]) {
   --radio-icon-opacity: 1;
   --radio-icon-transform: scale(1);
 }
@@ -7512,7 +7603,7 @@ fieldset:disabled .m_8ee546b8,
   border-color: var(--mantine-color-disabled-border);
 }
 
-.m_8a3dbb89:disabled + .m_f3ed6b2b {
+.m_8a3dbb89:disabled + :is(.m_f3ed6b2b, [data-radio-dot]) {
   --radio-icon-color: var(--mantine-color-disabled-color);
 }
 
@@ -7525,12 +7616,12 @@ fieldset:disabled .m_8ee546b8,
   border-color: transparent;
 }
 
-.m_99d09bcd:checked:not(:disabled) + .m_f3ed6b2b {
+.m_99d09bcd:checked:not(:disabled) + :is(.m_f3ed6b2b, [data-radio-dot]) {
   --radio-icon-opacity: 1;
   --radio-icon-transform: none;
 }
 
-.m_1bfe9d39 + .m_f3ed6b2b {
+.m_1bfe9d39 + :is(.m_f3ed6b2b, [data-radio-dot]) {
   --radio-icon-color: var(--radio-color);
 }
 
@@ -7539,7 +7630,7 @@ fieldset:disabled .m_8ee546b8,
   border-color: var(--radio-color);
 }
 
-.m_1bfe9d39:checked:not(:disabled) + .m_f3ed6b2b {
+.m_1bfe9d39:checked:not(:disabled) + :is(.m_f3ed6b2b, [data-radio-dot]) {
   --radio-icon-color: var(--radio-color);
   --radio-icon-opacity: 1;
   --radio-icon-transform: none;
@@ -7671,17 +7762,20 @@ fieldset:disabled .m_8ee546b8,
 }
 
 .m_8ae40964 {
-  position: relative;
-  display: flex;
-  flex-direction: column;
+  --rn-digit-step: 1.125em;
+
+  display: block;
+  height: var(--rn-digit-step);
   animation: m_18d73873 var(--rn-duration) var(--rn-timing-function);
 }
 
 .m_8ae40964 > span {
+  position: relative;
+  top: calc(var(--rn-digit-offset) * 100%);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  height: 1em;
+  height: 100%;
 }
 
 .m_47d64bf5 {
@@ -7703,11 +7797,11 @@ fieldset:disabled .m_8ee546b8,
 
 @keyframes m_18d73873 {
   from {
-    transform: var(--rn-roll-from);
+    transform: translateY(calc(var(--rn-roll-from) * var(--rn-digit-step)));
   }
 
   to {
-    transform: var(--rn-roll-to);
+    transform: translateY(calc(var(--rn-roll-to) * var(--rn-digit-step)));
   }
 }
 
@@ -9033,6 +9127,12 @@ fieldset:disabled .m_38aeed47:where(:not([data-inverted])),
   position: absolute;
   overflow: hidden;
   white-space: nowrap;
+  cursor: var(--switch-cursor, var(--mantine-cursor-type));
+}
+
+.m_926b4011:disabled,
+.m_926b4011[data-disabled] {
+  --switch-cursor: not-allowed;
 }
 
 .m_9307d992 {
@@ -9108,14 +9208,23 @@ fieldset:disabled .m_38aeed47:where(:not([data-inverted])),
 
 .m_93039a1d:where([data-with-thumb-indicator])::before {
   content: '';
-  width: 40%;
-  height: 40%;
-  background-color: var(--switch-bg);
   position: absolute;
-  border-radius: var(--switch-radius);
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  inset: 0;
+  background: radial-gradient(
+    closest-side,
+    var(--switch-bg) calc(40% - 0.5px),
+    transparent calc(40% + 0.5px)
+  );
+}
+
+@media (forced-colors: active) {
+  .m_93039a1d:where([data-with-thumb-indicator])::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+    border-radius: 50%;
+    inset: 30%;
+    inset: round(30%, 1px);
+  }
 }
 
 .m_93039a1d > * {
