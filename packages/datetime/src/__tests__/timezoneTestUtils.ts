@@ -2,6 +2,7 @@
 // ignore runtime `process.env.TZ` changes, so time zones can't be switched in-process.
 import type { FullField } from '@react-querybuilder/core';
 import { dateLibraryFunctions } from '../dbqueryTestUtils';
+import { getDatetimeRuleProcessorPrismaORM } from '../getDatetimeRuleProcessorPrismaORM';
 import type { RelativeDateTimeValue } from '../types';
 import { materializeRelativeValues } from '../utils';
 
@@ -15,6 +16,14 @@ const rel = (v: Partial<RelativeDateTimeValue>): RelativeDateTimeValue => ({
   ...v,
 });
 
+const echo = (...args: unknown[]) => args;
+const prismaContext = {
+  prismaFns: { and: echo, or: echo },
+  prismaModel: {
+    d: { eq: (v: unknown) => v, gte: (v: unknown) => v, lte: (v: unknown) => v },
+  },
+};
+
 export const dateOnlyStrings: string[] = ['1957-01-01', '1969-12-31', '2002-12-14', '2024-02-29'];
 
 export interface TimezoneResults {
@@ -26,6 +35,7 @@ export interface TimezoneResults {
   materialize: unknown[];
   skippedDay: string;
   skippedDayTrailingSpace: string;
+  skippedDayPrismaORM: unknown[];
   skippedDayOrder: boolean[];
   dateOnlyVsLocalTimeOrder: boolean[];
 }
@@ -73,6 +83,15 @@ export const getTimezoneResults = (): Record<string, TimezoneResults> =>
           // Pacific/Apia skipped 2011-12-30
           skippedDay: apiFns.toISOStringDateOnly('2011-12-30'),
           skippedDayTrailingSpace: apiFns.toISOStringDateOnly('2011-12-30 '),
+          skippedDayPrismaORM: [
+            { operator: '=', value: '2011-12-30' },
+            { operator: 'between', value: ['2011-12-30', '2011-12-31'] },
+          ].map(rule =>
+            getDatetimeRuleProcessorPrismaORM(apiFns)(
+              { field: 'd', ...rule },
+              { fieldData: dateField, context: prismaContext }
+            )
+          ),
           skippedDayOrder: [
             apiFns.isBefore('2011-12-30', '2011-12-31'),
             apiFns.isAfter('2011-12-31', '2011-12-30'),

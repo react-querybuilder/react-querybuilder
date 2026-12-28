@@ -2,6 +2,7 @@ import type { RuleGroupProcessor, RuleGroupType } from '../../types';
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
+import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
 
 /**
@@ -112,7 +113,7 @@ export const defaultRuleGroupProcessorPrismaORM: RuleGroupProcessor<PrismaORMWhe
       }
 
       const condition: PrismaORMCondition =
-        rg.combinator === 'or' ? prismaFns.or(...conditions) : prismaFns.and(...conditions);
+        lc(rg.combinator) === 'or' ? prismaFns.or(...conditions) : prismaFns.and(...conditions);
 
       // `fns` has no `not`
       return rg.not ? condition.eq(false) : condition;

@@ -150,7 +150,7 @@ Defaults exist per format: `defaultRuleProcessorSQL`, `defaultRuleProcessorParam
 
 ## Field-to-field (`valueSource: 'field'`)
 
-The rule's `value` is another field name. Supported by most formats. **Not** supported by `prisma`, `ldap`, `pinecone`, `chroma`, `qdrant`, `weaviate` (rule dropped); `milvus` supports it for comparison ops and `between` only; `prisma_orm` supports it except with `contains`/`beginsWith`/`endsWith` and their negations. `elasticsearch` supports it only via scripts with string values.
+The rule's `value` is another field name. Supported by most formats. **Not** supported by `prisma`, `ldap`, `pinecone`, `chroma`, `qdrant`, `weaviate` (rule dropped); `milvus` supports it for comparison ops and `between` only; `prisma_orm` supports it, but the default processor drops `contains`/`beginsWith`/`endsWith` and their negations (`@react-querybuilder/expr` supports them when the rule has an `lhs` expression). `elasticsearch` supports it only via scripts with string values.
 
 ## RAG metadata filters (vector DBs)
 

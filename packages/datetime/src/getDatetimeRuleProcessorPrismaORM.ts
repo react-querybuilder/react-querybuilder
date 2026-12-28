@@ -1,14 +1,26 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
-import { defaultRuleProcessorPrismaORM } from '@react-querybuilder/core';
+import { defaultRuleProcessorPrismaORM, lc, toArray } from '@react-querybuilder/core';
 import type { RQBDateTimeLibraryAPI } from './types';
 import {
   isDateOnlyDatatype,
+  isISOStringDateOnly,
   isNonDateValueSource,
   materializeForExport,
   processIsDateField,
+  resolveDatetimeOperator,
 } from './utils';
 
 type PrismaModel = Record<string, { returnType?: { codecId?: string } } | undefined>;
+
+const listOperators = new Set(['in', 'notin', 'between', 'notbetween']);
+
+/** Trimmed date-only string if it's a real calendar date, else `null`. Independent of time zone. */
+const getCalendarDate = (v: unknown): string | null => {
+  if (!isISOStringDateOnly(v)) return null;
+  const date = v.trim();
+  const utc = new Date(date);
+  return !Number.isNaN(utc.getTime()) && utc.toISOString().startsWith(date) ? date : null;
+};
 
 /**
  * Generates a rule processor with date/time features for use by
@@ -38,10 +50,18 @@ export const getDatetimeRuleProcessorPrismaORM =
       : isDateOnlyDatatype(opts.fieldData?.datatype);
     const asString = dateOnly || !!codecId?.includes('-string@');
 
-    const { operator, value } = materializeForExport(apiFns, rule, opts, !asString);
+    // Split comma-separated lists so each date is converted
+    const splitRule =
+      typeof rule.value === 'string' && listOperators.has(lc(resolveDatetimeOperator(rule, opts)))
+        ? { ...rule, value: toArray(rule.value) }
+        : rule;
+
+    const { operator, value } = materializeForExport(apiFns, splitRule, opts, !asString);
 
     const toISO = (v: unknown) =>
-      (dateOnly ? apiFns.toISOStringDateOnly : apiFns.toISOString)(v as string | Date) || v;
+      dateOnly
+        ? (getCalendarDate(v) ?? (apiFns.toISOStringDateOnly(v as string | Date) || v))
+        : apiFns.toISOString(v as string | Date) || v;
 
     return defaultRuleProcessorPrismaORM(
       {

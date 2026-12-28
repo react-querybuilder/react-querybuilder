@@ -84,6 +84,16 @@ it('handles groups', () => {
   expect(run({ rules: [a, 'or', b, 'and', a] })).toBe('or(a.eq(1), and(b.eq(2), a.eq(1)))');
 });
 
+it('ignores combinator case', () => {
+  const a = { field: 'a', operator: '=', value: 1 };
+  const b = { field: 'b', operator: '=', value: 2 };
+  for (const or of ['OR', 'Or']) {
+    expect(run({ combinator: or, rules: [a, b] })).toBe('or(a.eq(1), b.eq(2))');
+    expect(run({ rules: [a, or, b] } as RuleGroupTypeAny)).toBe('or(a.eq(1), b.eq(2))');
+  }
+  expect(run({ combinator: 'AND', rules: [a, b] })).toBe('and(a.eq(1), b.eq(2))');
+});
+
 it('handles `valueSource: "field"`', () => {
   const f2f = (operator: string, value: unknown) =>
     runRule({ operator, value, valueSource: 'field' }, { parseNumbers: true });

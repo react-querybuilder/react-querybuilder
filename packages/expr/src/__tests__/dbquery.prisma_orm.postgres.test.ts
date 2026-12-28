@@ -1,6 +1,6 @@
 import { defineContract, postgres18, postgresDriver } from '@prisma/orm-postgres/contract-builder';
 import postgres from '@prisma/orm-postgres/runtime';
-import type { RuleGroupType } from '@react-querybuilder/core';
+import type { FormatQueryOptions, RuleGroupType } from '@react-querybuilder/core';
 import { formatQuery } from '@react-querybuilder/core';
 import { createSchema, dropSchema, getSharedPgClient, reserveSchema } from '@rqb-dbpool';
 import {
@@ -38,9 +38,10 @@ const contract = defineContract(
   })
 );
 
-const findIds = async (query: RuleGroupType) => {
+const findIds = async (query: RuleGroupType, options: FormatQueryOptions = {}) => {
   const db = postgres({ contract, pg: await getSharedPgClient(), verifyContractSignature: false });
   const where = formatQuery(query, {
+    ...options,
     format: 'prisma_orm',
     fields,
     ruleProcessor: expressionRuleProcessorPrismaORM,
@@ -87,6 +88,16 @@ const prismaTestCases: typeof testCases = {
     group(exprRule({ operator: '<' }, { lhs: fn('abs', f('qty')), rhs: num(3_000_000_000) })),
     [1, 2, 3, 4, 5],
   ],
+  // 3000000001/2=1500000000
+  'large integer division': [
+    group(
+      exprRule(
+        { operator: '=' },
+        { lhs: fn('divide', num(3_000_000_001), num(2)), rhs: num(1_500_000_000) }
+      )
+    ),
+    [1, 2, 3, 4, 5],
+  ],
   // least(price, qty, 3): 3, 3, 2, 3, 3
   variadic: [
     group(
@@ -123,6 +134,17 @@ for (const [testCaseName, [query, expectedIds]] of Object.entries(prismaTestCase
     expect(await findIds(query)).toEqual(expectedIds);
   });
 }
+
+test('wildcards are escaped', async () => {
+  const query = group(exprRule({ operator: 'contains', value: '%' }, { lhs: f('name') }));
+  expect(await findIds(query)).toEqual([1, 2, 3, 4, 5]);
+  expect(await findIds(query, { escapeLikeWildcards: true })).toEqual([]);
+});
+
+test('mixed between bounds stay strings', async () => {
+  const query = group(exprRule({ operator: 'between', value: ['10', 'zzz'] }, { lhs: f('name') }));
+  expect(await findIds(query, { parseNumbers: true })).toEqual([1, 2, 3, 4, 5]);
+});
 
 test('unknown field throws', async () => {
   await expect(

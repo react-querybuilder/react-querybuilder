@@ -4,6 +4,7 @@ import {
   defaultRuleProcessorPrismaORM,
   lc,
   parseNumber,
+  processMatchMode,
   shouldRenderAsNumber,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from '../functions/meta';
@@ -31,9 +32,21 @@ const COMPARE: Record<string, BinaryFn> = {
   doesnotendwith: (raw, a, b) => raw`${a} not like ('%' || ${b})`,
 };
 
+const LIKE_OPERATORS = new Set([
+  'contains',
+  'doesnotcontain',
+  'beginswith',
+  'doesnotbeginwith',
+  'endswith',
+  'doesnotendwith',
+]);
+
 const BETWEEN_OPERATORS = new Set<string>([...betweenOperators].map(lc));
 
-const MAX_INT4 = 2_147_483_647;
+const isIntInRange = (value: number | bigint, bits: number) =>
+  (typeof value === 'bigint' || Number.isInteger(value)) &&
+  value >= -(2 ** (bits - 1)) &&
+  value < 2 ** (bits - 1);
 
 /**
  * PostgreSQL infers the type of a bound number from the other operand, so `intColumn * 1.5` and
@@ -42,11 +55,11 @@ const MAX_INT4 = 2_147_483_647;
 const castPostgresNumber = (raw: PrismaORMRawTag, value: unknown): unknown =>
   typeof value !== 'number' && typeof value !== 'bigint'
     ? value
-    : (typeof value === 'bigint' || Number.isInteger(value)) &&
-        value <= MAX_INT4 &&
-        value >= -MAX_INT4
+    : isIntInRange(value, 32)
       ? raw`cast(${value} as integer)`
-      : raw`cast(${value} as numeric)`;
+      : isIntInRange(value, 64)
+        ? raw`cast(${value} as bigint)`
+        : raw`cast(${value} as numeric)`;
 
 interface PrismaFns {
   and: () => { returnType: { codecId: string } };
@@ -73,7 +86,10 @@ export const getExpressionRuleProcessorPrismaORM =
       ? { ...defaultPrismaORMSerializers, ...serializers }
       : defaultPrismaORMSerializers;
     const expr = getRuleExpressions(rule, opts);
-    if (!expr || (!expr.lhs && !expr.rhs)) return defaultRuleProcessorPrismaORM(rule, opts);
+    // Match modes are not supported; stock processor omits them
+    if (!expr || (!expr.lhs && !expr.rhs) || processMatchMode(rule) !== null) {
+      return defaultRuleProcessorPrismaORM(rule, opts);
+    }
 
     const { prismaModel: model, prismaFns } = (opts.context ?? {}) as {
       prismaModel?: Record<string, unknown>;
@@ -113,8 +129,10 @@ export const getExpressionRuleProcessorPrismaORM =
 
     if (betweenExpr) {
       if (!expr.rhs || !expr.rhs2) return undefined;
-      const from = serializePrismaORM(expr.rhs, serial, ctx, opts);
-      const to = serializePrismaORM(expr.rhs2, serial, ctx, opts);
+      // Plain bounds were already parsed as a pair, so don't parse them individually
+      const boundOpts = rule.valueSource === 'expression' ? opts : { ...opts, parseNumbers: false };
+      const from = serializePrismaORM(expr.rhs, serial, ctx, boundOpts);
+      const to = serializePrismaORM(expr.rhs2, serial, ctx, boundOpts);
       return operator === 'notbetween'
         ? raw`${lhs} not between ${from} and ${to}`
         : raw`${lhs} between ${from} and ${to}`;
@@ -124,10 +142,12 @@ export const getExpressionRuleProcessorPrismaORM =
       ? serializePrismaORM(expr.rhs, serial, ctx, opts)
       : rule.valueSource === 'field'
         ? model[rule.value]
-        : bindValue(
-            shouldRenderAsNumber(rule.value, opts.parseNumbers)
-              ? parseNumber(rule.value, { parseNumbers: opts.parseNumbers })
-              : rule.value
-          );
+        : opts.escapeLikeWildcards && LIKE_OPERATORS.has(operator)
+          ? `${rule.value}`.replaceAll(/[\\%_]/g, String.raw`\$&`)
+          : bindValue(
+              shouldRenderAsNumber(rule.value, opts.parseNumbers)
+                ? parseNumber(rule.value, { parseNumbers: opts.parseNumbers })
+                : rule.value
+            );
     return compare(raw, lhs, rhs);
   };

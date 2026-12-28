@@ -1,4 +1,4 @@
-import type { RuleGroupType, RuleType } from '@react-querybuilder/core';
+import type { FormatQueryOptions, RuleGroupType, RuleType } from '@react-querybuilder/core';
 import { formatQuery } from '@react-querybuilder/core';
 import * as dz from 'drizzle-orm';
 import { integer, pgTable, text } from 'drizzle-orm/pg-core';
@@ -417,10 +417,11 @@ describe('Prisma ORM processor', () => {
   const pq = (
     rule: RuleType,
     codecId = 'sqlite/bool@1',
-    ruleProcessor = expressionRuleProcessorPrismaORM
+    ruleProcessor = expressionRuleProcessorPrismaORM,
+    options: FormatQueryOptions = {}
   ) =>
     (
-      formatQuery(group(rule), { format: 'prisma_orm', ruleProcessor })(model, {
+      formatQuery(group(rule), { ...options, format: 'prisma_orm', ruleProcessor })(model, {
         fns: getFns(codecId),
       }) as Fragment
     ).sql;
@@ -449,6 +450,21 @@ describe('Prisma ORM processor', () => {
     expect(pq(rule('doesNotEndWith'))).toBe(`a not like ('%' || $x)`);
   });
 
+  it('escapes `like` wildcards in plain values', () => {
+    const esc = (rule: RuleType) => pq(rule, undefined, undefined, { escapeLikeWildcards: true });
+    const plain = { operator: 'contains', value: String.raw`5%\_` };
+    const lhs = field('a');
+    expect(esc(exprRule(plain, { lhs }))).toBe(String.raw`a like ('%' || $5\%\\\_ || '%')`);
+    expect(pq(exprRule(plain, { lhs }))).toBe(String.raw`a like ('%' || $5%\_ || '%')`);
+    expect(esc(exprRule({ ...plain, operator: '=' }, { lhs }))).toBe(String.raw`a = $5%\_`);
+    expect(esc(exprRule({ ...plain, value: 'b_c', valueSource: 'field' }, { lhs }))).toBe(
+      `a like ('%' || b_c || '%')`
+    );
+    expect(esc(exprRule({ operator: 'contains' }, { lhs, rhs: value('%') }))).toBe(
+      `a like ('%' || $% || '%')`
+    );
+  });
+
   it('serializes unary and between operators', () => {
     const lhs = fn('abs', field('a'));
     const range = { rhs: value(1), rhs2: field('b') };
@@ -463,6 +479,21 @@ describe('Prisma ORM processor', () => {
     expect(pq(exprRule({ operator: 'between' }, { lhs, rhs: value(1) }))).toBe('');
   });
 
+  it('only parses plain between bounds if both are numeric', () => {
+    const between = (v: unknown) =>
+      pq(exprRule({ operator: 'between', value: v }, { lhs: field('a') }), 'pg/bool@1', undefined, {
+        parseNumbers: true,
+      });
+    expect(between(['10', 'x'])).toBe('a between $10 and $x');
+    expect(between(['10', '20'])).toBe('a between cast($10 as integer) and cast($20 as integer)');
+    const rhs = { rhs: value('10'), rhs2: value('x') };
+    expect(
+      pq(exprRule({ field: 'a', operator: 'between' }, rhs), 'pg/bool@1', undefined, {
+        parseNumbers: true,
+      })
+    ).toBe('a between cast($10 as integer) and $x');
+  });
+
   it('casts numbers for PostgreSQL only', () => {
     const rule = (v: unknown) => exprRule({ field: 'a', operator: '=' }, { rhs: value(v) });
     expect(pq(rule(1.5))).toBe('a = $1.5');
@@ -470,8 +501,14 @@ describe('Prisma ORM processor', () => {
     expect(pg(1.5)).toBe('a = cast($1.5 as numeric)');
     expect(pg(2)).toBe('a = cast($2 as integer)');
     expect(pg(2n)).toBe('a = cast($2 as integer)');
-    expect(pg(3_000_000_000)).toBe('a = cast($3000000000 as numeric)');
-    expect(pg(-3_000_000_000n)).toBe('a = cast($-3000000000 as numeric)');
+    expect(pg(2_147_483_647)).toBe('a = cast($2147483647 as integer)');
+    expect(pg(-2_147_483_648)).toBe('a = cast($-2147483648 as integer)');
+    expect(pg(2_147_483_648)).toBe('a = cast($2147483648 as bigint)');
+    expect(pg(-3_000_000_000n)).toBe('a = cast($-3000000000 as bigint)');
+    expect(pg(2n ** 63n - 1n)).toBe('a = cast($9223372036854775807 as bigint)');
+    expect(pg(-(2n ** 63n))).toBe('a = cast($-9223372036854775808 as bigint)');
+    expect(pg(2n ** 63n)).toBe('a = cast($9223372036854775808 as numeric)');
+    expect(pg(2 ** 63)).toBe('a = cast($9223372036854776000 as numeric)');
     expect(pg('x')).toBe('a = $x');
   });
 
@@ -495,6 +532,11 @@ describe('Prisma ORM processor', () => {
     const rule = exprRule({ operator: '=', value: 'x' }, { lhs: fn('soundex', field('a')) });
     expect(pq(rule, undefined, ruleProcessor)).toBe('soundex(a) = $x');
     expect(pq(rule)).toBe('');
+  });
+
+  it('omits match mode rules', () => {
+    const rule = { operator: '=', value: group(), match: { mode: 'some' as const } };
+    expect(pq(exprRule(rule, { lhs: field('a') }))).toBe('');
   });
 
   it('omits rules with invalid expressions', () => {

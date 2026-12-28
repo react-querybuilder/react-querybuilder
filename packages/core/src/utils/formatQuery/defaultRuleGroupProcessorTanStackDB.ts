@@ -2,6 +2,7 @@ import type { RuleGroupProcessor, RuleGroupType } from '../../types';
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
+import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
 import type { TanStackDbWhereCallback, TsDbExpression, TsDbOperators } from './tanStackDbTypes.ts';
 
@@ -92,7 +93,7 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
       const ruleGroupExpr =
         processedRules.length === 1
           ? processedRules[0]
-          : rg.combinator === 'or'
+          : lc(rg.combinator) === 'or'
             ? or(...(processedRules as Parameters<typeof or>))
             : and(...(processedRules as Parameters<typeof and>));
 

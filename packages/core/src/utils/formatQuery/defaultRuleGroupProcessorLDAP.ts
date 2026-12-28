@@ -2,6 +2,7 @@ import type { RuleGroupProcessor, RuleGroupType } from '../../types';
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
+import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
 
 /**
@@ -64,7 +65,7 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
     const [notPrefix, notSuffix] = rg.not ? ['(!', ')'] : ['', ''];
     const [prefix, suffix] =
       rules.length > 1
-        ? [`${notPrefix}(${rg.combinator === 'or' ? '|' : '&'}`, `)${notSuffix}`]
+        ? [`${notPrefix}(${lc(rg.combinator) === 'or' ? '|' : '&'}`, `)${notSuffix}`]
         : [notPrefix, notSuffix];
 
     return expression ? `${prefix}${expression}${suffix}` : fallbackExpression;

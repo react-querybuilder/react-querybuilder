@@ -1,4 +1,9 @@
-import type { FullField, RuleGroupType, RuleType } from '@react-querybuilder/core';
+import type {
+  FullField,
+  RuleGroupType,
+  RuleType,
+  ValueProcessorOptions,
+} from '@react-querybuilder/core';
 import { formatQuery } from '@react-querybuilder/core';
 import { dateLibraryFunctions, fields } from '../dbqueryTestUtils';
 import { getDatetimeRuleProcessorChroma } from '../getDatetimeRuleProcessorChroma';
@@ -240,8 +245,14 @@ describe('prisma_orm', () => {
   const echo = (...args: unknown[]) => args;
   const prismaFns = { and: echo, or: echo };
 
-  const run = (rule: RuleType, codecId?: string, datatype = 'date') =>
+  const run = (
+    rule: RuleType,
+    codecId?: string,
+    datatype = 'date',
+    options: ValueProcessorOptions = {}
+  ) =>
     ruleProcessor(rule, {
+      ...options,
       fieldData: { name: 'd', value: 'd', label: 'd', datatype },
       context: {
         prismaFns,
@@ -251,6 +262,7 @@ describe('prisma_orm', () => {
             eq: (v: unknown) => v,
             gte: (v: unknown) => v,
             lte: (v: unknown) => v,
+            in: (v: unknown) => v,
           },
         },
       },
@@ -273,6 +285,26 @@ describe('prisma_orm', () => {
   test('orders between operands', () => {
     const rule = { field: 'd', operator: 'between', value: ['1969-01-01', '1957-01-01'] };
     expect(run(rule, 'pg/date-string@1')).toEqual(['1957-01-01', '1969-01-01']);
+    expect(run(rule, 'pg/date-string@1', 'date', { preserveValueOrder: true })).toEqual(rule.value);
+  });
+
+  test('converts each date in a comma-separated list', () => {
+    const dates = ['1957-01-01', '1969-01-01'].map(d => apiFns.toDate(d));
+    for (const operator of ['between', 'in']) {
+      const rule = { field: 'd', operator, value: '1957-01-01, 1969-01-01' };
+      expect(run(rule, 'pg/timestamptz-date@1')).toEqual(dates);
+      expect(run(rule, 'pg/date-string@1')).toEqual(['1957-01-01', '1969-01-01']);
+    }
+  });
+
+  test('does not pass impossible dates through', () => {
+    expect(run(eq('2024-02-29 '), 'pg/date-string@1')).toBe('2024-02-29');
+    expect(run(eq('2024-02-30'), 'pg/date-string@1')).toBe(
+      apiFns.toISOStringDateOnly('2024-02-30') || '2024-02-30'
+    );
+    expect(run(eq('2024-13-01'), 'pg/date-string@1')).toBe(
+      apiFns.toISOStringDateOnly('2024-13-01') || '2024-13-01'
+    );
   });
 
   test('keeps an unparseable value as-is', () => {

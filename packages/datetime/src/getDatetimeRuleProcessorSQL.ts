@@ -241,9 +241,10 @@ export const getDatetimeRuleProcessorSQL =
         {
           if (valueAsDateArray.length < 2) return '';
           const [first, second] = valueAsDateArray;
-          const orderedArray = apiFns.isBefore(first[0], second[0])
-            ? [first, second]
-            : [second, first];
+          const orderedArray =
+            opts.preserveValueOrder || apiFns.isBefore(first[0], second[0])
+              ? [first, second]
+              : [second, first];
           finalValue = orderedArray
             .map(([originalValue, value]) =>
               valueProcessor(

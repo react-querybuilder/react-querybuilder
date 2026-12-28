@@ -8,6 +8,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
+import { normalizeCombinator } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "jsonlogic" format.
@@ -71,7 +72,9 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
       return false;
     }
 
-    const jsonRuleGroup: RQBJsonLogic = { [rg.combinator]: processedRules } as {
+    const jsonRuleGroup: RQBJsonLogic = {
+      [normalizeCombinator(rg.combinator)]: processedRules,
+    } as {
       [k in DefaultCombinatorName]: [RQBJsonLogic, RQBJsonLogic, ...RQBJsonLogic[]];
     };
 

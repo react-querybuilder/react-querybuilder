@@ -3,6 +3,7 @@ import type { RuleGroupProcessor, RuleGroupType } from '../../types';
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
+import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
 
 /**
@@ -108,7 +109,7 @@ export const defaultRuleGroupProcessorDrizzle: RuleGroupProcessor<DrizzleWhereCa
       }
 
       const ruleGroupSQL: SQL | undefined =
-        rg.combinator === 'or' ? or(...processedRules)! : and(...processedRules)!;
+        lc(rg.combinator) === 'or' ? or(...processedRules)! : and(...processedRules)!;
 
       return rg.not ? not(ruleGroupSQL) : ruleGroupSQL;
     };

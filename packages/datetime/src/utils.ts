@@ -122,10 +122,11 @@ export const resolveDatetimeOperator = (...[rule, opts]: Parameters<RuleProcesso
  * (e.g. "parameterized", "spel", "ldap", "gremlin", "prisma", "prisma_orm", "sequelize",
  * "drizzle", "tanstack_db"). Relative values are materialized to concrete dates (these formats have
  * no symbolic relative form), and `between`/`notBetween` operands are ordered
- * chronologically (defaults can't reorder non-numeric date operands). When `asDate` is
- * set, each valid value is converted to a `Date` (for object-based formats); otherwise
- * the materialized ISO 8601 strings are passed through. The resolved `operator` (after
- * any `relativeOperatorMap` mapping) is returned alongside the prepared `value`.
+ * chronologically unless `preserveValueOrder` is set (defaults can't reorder non-numeric
+ * date operands). When `asDate` is set, each valid value is converted to a `Date` (for
+ * object-based formats); otherwise the materialized ISO 8601 strings are passed through. The
+ * resolved `operator` (after any `relativeOperatorMap` mapping) is returned alongside the
+ * prepared `value`.
  */
 export const materializeForExport = (
   apiFns: RQBDateTimeLibraryAPI,
@@ -137,12 +138,12 @@ export const materializeForExport = (
   const materialized = materializeRelativeValues(apiFns, rule.value, opts);
 
   let prepared = materialized;
-  if (Array.isArray(materialized) && materialized.length >= 2) {
+  if (!opts?.preserveValueOrder && Array.isArray(materialized) && materialized.length >= 2) {
     const opLC = operator.toLowerCase();
     if (opLC === 'between' || opLC === 'notbetween') {
       const first = apiFns.toDate(materialized[0] as string | Date);
       const second = apiFns.toDate(materialized[1] as string | Date);
-      if (apiFns.isValid(first) && apiFns.isValid(second) && !apiFns.isBefore(first, second)) {
+      if (apiFns.isValid(first) && apiFns.isValid(second) && apiFns.isBefore(second, first)) {
         prepared = [materialized[1], materialized[0], ...materialized.slice(2)];
       }
     }

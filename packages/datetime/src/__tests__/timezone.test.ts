@@ -67,6 +67,10 @@ for (const [tz, offset] of Object.entries(timeZones)) {
         });
 
         // Third-party libs resolve skipped local days to the next day; JS Date keeps the input
+        test('prisma_orm keeps date-only strings on a skipped local day', () => {
+          expect(r.skippedDayPrismaORM).toEqual(['2011-12-30', ['2011-12-30', '2011-12-31']]);
+        });
+
         if (libName === 'JS Date') {
           test('keeps date-only string on a skipped local day', () => {
             expect(r.skippedDay).toBe('2011-12-30');
