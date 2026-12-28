@@ -23,6 +23,8 @@ export interface ParseGremlinOptions extends Pick<
  * Accepts a full Gremlin traversal or a chain of `.has()` steps.
  * Pattern steps (`.hasLabel()`, `.out()`, `.in()`, `.both()`, `.as()`) are
  * consumed but discarded — only `.has()` filter predicates are returned.
+ * `.and()`, `.or()`, and `.not()` steps become groups. An `.or()` or `.not()` step is
+ * ignored if any part of its arguments can't be represented.
  *
  * @example
  * ```ts
@@ -53,19 +55,73 @@ export function parseGremlin(
   const trimmed = gremlin.trim();
   if (!trimmed) return { combinator: 'and', rules: [] };
 
+  const { group } = parseGremlinTraversal(trimmed, options);
+  const rules = filterRulesByFields(group.rules, options);
+  return rules.length > 0 ? { ...group, rules } : { combinator: 'and', rules };
+}
+
+interface ParsedTraversal {
+  group: DefaultRuleGroupType;
+  /** `false` if any step was omitted from `group`. */
+  complete: boolean;
+}
+
+/**
+ * Parses the steps of a traversal into a group. A lone nested group is returned as is.
+ * `nested` traversals are the arguments of `and()`, `or()`, and `not()`.
+ */
+const parseGremlinTraversal = (
+  traversal: string,
+  options: ParseGremlinOptions,
+  nested = false
+): ParsedTraversal => {
+  const steps = tokenizeGremlinSteps(traversal);
+  // Infix or() — the steps on either side of it are alternatives
+  if (nested && steps.some(step => /^or\(\s*\)$/.test(step))) {
+    return { group: { combinator: 'and', rules: [] }, complete: false };
+  }
+
   const rules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
-  const steps = tokenizeGremlinSteps(trimmed);
+  let complete = true;
 
   for (const step of steps) {
-    // Skip pattern steps — only extract filter predicates
-    // .hasLabel('Label') — pattern step, skip
-    if (step.startsWith('hasLabel(')) continue;
-    // .as('alias') — pattern step, skip
-    if (step.startsWith('as(')) continue;
-    // .out('edge'), .in('edge'), .both('edge') — pattern step, skip
-    if (/^(out|in|both)\(/.test(step)) continue;
-    // .V(), .E() — traversal source, skip
-    if (/^[VE]\(/.test(step)) continue;
+    // Start of an anonymous traversal
+    if (step === '__') continue;
+
+    // .and(...), .or(...), .not(...) — anonymous traversals as arguments
+    const compoundMatch = step.match(/^(and|or|not)\(([\s\S]*)\)$/);
+    if (compoundMatch) {
+      const [, stepName, args] = compoundMatch;
+      const parsedArgs = splitTopLevel(args, ',').map(arg =>
+        parseGremlinTraversal(arg, options, true)
+      );
+      if (parsedArgs.length === 0) {
+        complete = false;
+        continue;
+      }
+
+      const groups = parsedArgs.map(p => p.group).filter(g => g.rules.length > 0);
+      if (groups.length < parsedArgs.length || parsedArgs.some(p => !p.complete)) {
+        complete = false;
+        // Omitting part of an or() or not() would exclude valid results
+        if (stepName !== 'and' || groups.length === 0) continue;
+      }
+
+      if (stepName === 'not') {
+        const [group] = groups;
+        rules.push(
+          group.not
+            ? { combinator: 'and', not: true, rules: [group] }
+            : { combinator: group.combinator, not: true, rules: group.rules }
+        );
+      } else {
+        rules.push({
+          combinator: stepName as 'and' | 'or',
+          rules: groups.map(unwrapSingleRule),
+        });
+      }
+      continue;
+    }
 
     // .hasNot('prop') — null check
     const hasNotMatch = step.match(/^hasNot\('((?:[^'\\]|\\.)+)'\)$/);
@@ -96,13 +152,27 @@ export function parseGremlin(
       const parsed = parseGremlinPredicate(unescape(prop), rawValue.trim(), options);
       if (parsed) {
         rules.push(parsed);
+      } else {
+        complete = false;
       }
       continue;
     }
+
+    // Anything else (.hasLabel(), .out(), .as(), etc.) is omitted
+    complete = false;
+    // Within an argument, later steps may no longer apply to the current vertex
+    if (nested && !/^(?:has|hasLabel|as|identity)\(/.test(step)) break;
   }
 
-  return { combinator: 'and', rules: filterRulesByFields(rules, options) };
-}
+  return {
+    group: rules.length === 1 && 'rules' in rules[0] ? rules[0] : { combinator: 'and', rules },
+    complete,
+  };
+};
+
+/** Returns the only member of a non-negated group, or the group itself. */
+const unwrapSingleRule = (group: DefaultRuleGroupType) =>
+  group.rules.length === 1 && !group.not ? group.rules[0] : group;
 
 /** Tokenizes a Gremlin traversal string into individual step strings. */
 const tokenizeGremlinSteps = (gremlin: string): string[] => {
@@ -179,10 +249,14 @@ const parseGremlinPredicate = (
   }
 
   // Predicate functions: gt(), lt(), gte(), lte(), neq(), within(), without(), between(), outside()
-  const predicateMatch = rawValue.match(/^(\w+)\((.+)\)$/);
+  // (`P.`/`TextP.` optional)
+  const predicateMatch = rawValue.match(/^(?:(?:P|TextP)\.)?(\w+)\((.+)\)$/);
   if (predicateMatch) {
     const [, predName, args] = predicateMatch;
-    const parsedArgs = parseGremlinArgs(args);
+    const rawArgs = splitTopLevel(args, ',');
+    // Composed predicates, traversals, function calls, etc. can't be represented
+    if (!rawArgs.every(isGremlinLiteral)) return null;
+    const parsedArgs = rawArgs.map(parseGremlinLiteral);
 
     switch (predName) {
       case 'gt':
@@ -232,21 +306,26 @@ const parseGremlinPredicate = (
     }
   }
 
+  if (!isGremlinLiteral(rawValue)) return null;
+
   // Plain value — equality
   return { field: prop, operator: '=', value: parseGremlinLiteral(rawValue) } as DefaultRuleType;
 };
 
-/** Parses a comma-separated argument list. */
-const parseGremlinArgs = (args: string): unknown[] =>
-  splitTopLevel(args, ',').map(parseGremlinLiteral);
+/** Parses a number w/ optional type suffix (e.g. `30L`, `1.5d`); `NaN` if invalid. */
+const parseGremlinNumber = (raw: string) =>
+  Number(/^[+-]?[\d.]+(?:e[+-]?\d+)?[bsnilfdm]$/i.test(raw) ? raw.slice(0, -1) : raw);
 
-/** Parses a Gremlin literal value. */
+/** Tests for a single quoted string, number, boolean, or `null`. */
+const isGremlinLiteral = (raw: string) =>
+  /^(?:'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|true|false|null)$/.test(raw) ||
+  !Number.isNaN(parseGremlinNumber(raw));
+
+/** Parses a Gremlin literal value (see {@link isGremlinLiteral}). */
 const parseGremlinLiteral = (raw: string): unknown => {
   if (/^'[\s\S]*'$|^"[\s\S]*"$/.test(raw)) return unescape(raw.slice(1, -1));
   if (raw === 'null') return null;
   if (raw === 'true') return true;
   if (raw === 'false') return false;
-  const num = Number(raw);
-  if (!Number.isNaN(num)) return num;
-  return raw;
+  return parseGremlinNumber(raw);
 };

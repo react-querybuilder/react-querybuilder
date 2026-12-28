@@ -77,6 +77,64 @@ describe('parseGremlin', () => {
     expect(rule.value).toEqual([25, 65]);
   });
 
+  it('parses predicates qualified with their class', () => {
+    expect(
+      parseGremlin(".has('a', P.gt(1)).has('b', P.within(1, 2)).has('c', TextP.containing('x'))")
+        .rules
+    ).toEqual([
+      { field: 'a', operator: '>', value: 1 },
+      { field: 'b', operator: 'in', value: [1, 2] },
+      { field: 'c', operator: 'contains', value: 'x' },
+    ]);
+  });
+
+  it('ignores values that are not literals', () => {
+    for (const value of [
+      'gt(1).and(lt(5))',
+      'P.gt(1).or(P.lt(5))',
+      'gt(foo(1))',
+      'foo(1)',
+      'P.not(within(1, 2))',
+      "__.out('knows')",
+      "'b', 1",
+      '1 + 2',
+      'limit',
+      '[1, 2]',
+      '1.2.3d',
+      'P.gt(limit)',
+      'within(1, limit)',
+    ]) {
+      expect(parseGremlin(`.has('a', ${value}).has('c', 3)`).rules).toEqual([
+        { field: 'c', operator: '=', value: 3 },
+      ]);
+    }
+    for (const value of ['P.gt(30)', '1 + 2', 'limit']) {
+      expect(parseGremlin(`.has('a', '${value}')`).rules).toEqual([
+        { field: 'a', operator: '=', value },
+      ]);
+    }
+  });
+
+  it('parses bare literals', () => {
+    const literals: [string, unknown][] = [
+      ['true', true],
+      ['false', false],
+      ['null', null],
+      ['-1.5', -1.5],
+      ['1e3', 1000],
+      ['30L', 30],
+      ['1.5d', 1.5],
+      ['-2e3f', -2000],
+    ];
+
+    for (const [literal, value] of literals) {
+      expect(parseGremlin(`.has('a', ${literal}).has('a', neq(${literal}))`).rules).toEqual([
+        { field: 'a', operator: '=', value },
+        { field: 'a', operator: '!=', value },
+      ]);
+    }
+  });
+
   it('parses hasNot (null check)', () => {
     const result = parseGremlin("g.V().hasNot('email')");
     const rule = result.rules[0] as DefaultRuleType;
@@ -179,5 +237,118 @@ describe('quote/escape-aware parsing (#1135)', () => {
     expect(parseGremlin(`.has('s', within("a,b", 'c'))`).rules).toEqual([
       { field: 's', operator: 'in', value: ['a,b', 'c'] },
     ]);
+  });
+});
+
+describe('compound steps', () => {
+  const a = { field: 'a', operator: '=', value: 1 };
+  const b = { field: 'b', operator: '=', value: 2 };
+  const c = { field: 'c', operator: '=', value: 3 };
+
+  it('parses and(), or(), and not()', () => {
+    expect(parseGremlin("g.V().or(__.has('a', 1), __.has('b', 2))")).toEqual({
+      combinator: 'or',
+      rules: [a, b],
+    });
+    expect(parseGremlin(".has('a', 1).or(__.has('b', 2), __.has('c', 3))")).toEqual({
+      combinator: 'and',
+      rules: [a, { combinator: 'or', rules: [b, c] }],
+    });
+    expect(parseGremlin(".and(__.has('a', 1), __.or(__.has('b', 2), __.has('c', 3)))")).toEqual({
+      combinator: 'and',
+      rules: [a, { combinator: 'or', rules: [b, c] }],
+    });
+    expect(parseGremlin(".not(__.has('a', 1))")).toEqual({
+      combinator: 'and',
+      not: true,
+      rules: [a],
+    });
+    expect(parseGremlin(".not(__.not(__.has('a', 1)))")).toEqual({
+      combinator: 'and',
+      not: true,
+      rules: [{ combinator: 'and', not: true, rules: [a] }],
+    });
+  });
+
+  it('groups chained steps within an argument', () => {
+    expect(parseGremlin(".or(has('a', 1).has('b', 2), has('c', 3))")).toEqual({
+      combinator: 'or',
+      rules: [{ combinator: 'and', rules: [a, b] }, c],
+    });
+  });
+
+  it('ignores arguments without filters', () => {
+    expect(parseGremlin(".has('a', 1).or(__.out('knows')).not()")).toEqual({
+      combinator: 'and',
+      rules: [a],
+    });
+  });
+
+  it('ignores or() and not() steps that are only partially supported', () => {
+    for (const step of [
+      "or(__.has('a', 1), __.out('knows'))",
+      "or(__.has('a', 1), __.out('knows').has('b', 2))",
+      "or(__.has('a', 1), __.hasLabel('Person').has('b', 2))",
+      "or(__.has('a', 1), __.and(__.has('b', 2), __.out('knows')))",
+      "or(__.has('a', 1), __.has('b', 2).or().has('b', 3))",
+      "or(__.has('a', 1), __)",
+      "not(__.hasLabel('Person').has('a', 1))",
+      "not(__.has('a', 1).as('x'))",
+      "not(__.has('a', 1).dedup())",
+      "not(__.has('a', 1).has('b', unknown(2)))",
+      "or(__.has('a', 1), __.has('b', gt(1).and(lt(5))))",
+      "or(__.has('a', 1), __.has('b', 1 + 2))",
+      "not(__.has('a', P.gt(limit)))",
+      "or(__.has('a', 1), __.identity().has('b', 2))",
+      "not(__.has('a', 1).or().has('b', 2))",
+      "not(__.has('a', 1).and().has('b', 2))",
+      "not(__.and(__.has('a', 1), __.out('knows')))",
+    ]) {
+      expect(parseGremlin(`.has('c', 3).${step}`)).toEqual({ combinator: 'and', rules: [c] });
+    }
+  });
+
+  it('keeps the supported parts of and()', () => {
+    for (const step of [
+      "and(__.has('a', 1), __.has('b', 2), __.out('knows'))",
+      "and(__.has('a', 1), __.hasLabel('Person').has('b', 2))",
+      "and(__.has('a', 1), __.has('b', 2).out('knows').has('c', 3))",
+      "and(__.has('a', 1), __.identity().has('b', 2))",
+      "and(__.has('a', 1), __.has('b', 2), __.or(__.has('c', 3), __.out('knows')))",
+      "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).or().has('c', 4))",
+      "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).dedup().or().has('c', 4))",
+      "and(__.has('a', 1), __.has('b', 2), __.has('c', 3).out('knows').or().has('c', 4))",
+      "and(__.has('a', 1), __.has('b', 2).dedup().has('c', 3))",
+    ]) {
+      expect(parseGremlin(`.${step}`)).toEqual({ combinator: 'and', rules: [a, b] });
+    }
+  });
+
+  it('resets the root group if all rules are filtered out', () => {
+    const fields = [{ name: 'z', label: 'z' }];
+    for (const query of [".not(__.has('a', 1))", ".or(__.has('a', 1), __.has('b', 2))"]) {
+      expect(parseGremlin(query, { fields })).toEqual({ combinator: 'and', rules: [] });
+    }
+  });
+
+  it('applies the fields option to nested rules', () => {
+    expect(
+      parseGremlin(".has('a', 1).or(__.has('b', 2), __.has('c', 3))", {
+        fields: [
+          { name: 'a', label: 'a' },
+          { name: 'b', label: 'b' },
+        ],
+      })
+    ).toEqual({ combinator: 'and', rules: [a, { combinator: 'or', rules: [b] }] });
+  });
+
+  it('round-trips nested groups', () => {
+    for (const query of [
+      { combinator: 'or', rules: [a, b] },
+      { combinator: 'or', not: true, rules: [a, { combinator: 'and', rules: [b, c] }] },
+      { combinator: 'and', rules: [a, { combinator: 'or', not: true, rules: [b, c] }] },
+    ]) {
+      expect(parseGremlin(formatQuery(query, 'gremlin'))).toEqual(query);
+    }
   });
 });
