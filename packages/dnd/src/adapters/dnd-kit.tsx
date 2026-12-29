@@ -8,6 +8,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
+import { pathsAreEqual } from 'react-querybuilder';
 import type {
   AdapterUseInlineCombinatorDnDResult,
   AdapterUseRuleDnDResult,
@@ -183,6 +184,12 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         if (!currentPreview || !updateWhileDragging) return;
 
         const last = lastTargetRef.current;
+        // The preview can end up under a stationary pointer. Don't drop onto it.
+        if (
+          last?.targetType === 'inlineCombinator' &&
+          pathsAreEqual(currentPreview.previewPath, targetPath)
+        )
+          return;
         if (
           last &&
           last.quadrant === quadrant &&
@@ -329,10 +336,9 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         // v8 ignore next
         const clientY = initialY + (delta?.y ?? 0);
 
-        // For rule groups, always use 'upper' (insert as first child).
-        // For rules, use quadrant detection on the droppable's rect.
+        // Only rules have distinct insertion points above and below the target.
         let quadrant: 'upper' | 'lower' | null;
-        if (targetType === 'ruleGroup') {
+        if (targetType !== 'rule') {
           quadrant = 'upper';
         } else {
           // over.rect is the droppable container's bounding rect from dnd-kit

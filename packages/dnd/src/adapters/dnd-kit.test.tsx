@@ -1773,6 +1773,31 @@ describe('createDndKitAdapter', () => {
       expect(onQueryChange).not.toHaveBeenCalled();
     });
 
+    it('does not retarget the preview when it lands under a stationary pointer', () => {
+      const { adapter, dispatchQueryFn } = setupUpdateWhileDragging();
+      const group = { id: 'g', combinator: 'or', rules: [query.rules[0]] };
+      const original = { ...query, rules: [group, query.rules[1]] };
+      const schema = mockSchema({ getQuery: () => original, dispatchQuery: dispatchQueryFn });
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+          <QueryBuilder
+            query={original}
+            showCombinatorsBetweenRules
+            enableMountQueryChange={false}
+          />
+        </QueryBuilderDnD>
+      );
+      act(() => capturedHandlers.onDragStart(makeDragStartEvent(schema, [0, 0])));
+      act(() => capturedHandlers.onDragOver(makeDragOverEvent([1], 'inlineCombinator', 120)));
+      const overPreview = makeDragOverEvent([1], 'rule', 139);
+      act(() => capturedHandlers.onDragOver(overPreview));
+      act(() => capturedHandlers.onDragEnd(overPreview));
+      expect(dispatchQueryFn).toHaveBeenCalledWith({
+        ...query,
+        rules: [{ ...group, rules: [] }, query.rules[0], query.rules[1]],
+      });
+    });
+
     it('commits shadow query via dispatchQuery on drop', () => {
       const { adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
 

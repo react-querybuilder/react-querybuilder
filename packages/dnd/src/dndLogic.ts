@@ -146,6 +146,7 @@ export const canDropOnInlineCombinator = ({
   ) {
     return false;
   }
+  if (schema.qbId !== dragging.qbId) return true;
   const parentHoverPath = getParentPath(path);
   const parentItemPath = getParentPath(itemPath);
   const hoverIndex = path.at(-1)!;
@@ -271,7 +272,11 @@ export const handleDrop = ({
   if (!dropResult) return;
 
   const dropEffect = copyModeOverride || isHotkeyPressed(copyModeModifierKey) ? 'copy' : 'move';
-  const groupItems = groupModeOverride || isHotkeyPressed(groupModeModifierKey);
+  // An inline combinator is an insertion point, not an item to group with, even if a
+  // hover timer fired.
+  const groupItems =
+    dropResult.type !== 'inlineCombinator' &&
+    (groupModeOverride || isHotkeyPressed(groupModeModifierKey));
   const destinationPath = getDestinationPath(dropResult, groupItems);
   const isCrossBuilder = schema.qbId !== dropResult.qbId;
 
