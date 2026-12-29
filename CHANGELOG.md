@@ -22,7 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1184] `@react-querybuilder/dnd` fixes:
   - With `updateWhileDragging`, moving over several targets in one drag no longer drops the item in the wrong place, and returning it to its original position restores the original query.
   - With `updateWhileDragging`, dragging no longer affects other query builders within the same `QueryBuilderDnD`. Dropping on a different query builder cancels the drag.
-  - With `updateWhileDragging`, `copyModeModifierKey` and `groupModeModifierKey` are respected. Previously the copy key was ignored and the group key was always <kbd>Ctrl</kbd>.
+  - With `updateWhileDragging`, `copyModeModifierKey` and `groupModeModifierKey` are respected. Previously the copy key was ignored and the group key was always <kbd>Ctrl</kbd>. Pressing or releasing either key right before dropping also takes effect.
+  - With `updateWhileDragging`, dropping on a target rejected by `canDrop` cancels the drag. Previously the last valid preview was applied.
+  - The `copyModeAfterHoverMs` and `groupModeAfterHoverMs` timers restart when moving to a different query builder or (with `@atlaskit/pragmatic-drag-and-drop`) to an inline combinator, and no longer restart when the live preview shifts the current target.
   - The `onDragMove` callback is now called. Previously it was ignored.
   - `computeShadowQuery` returns the correct `previewPath` for nested destinations, independent combinators, and group mode.
   - Dropping on an inline combinator in a different query builder is no longer rejected when its path is close to that of the dragged item.

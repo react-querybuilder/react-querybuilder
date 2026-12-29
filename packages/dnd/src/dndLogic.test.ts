@@ -18,6 +18,7 @@ import {
   getDestinationPath,
   getDragItem,
   handleDrop,
+  isDropVetoed,
 } from './dndLogic';
 
 vi.mock('./isHotkeyPressed', () => ({ isHotkeyPressed: vi.fn(() => false) }));
@@ -733,6 +734,30 @@ describe('handleDrop', () => {
     expect(dispatched.rules).toHaveLength(1);
     expect((dispatched.rules[0] as RuleGroupType).rules).toHaveLength(2);
     expect(actions.onRuleRemove).toHaveBeenCalledWith([0]);
+  });
+});
+// #endregion
+
+// #region isDropVetoed
+describe('isDropVetoed', () => {
+  const canDrop = () => false;
+  const base = {
+    dragging: createDraggedItem({ path: [1] }),
+    dragPreviewState: null,
+    schema: createMockSchema(),
+    hoveringItem: { field: 'f', operator: '=', value: 'v' },
+  };
+
+  it.each([
+    ['another rule', 'rule', [0], true],
+    ['the dragged item', 'rule', [1], false],
+    ['a descendant of the dragged item', 'rule', [1, 0], false],
+    ['the gap before the dragged item', 'inlineCombinator', [1], true],
+    ['the gap after the dragged item', 'inlineCombinator', [2], false],
+    ['a gap within the dragged item', 'inlineCombinator', [1, 1], false],
+  ] as const)('handles %s', (_name, type, path, expected) => {
+    expect(isDropVetoed({ ...base, type, path: [...path], canDrop })).toBe(expected);
+    expect(isDropVetoed({ ...base, type, path: [...path] })).toBe(false);
   });
 });
 // #endregion

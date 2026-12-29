@@ -53,6 +53,25 @@ const hasChangedPreview = (preview?: ValidationPreview | null) =>
 export const isPreviewTarget = (preview: ValidationPreview, targetQbId: unknown): boolean =>
   targetQbId === undefined || targetQbId === preview.qbId;
 
+export const getTargetId = (qbId: string, type: DndDropTargetType, path: Path): string =>
+  `${type}-${qbId}-${path.join('_')}`;
+
+/**
+ * Identifies a hover target for the hover timers. Preview targets are identified by their
+ * original path, since the rendered path can change under a stationary pointer. Returns
+ * `null` for items that exist only in the preview.
+ */
+export const getHoverTargetId = (
+  preview: ValidationPreview | null,
+  qbId: string,
+  type: DndDropTargetType,
+  path: Path
+): string | null => {
+  if (!preview || !isPreviewTarget(preview, qbId)) return getTargetId(qbId, type, path);
+  const resolved = resolveTargetPath(preview.originalQuery, preview.shadowQuery, path, type);
+  return resolved && getTargetId(preview.qbId, type, resolved);
+};
+
 const validationPath = (
   preview: ValidationPreview | null | undefined,
   qbId: string,
@@ -233,6 +252,36 @@ export const canDropOnInlineCombinator = ({
       pathsAreEqual(parentHoverPath, parentItemPath) &&
       hoverIndex === itemIndex - 1)
   );
+};
+
+/**
+ * Determines whether the custom `canDrop` rejects a live preview release target. The dragged
+ * item and its descendants are exempt, since releasing there accepts the visible preview.
+ */
+export const isDropVetoed = ({
+  dragging,
+  type,
+  path: renderedPath,
+  dragPreviewState,
+  schema,
+  canDrop,
+  hoveringItem,
+}: {
+  dragging: DraggedItem;
+  type: DndDropTargetType;
+  path: Path;
+  dragPreviewState: ValidationPreview | null;
+  // oxlint-disable-next-line typescript/no-explicit-any
+  schema: Schema<any, any>;
+  canDrop?: (params: CustomCanDropParams) => boolean;
+  hoveringItem: RuleType | RuleGroupTypeAny;
+}): boolean => {
+  if (typeof canDrop !== 'function') return false;
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, type);
+  if (!path) return false;
+  const itemPath = type === 'inlineCombinator' ? [...getParentPath(path), path.at(-1)! - 1] : path;
+  if (pathsAreEqual(itemPath, dragging.path) || isAncestor(dragging.path, itemPath)) return false;
+  return !canDrop({ dragging, hovering: { ...hoveringItem, path, qbId: schema.qbId } });
 };
 
 // #endregion

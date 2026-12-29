@@ -1941,14 +1941,16 @@ describe('createPragmaticDndAdapter', () => {
       };
       const hover = (type: string, path: number[]) =>
         act(() => monitor.onDrag?.({ source, location: over(type, path) }));
+      const release = (type: string, path: number[]) =>
+        act(() => monitor.onDrop?.({ source, location: over(type, path) }));
       const drop = (type: string, path: number[]) => {
         hover(type, path);
-        act(() => monitor.onDrop?.({ source, location: over(type, path) }));
+        release(type, path);
       };
       act(() => monitor.onDragStart?.({ source }));
       hover('rule', [initial.rules.length - 1]);
 
-      return { drop, hover, setDndProps, onQueryChange };
+      return { drop, hover, release, setDndProps, onQueryChange };
     };
 
     describe('after a changed preview', () => {
@@ -2139,7 +2141,10 @@ describe('createPragmaticDndAdapter', () => {
       });
     });
 
-    const renderTwoBuilders = (updateWhileDragging: boolean) => {
+    const renderTwoBuilders = (
+      updateWhileDragging: boolean,
+      dndProps: Partial<QueryBuilderDndProps> = {}
+    ) => {
       const { mock, adapter } = setupUpdateWhileDragging();
       const other = {
         ...query,
@@ -2152,7 +2157,7 @@ describe('createPragmaticDndAdapter', () => {
       const onSourceChange = vi.fn();
       const onOtherChange = vi.fn();
       render(
-        <QueryBuilderDnD dnd={adapter} updateWhileDragging={updateWhileDragging}>
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging={updateWhileDragging} {...dndProps}>
           <div data-testid="source">
             <QueryBuilder
               query={query}
@@ -2202,6 +2207,192 @@ describe('createPragmaticDndAdapter', () => {
 
       return { start, hover, end, ruleIDs, onSourceChange, onOtherChange };
     };
+
+    describe('hover target identity', () => {
+      const [a, b, z] = query.rules as RuleType[];
+      const h = { ...b, id: 'h' };
+      const k = { ...b, id: 'k' };
+      const p = { id: 'p', combinator: 'and', rules: [b, h] };
+      const q = { id: 'q', combinator: 'and', rules: [k] };
+
+      it('distinguishes targets that share a rendered path', () => {
+        const { hover, drop, onQueryChange } = previewPastLastRule([a, p, q, z]);
+        hover('ruleGroup', []);
+        hover('rule', [1, 0]);
+        // `p` has moved up, so `k` is now at the same path
+        drop('rule', [1, 0]);
+        expect(onQueryChange).toHaveBeenCalledWith(
+          expect.objectContaining({ rules: [p, { ...q, rules: [k, a] }, z] })
+        );
+      });
+
+      it('recognizes the same target at a different rendered path', () => {
+        const onDragMove = vi.fn();
+        const { hover } = previewPastLastRule([a, b, z], { dndProps: { onDragMove } });
+        expect(onDragMove).toHaveBeenCalledTimes(1);
+        hover('rule', [1]);
+        expect(onDragMove).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('mode at release', () => {
+      const [a, b, z] = query.rules as RuleType[];
+      const copyOfA = expect.objectContaining({ field: a.field });
+      const grouped = expect.objectContaining({ rules: [z, a] });
+      const pressAlt = () => fireEvent.keyDown(document, { key: 'Alt', code: 'AltLeft' });
+      const pressCtrl = () => fireEvent.keyDown(document, { key: 'Control', code: 'ControlLeft' });
+      const releaseKeys = () => fireEvent.blur(window);
+      const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        releaseKeys();
+        vi.useRealTimers();
+      });
+
+      it('copies when the key is held before the first hover', () => {
+        const onDragMove = vi.fn();
+        pressAlt();
+        const { release, onQueryChange } = previewPastLastRule([a, b, z], {
+          dndProps: { onDragMove },
+        });
+        expect(onDragMove.mock.lastCall![0].shadowQuery.rules).toEqual([a, b, z, copyOfA]);
+        release('rule', [3]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([a, b, z, copyOfA]);
+      });
+
+      it('moves when the copy key is released after the last hover', () => {
+        pressAlt();
+        const { release, onQueryChange } = previewPastLastRule([a, b, z]);
+        releaseKeys();
+        release('rule', [2]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, z, a]);
+      });
+
+      it('restores the original query when the move would leave the item in place', () => {
+        pressAlt();
+        const { hover, release, onQueryChange } = previewPastLastRule([a, b, z]);
+        hover('ruleGroup', []);
+        releaseKeys();
+        release('ruleGroup', []);
+        expect(onQueryChange).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['copies', pressAlt, [a, b, z, copyOfA]],
+        ['groups', pressCtrl, [b, grouped]],
+      ])('%s when the key is pressed after the last hover', (_name, press, rules) => {
+        const { release, onQueryChange } = previewPastLastRule([a, b, z]);
+        press();
+        release('rule', [1]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual(rules);
+      });
+
+      it.each([
+        ['copies', { copyModeAfterHoverMs: 500 }, [a, b, z, copyOfA]],
+        ['groups', { groupModeAfterHoverMs: 500 }, [b, grouped]],
+      ])('%s when the hover timer fires on the last target', (_name, dndProps, rules) => {
+        const { release, onQueryChange } = previewPastLastRule([a, b, z], { dndProps });
+        wait(500);
+        release('rule', [1]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual(rules);
+      });
+
+      it('ignores a hover timer that fires over the dragged item', () => {
+        const { hover, release, onQueryChange } = previewPastLastRule([a, b, z], {
+          dndProps: { copyModeAfterHoverMs: 500, groupModeAfterHoverMs: 500 },
+        });
+        hover('rule', [2]);
+        wait(500);
+        release('rule', [2]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, z, a]);
+      });
+
+      it('stays in timed copy mode when the copy shifts the target', () => {
+        const onDragMove = vi.fn();
+        const { hover, release, onQueryChange } = previewPastLastRule([a, b, z], {
+          dndProps: { copyModeAfterHoverMs: 500, onDragMove },
+        });
+        wait(500);
+        hover('rule', [1]);
+        expect(onDragMove).toHaveBeenCalledTimes(2);
+        expect(onDragMove.mock.lastCall![0].shadowQuery.rules).toEqual([a, b, z, copyOfA]);
+        // The target at its new path, the new copy, and the target again
+        hover('rule', [2]);
+        hover('rule', [3]);
+        hover('rule', [2]);
+        expect(onDragMove).toHaveBeenCalledTimes(2);
+        // Hovering the source resets the timer, but the visible copy remains
+        hover('rule', [0]);
+        release('rule', [0]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([a, b, z, copyOfA]);
+      });
+
+      it('restarts hover timers at the same path in another query builder', () => {
+        const { start, hover, end, onSourceChange, onOtherChange } = renderTwoBuilders(false, {
+          copyModeAfterHoverMs: 500,
+        });
+        start();
+        hover('source', [1]);
+        wait(300);
+        hover('other', [1]);
+        wait(300);
+        end('other', [1]);
+        expect(onOtherChange).toHaveBeenCalled();
+        // Moved, not copied
+        expect(onSourceChange.mock.lastCall![0].rules).toHaveLength(2);
+      });
+    });
+
+    describe('hover timers at inline combinators', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it.each([
+        ['restarts the timer from the previous target', 300, 5],
+        ['activates copy mode after the full delay', 500, 7],
+      ])('%s', (_name, ms, length) => {
+        const { hover, release, onQueryChange } = previewPastLastRule(query.rules, {
+          independent: true,
+          dndProps: { updateWhileDragging: false, copyModeAfterHoverMs: 500 },
+        });
+        act(() => vi.advanceTimersByTime(300));
+        hover('inlineCombinator', [3]);
+        act(() => vi.advanceTimersByTime(ms));
+        release('inlineCombinator', [3]);
+        // Three rules and two combinators, plus one of each when copied
+        expect(onQueryChange.mock.lastCall![0].rules).toHaveLength(length);
+      });
+    });
+
+    describe('release on a target rejected by canDrop', () => {
+      const [a, b, z] = query.rules as RuleType[];
+      const g = { id: 'g', combinator: 'or', rules: [] };
+      const reject = (id: string) => ({
+        canDrop: ({ hovering }: { hovering: { id?: string } }) => hovering.id !== id,
+      });
+
+      it.each([
+        ['rule', b.id!, 'rule', [0]],
+        ['group', g.id, 'ruleGroup', [1]],
+      ])('cancels on: %s', (_name, id, type, path) => {
+        const { drop, onQueryChange } = previewPastLastRule([a, b, g, z], { dndProps: reject(id) });
+        drop(type, path);
+        expect(onQueryChange).not.toHaveBeenCalled();
+      });
+
+      it('commits the preview when released on the dragged item', () => {
+        const { drop, onQueryChange } = previewPastLastRule([a, b, z], { dndProps: reject(a.id!) });
+        drop('rule', [2]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, z, a]);
+      });
+    });
 
     describe('two query builders in one provider', () => {
       it('previews only in the source builder and cancels when released over the other', () => {

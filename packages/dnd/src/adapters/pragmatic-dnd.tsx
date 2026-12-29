@@ -33,8 +33,12 @@ import {
   canDropOnRule,
   canDropOnRuleGroup,
   getDragItem,
+  getHoverTargetId,
+  getTargetId,
   handleDrop,
+  isDropVetoed,
   isPreviewTarget,
+  resolveTargetPath,
 } from '../dndLogic';
 import type { DragPreviewContextValue } from '../DragPreviewContext';
 import { DragPreviewContext } from '../DragPreviewContext';
@@ -188,45 +192,63 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
     });
     // Track last target to avoid redundant recomputations
     const lastTargetRef = useRef<{
+      id: string;
+      /** Path in the original query */
       targetPath: Path;
       targetType: DndDropTargetType;
       quadrant: 'upper' | 'lower';
       dropEffect: DropEffect;
       groupItems: boolean;
+      timerCopy: boolean;
+      timerGroup: boolean;
     } | null>(null);
 
     const updatePreviewPosition = useCallback(
-      (targetPath: Path, targetType: DndDropTargetType, quadrant: 'upper' | 'lower') => {
+      (renderedPath: Path, targetType: DndDropTargetType, quadrant: 'upper' | 'lower') => {
         const currentPreview = dragPreviewStateRef.current;
         // v8 ignore next
         if (!currentPreview || !updateWhileDragging) return;
 
+        const { originalQuery, shadowQuery } = currentPreview;
+        const targetPath = resolveTargetPath(originalQuery, shadowQuery, renderedPath, targetType);
+        // v8 ignore next -- validators reject preview-only targets first
+        if (!targetPath) return;
+
         const modifierKeys = modifierKeysRef.current!;
-        const dropEffect =
-          timerCopyModeRef.current || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
-        const groupItems = timerGroupModeRef.current || isHotkeyPressed(modifierKeys.group);
+        const timerCopy = timerCopyModeRef.current;
+        const timerGroup = timerGroupModeRef.current;
+        const dropEffect = timerCopy || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
+        const groupItems = timerGroup || isHotkeyPressed(modifierKeys.group);
+        const id = getTargetId(currentPreview.qbId, targetType, targetPath);
 
         // Skip if same target, quadrant, and mode
         const last = lastTargetRef.current;
         if (
           last &&
+          last.id === id &&
           last.quadrant === quadrant &&
           last.dropEffect === dropEffect &&
-          last.groupItems === groupItems &&
-          last.targetType === targetType &&
-          last.targetPath.length === targetPath.length &&
-          last.targetPath.every((v, i) => v === targetPath[i])
+          last.groupItems === groupItems
         ) {
           return;
         }
-        lastTargetRef.current = { targetPath, targetType, quadrant, dropEffect, groupItems };
+        lastTargetRef.current = {
+          id,
+          targetPath,
+          targetType,
+          quadrant,
+          dropEffect,
+          groupItems,
+          timerCopy,
+          timerGroup,
+        };
 
         const result = computeShadowQuery({
-          originalQuery: currentPreview.originalQuery,
-          renderedQuery: currentPreview.shadowQuery,
+          originalQuery,
+          renderedQuery: shadowQuery,
           draggedItem: activeDragItemRef.current!,
           draggedPath: currentPreview.draggedPath,
-          targetPath,
+          targetPath: renderedPath,
           targetType,
           quadrant,
           dropEffect,
@@ -247,7 +269,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           onDragMoveRef.current?.({
             draggedItem: activeDragItemRef.current!,
             shadowQuery: result.shadowQuery,
-            originalQuery: currentPreview.originalQuery,
+            originalQuery,
             previewPath: result.previewPath,
           });
         }
@@ -260,11 +282,45 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       // v8 ignore next
       if (!preview) return;
 
+      const { originalQuery, draggedPath } = preview;
+      let { shadowQuery } = preview;
+
+      // The mode can change after the last hover. A hover timer only counts for the target
+      // that started it.
+      const last = lastTargetRef.current;
+      if (last) {
+        const modifierKeys = modifierKeysRef.current!;
+        const onLast = lastHoverTargetIdRef.current === last.id;
+        const dropEffect =
+          last.timerCopy ||
+          (onLast && timerCopyModeRef.current) ||
+          isHotkeyPressed(modifierKeys.copy)
+            ? 'copy'
+            : 'move';
+        const groupItems =
+          last.timerGroup ||
+          (onLast && timerGroupModeRef.current) ||
+          isHotkeyPressed(modifierKeys.group);
+        if (dropEffect !== last.dropEffect || groupItems !== last.groupItems) {
+          const result = computeShadowQuery({
+            originalQuery,
+            draggedItem: activeDragItemRef.current!,
+            draggedPath,
+            targetPath: last.targetPath,
+            targetType: last.targetType,
+            quadrant: last.quadrant,
+            dropEffect,
+            groupItems,
+          });
+          shadowQuery = result?.shadowQuery ?? originalQuery;
+        }
+      }
+
       // Commit the shadow query as the real query via schema.dispatchQuery.
       // This fires onQueryChange once with the final result.
       const schema = dragSchemaRef.current;
-      if (schema && preview.shadowQuery !== preview.originalQuery) {
-        schema.dispatchQuery(preview.shadowQuery);
+      if (schema && shadowQuery !== originalQuery) {
+        schema.dispatchQuery(shadowQuery);
       }
 
       dragSchemaRef.current = null;
@@ -338,8 +394,13 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
             const targetType = target.data.__rqbType as DndDropTargetType | undefined;
             const targetPath = target.data.__rqbPath as Path | undefined;
             if (targetType && targetPath) {
-              const targetId = `${targetType}-${targetPath.join('_')}`;
-              startHoverTimers(targetId);
+              const targetId = getHoverTargetId(
+                dragPreviewStateRef.current,
+                target.data.__rqbQbId as string,
+                targetType,
+                targetPath
+              );
+              if (targetId) startHoverTimers(targetId);
             }
           } else {
             clearHoverTimers();
@@ -391,20 +452,19 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           const sourceData = source.data;
           const dropTargets = location.current.dropTargets;
 
-          // Capture timer overrides before clearing
-          const copyOverride = timerCopyModeRef.current;
-          const groupOverride = timerGroupModeRef.current;
-          clearHoverTimers();
-
           if (updateWhileDragging && dragPreviewStateRef.current) {
+            const isVetoed = dropTargets[0]?.data.__rqbIsVetoed as
+              | ((item: DraggedItem) => boolean)
+              | undefined;
             if (
               dropTargets.length > 0 &&
-              isPreviewTarget(dragPreviewStateRef.current, dropTargets[0].data.__rqbQbId)
+              isPreviewTarget(dragPreviewStateRef.current, dropTargets[0].data.__rqbQbId) &&
+              !isVetoed?.(dragItem!)
             ) {
               // Dropped on a valid target — commit the shadow query
               commitDrag();
             } else {
-              // Released outside any target — cancel (revert to original)
+              // Released outside any valid target — cancel (revert to original)
               cancelDrag();
             }
           } else if (dragItem && dropTargets.length > 0) {
@@ -426,13 +486,14 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
                 actions: sourceData.__rqbActions as any,
                 copyModeModifierKey: sourceData.__rqbCopyModeModifierKey as string,
                 groupModeModifierKey: sourceData.__rqbGroupModeModifierKey as string,
-                copyModeOverride: copyOverride,
-                groupModeOverride: groupOverride,
+                copyModeOverride: timerCopyModeRef.current,
+                groupModeOverride: timerGroupModeRef.current,
                 onRuleDrop: sourceData.__rqbOnRuleDrop as OnRuleDropCallback | undefined,
               });
             }
           }
 
+          clearHoverTimers();
           activeDragItemRef.current = null;
           setActiveDragItem(null);
         },
@@ -538,6 +599,16 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
                 rule: cp.rule,
               });
             },
+            __rqbIsVetoed: (dragging: DraggedItem) =>
+              isDropVetoed({
+                dragging,
+                type: 'rule',
+                path: paramsRef.current.path,
+                dragPreviewState: paramsRef.current.dragPreviewState,
+                schema: paramsRef.current.schema,
+                canDrop: paramsRef.current.canDrop,
+                hoveringItem: paramsRef.current.rule,
+              }),
             __rqbGetDropResult: () => {
               const cp = paramsRef.current;
               return buildDropResult({
@@ -667,6 +738,16 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
               ruleGroup: cp.ruleGroup,
             });
           },
+          __rqbIsVetoed: (dragging: DraggedItem) =>
+            isDropVetoed({
+              dragging,
+              type: 'ruleGroup',
+              path: paramsRef.current.path,
+              dragPreviewState: paramsRef.current.dragPreviewState,
+              schema: paramsRef.current.schema,
+              canDrop: paramsRef.current.canDrop,
+              hoveringItem: paramsRef.current.ruleGroup,
+            }),
           __rqbGetDropResult: () => {
             const cp = paramsRef.current;
             return buildDropResult({
@@ -768,6 +849,8 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         element: dropEl,
         getData: () => ({
           __rqbType: 'inlineCombinator',
+          __rqbQbId: paramsRef.current.schema.qbId,
+          __rqbPath: paramsRef.current.path,
           __rqbValidate: (dragging: DraggedItem) => {
             const cp = paramsRef.current;
             const hItem = (cp.rules ?? [])[cp.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
