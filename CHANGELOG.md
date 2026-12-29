@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - [#1182] `@react-querybuilder/datetime` rule processors now respect the `preserveValueOrder` option for `between`/`notBetween`. The option has no effect on "jsonlogic", which orders the dates during evaluation.
 - [#1182] `formatQuery` handles `and`/`or` combinators case-insensitively in all formats. Previously `"OR"` was treated as "and" by "drizzle", "ldap", and "tanstack_db", and uppercase combinators produced invalid output for "cel", "cypher", "gql", "sparql", "jsonata", and "jsonlogic".
+- [#1181] `parseGremlin` fixes:
+  - `.and()`, `.or()`, and `.not()` steps are imported as groups (previously ignored, losing the rules within them), so nested, negated, and "or" groups from `formatQuery` round-trip. `.or()` and `.not()` steps are ignored entirely if any part can't be represented.
+  - Predicates prefixed with `P.` or `TextP.` (e.g. `P.gt(30)`) and numbers with type suffixes (e.g. `30L`) are parsed correctly.
+  - Values that aren't literals (e.g. variables or `1 + 2`) are ignored instead of being imported as strings.
 - [#1176] `formatQuery` with the "cel" and "spel" formats no longer quotes number and boolean values in `in`/`notIn` rules when `parseNumbers` isn't set, and "jsonata" no longer quotes boolean values.
 - [#1177] Non-finite values (`NaN` and `±Infinity`, including numeric strings like `"1e999"` when `parseNumbers` is set) no longer produce invalid or misleading output:
   - "cel", "spel", "jsonata", and "sparql" use each language's expression for the value, which `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` can import.
@@ -2815,6 +2819,7 @@ _TL;DR: These are probably not breaking changes._
 [#1177]: https://github.com/react-querybuilder/react-querybuilder/pull/1177
 [#1179]: https://github.com/react-querybuilder/react-querybuilder/pull/1179
 [#1180]: https://github.com/react-querybuilder/react-querybuilder/pull/1180
+[#1181]: https://github.com/react-querybuilder/react-querybuilder/pull/1181
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 
 <!-- #endregion -->
