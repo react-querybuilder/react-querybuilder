@@ -2023,18 +2023,18 @@ describe('createPragmaticDndAdapter', () => {
         expect(last()).toMatchObject({ shadowQuery: { rules: [b, z, a] }, previewPath: [2] });
 
         press(copyKey);
-        hover('rule', [1]);
+        hover('rule', [2]);
         expect(last().shadowQuery.rules).toMatchObject([a, b, z, { field: a.field }]);
         expect(last().previewPath).toEqual([3]);
 
         press(groupKey);
-        hover('rule', [2]);
+        hover('rule', [2, 0]);
         expect(last().shadowQuery.rules).toMatchObject([a, b, { rules: [z, { field: a.field }] }]);
         expect(last().previewPath).toEqual([2, 1]);
 
         fireEvent.blur(window);
         press(groupKey);
-        hover('rule', [2, 0]);
+        hover('rule', [1, 0]);
         expect(last().shadowQuery.rules).toMatchObject([b, { rules: [z, a] }]);
         expect(last().previewPath).toEqual([1, 1]);
       });
@@ -2054,13 +2054,11 @@ describe('createPragmaticDndAdapter', () => {
         const onDragMove = vi.fn();
         const { hover } = previewPastLastRule([a, b, z], { dndProps: { onDragMove } });
         press(['Alt', 'AltLeft']);
-        hover('rule', [1]);
         expect(onDragMove).toHaveBeenCalledTimes(2);
         hover('rule', [3]);
         expect(onDragMove).toHaveBeenCalledTimes(2);
 
         press(['Control', 'ControlLeft']);
-        hover('rule', [2]);
         expect(onDragMove).toHaveBeenCalledTimes(3);
         hover('ruleGroup', [2]);
         expect(onDragMove).toHaveBeenCalledTimes(3);
@@ -2252,6 +2250,37 @@ describe('createPragmaticDndAdapter', () => {
         vi.useRealTimers();
       });
 
+      it('updates the preview when a key changes under a stationary pointer', () => {
+        const onDragMove = vi.fn();
+        const { release, onQueryChange } = previewPastLastRule([a, b, z], {
+          dndProps: { onDragMove },
+        });
+        const ruleCount = () => screen.getAllByTestId(TestID.rule).length;
+        const lastRules = () => onDragMove.mock.lastCall![0].shadowQuery.rules;
+        expect(ruleCount()).toBe(3);
+
+        pressAlt();
+        expect(ruleCount()).toBe(4);
+        expect(lastRules()).toEqual([a, b, z, copyOfA]);
+        // Key repeat
+        pressAlt();
+        expect(onDragMove).toHaveBeenCalledTimes(2);
+
+        fireEvent.keyUp(document, { key: 'Alt', code: 'AltLeft' });
+        expect(ruleCount()).toBe(3);
+        expect(lastRules()).toEqual([b, z, a]);
+
+        pressCtrl();
+        expect(lastRules()).toEqual([b, grouped]);
+        expect(onDragMove).toHaveBeenCalledTimes(4);
+
+        release('rule', [1, 0]);
+        expect(onDragMove).toHaveBeenCalledTimes(4);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, grouped]);
+        pressAlt();
+        expect(onDragMove).toHaveBeenCalledTimes(4);
+      });
+
       it('copies when the key is held before the first hover', () => {
         const onDragMove = vi.fn();
         pressAlt();
@@ -2281,22 +2310,22 @@ describe('createPragmaticDndAdapter', () => {
       });
 
       it.each([
-        ['copies', pressAlt, [a, b, z, copyOfA]],
-        ['groups', pressCtrl, [b, grouped]],
-      ])('%s when the key is pressed after the last hover', (_name, press, rules) => {
+        ['copies', pressAlt, [2], [a, b, z, copyOfA]],
+        ['groups', pressCtrl, [1, 0], [b, grouped]],
+      ])('%s when the key is pressed after the last hover', (_name, press, path, rules) => {
         const { release, onQueryChange } = previewPastLastRule([a, b, z]);
         press();
-        release('rule', [1]);
+        release('rule', path);
         expect(onQueryChange.mock.lastCall![0].rules).toEqual(rules);
       });
 
       it.each([
-        ['copies', { copyModeAfterHoverMs: 500 }, [a, b, z, copyOfA]],
-        ['groups', { groupModeAfterHoverMs: 500 }, [b, grouped]],
-      ])('%s when the hover timer fires on the last target', (_name, dndProps, rules) => {
+        ['copies', { copyModeAfterHoverMs: 500 }, [2], [a, b, z, copyOfA]],
+        ['groups', { groupModeAfterHoverMs: 500 }, [1, 0], [b, grouped]],
+      ])('%s when the hover timer fires on the last target', (_name, dndProps, path, rules) => {
         const { release, onQueryChange } = previewPastLastRule([a, b, z], { dndProps });
         wait(500);
-        release('rule', [1]);
+        release('rule', path);
         expect(onQueryChange.mock.lastCall![0].rules).toEqual(rules);
       });
 
@@ -2331,13 +2360,26 @@ describe('createPragmaticDndAdapter', () => {
         expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, z, a]);
       });
 
+      it.each([
+        ['copy', { copyModeAfterHoverMs: 500 }, [a, b, z, copyOfA]],
+        ['group', { groupModeAfterHoverMs: 500 }, [b, grouped]],
+      ])('updates the preview when the %s timer fires', (_name, dndProps, rules) => {
+        const onDragMove = vi.fn();
+        previewPastLastRule([a, b, z], { dndProps: { ...dndProps, onDragMove } });
+        wait(499);
+        expect(onDragMove).toHaveBeenCalledTimes(1);
+        wait(1);
+        expect(onDragMove).toHaveBeenCalledTimes(2);
+        expect(onDragMove.mock.lastCall![0].shadowQuery.rules).toEqual(rules);
+        expect(screen.getAllByTestId(TestID.rule)).toHaveLength(rules.length === 4 ? 4 : 3);
+      });
+
       it('stays in timed copy mode when the copy shifts the target', () => {
         const onDragMove = vi.fn();
         const { hover, release, onQueryChange } = previewPastLastRule([a, b, z], {
           dndProps: { copyModeAfterHoverMs: 500, onDragMove },
         });
         wait(500);
-        hover('rule', [1]);
         expect(onDragMove).toHaveBeenCalledTimes(2);
         expect(onDragMove.mock.lastCall![0].shadowQuery.rules).toEqual([a, b, z, copyOfA]);
         // The target at its new path, the new copy, and the target again

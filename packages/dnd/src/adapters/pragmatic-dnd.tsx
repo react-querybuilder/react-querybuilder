@@ -286,45 +286,77 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       [updateWhileDragging]
     );
 
+    // The mode can change after the last hover. A hover timer only counts for the target
+    // that started it.
+    const reconcileMode = useCallback((): boolean => {
+      const preview = dragPreviewStateRef.current;
+      const last = lastTargetRef.current;
+      if (!preview || !last) return false;
+
+      const modifierKeys = modifierKeysRef.current!;
+      const onLast = lastHoverTargetIdRef.current === last.id;
+      const timerCopy = last.timerCopy || (onLast && timerCopyModeRef.current);
+      const timerGroup = last.timerGroup || (onLast && timerGroupModeRef.current);
+      const dropEffect = timerCopy || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
+      const groupItems = last.canGroup && (timerGroup || isHotkeyPressed(modifierKeys.group));
+      if (dropEffect === last.dropEffect && groupItems === last.groupItems) return false;
+
+      const { originalQuery, draggedPath } = preview;
+      const { targetPath, targetType, quadrant } = last;
+      const result = computeShadowQuery({
+        originalQuery,
+        draggedItem: activeDragItemRef.current!,
+        draggedPath,
+        targetPath,
+        targetType,
+        quadrant,
+        dropEffect,
+        groupItems,
+      }) ?? { shadowQuery: originalQuery, previewPath: draggedPath };
+
+      lastTargetRef.current = { ...last, dropEffect, groupItems, timerCopy, timerGroup };
+      dragPreviewStateRef.current = { ...preview, ...result, dropEffect, groupItems };
+      return true;
+    }, []);
+
+    const updatePreviewMode = useCallback(() => {
+      if (!reconcileMode()) return;
+      const { shadowQuery, originalQuery, previewPath } = dragPreviewStateRef.current!;
+      setDragPreviewState(dragPreviewStateRef.current);
+      onDragMoveRef.current?.({
+        draggedItem: activeDragItemRef.current!,
+        shadowQuery,
+        originalQuery,
+        previewPath,
+      });
+    }, [reconcileMode]);
+
+    // The target may be the dragged item itself by now, which `onDrag` ignores, so watch for
+    // mode changes separately.
+    useEffect(() => {
+      if (!updateWhileDragging || !activeDragItem) return undefined;
+
+      document.addEventListener('keydown', updatePreviewMode);
+      document.addEventListener('keyup', updatePreviewMode);
+      window.addEventListener('blur', updatePreviewMode);
+      return () => {
+        document.removeEventListener('keydown', updatePreviewMode);
+        document.removeEventListener('keyup', updatePreviewMode);
+        window.removeEventListener('blur', updatePreviewMode);
+      };
+    }, [updateWhileDragging, activeDragItem, updatePreviewMode]);
+
+    useEffect(() => {
+      if (timerCopyMode || timerGroupMode) updatePreviewMode();
+    }, [timerCopyMode, timerGroupMode, updatePreviewMode]);
+
     const commitDrag = useCallback(() => {
+      reconcileMode();
       const preview = dragPreviewStateRef.current;
       // v8 ignore next
       if (!preview) return;
 
-      const { originalQuery, draggedPath } = preview;
-      let { shadowQuery } = preview;
-
-      // The mode can change after the last hover. A hover timer only counts for the target
-      // that started it.
-      const last = lastTargetRef.current;
-      if (last) {
-        const modifierKeys = modifierKeysRef.current!;
-        const onLast = lastHoverTargetIdRef.current === last.id;
-        const dropEffect =
-          last.timerCopy ||
-          (onLast && timerCopyModeRef.current) ||
-          isHotkeyPressed(modifierKeys.copy)
-            ? 'copy'
-            : 'move';
-        const groupItems =
-          last.canGroup &&
-          (last.timerGroup ||
-            (onLast && timerGroupModeRef.current) ||
-            isHotkeyPressed(modifierKeys.group));
-        if (dropEffect !== last.dropEffect || groupItems !== last.groupItems) {
-          const result = computeShadowQuery({
-            originalQuery,
-            draggedItem: activeDragItemRef.current!,
-            draggedPath,
-            targetPath: last.targetPath,
-            targetType: last.targetType,
-            quadrant: last.quadrant,
-            dropEffect,
-            groupItems,
-          });
-          shadowQuery = result?.shadowQuery ?? originalQuery;
-        }
-      }
+      const { originalQuery, shadowQuery } = preview;
 
       // Commit the shadow query as the real query via schema.dispatchQuery.
       // This fires onQueryChange once with the final result.
@@ -338,7 +370,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       dragPreviewStateRef.current = null;
       lastTargetRef.current = null;
       setDragPreviewState(null);
-    }, []);
+    }, [reconcileMode]);
 
     const cancelDrag = useCallback(() => {
       dragSchemaRef.current = null;

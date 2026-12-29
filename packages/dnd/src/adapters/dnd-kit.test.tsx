@@ -1945,10 +1945,16 @@ describe('createDndKitAdapter', () => {
         hover(type, path);
         release(type, path);
       };
+      // `over` has the data of the item that was at `path` when `stale` was created
+      const refresh = (stale: ReturnType<typeof over>, type: string, path: number[]) => {
+        const { id, data, rect } = over(type, path).over;
+        const droppableContainer = { data, rect: { current: rect } };
+        return { ...stale, collisions: [{ id, data: { rqbPointerY: 139, droppableContainer } }] };
+      };
       act(() => capturedHandlers.onDragStart({ active: { data: { current: source } } }));
       hover('rule', [initial.rules.length - 1]);
 
-      return { drop, hover, release, setDndProps, onQueryChange, canDrop };
+      return { drop, hover, release, over, refresh, setDndProps, onQueryChange, canDrop };
     };
 
     describe('after a changed preview', () => {
@@ -2371,13 +2377,26 @@ describe('createDndKitAdapter', () => {
         expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, z, a]);
       });
 
+      it.each([
+        ['copy', { copyModeAfterHoverMs: 500 }, [a, b, z, copyOfA]],
+        ['group', { groupModeAfterHoverMs: 500 }, [b, grouped]],
+      ])('updates the preview when the %s timer fires', (_name, dndProps, rules) => {
+        const onDragMove = vi.fn();
+        previewPastLastRule([a, b, z], { dndProps: { ...dndProps, onDragMove } });
+        wait(499);
+        expect(onDragMove).toHaveBeenCalledTimes(1);
+        wait(1);
+        expect(onDragMove).toHaveBeenCalledTimes(2);
+        expect(onDragMove.mock.lastCall![0].shadowQuery.rules).toEqual(rules);
+        expect(screen.getAllByTestId(TestID.rule)).toHaveLength(rules.length === 4 ? 4 : 3);
+      });
+
       it('stays in timed copy mode when the copy shifts the target', () => {
         const onDragMove = vi.fn();
         const { hover, release, onQueryChange } = previewPastLastRule([a, b, z], {
           dndProps: { copyModeAfterHoverMs: 500, onDragMove },
         });
         wait(500);
-        hover('rule', [1]);
         expect(onDragMove).toHaveBeenCalledTimes(2);
         expect(onDragMove.mock.lastCall![0].shadowQuery.rules).toEqual([a, b, z, copyOfA]);
         // The target at its new path, the new copy, and the target again
@@ -2502,7 +2521,7 @@ describe('createDndKitAdapter', () => {
         collisions: [{ id: 'drop-rule-test-qb-1', data: { rqbPointerY: 139 } }],
       };
       act(() => capturedHandlers.onDragOver(event));
-      act(() => capturedHandlers.onDragEnd(event));
+      act(() => capturedHandlers.onDragEnd({ ...event, collisions: null }));
       expect(dispatchQueryFn).toHaveBeenCalledWith({
         ...query,
         rules: [query.rules[1], query.rules[0], query.rules[2]],
@@ -2515,15 +2534,14 @@ describe('createDndKitAdapter', () => {
         pointerY: number,
         rect = { top: 100, bottom: 140, height: 40 },
         collisionId = 'drop-rule-test-qb-2'
-      ) => ({
-        ...makeDragOverEvent([2], 'rule', pointerY),
-        collisions: [
-          {
-            id: collisionId,
-            data: { rqbPointerY: pointerY, droppableContainer: { rect: { current: rect } } },
-          },
-        ],
-      });
+      ) => {
+        const event = makeDragOverEvent([2], 'rule', pointerY);
+        const droppableContainer = { data: event.over.data, rect: { current: rect } };
+        return {
+          ...event,
+          collisions: [{ id: collisionId, data: { rqbPointerY: pointerY, droppableContainer } }],
+        };
+      };
       const start = () => {
         const { adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
         render(
@@ -2562,6 +2580,36 @@ describe('createDndKitAdapter', () => {
         move({ ...makeDragMoveEvent(139), collisions: null });
         move({ ...makeDragMoveEvent(139), over: null });
         expect(end()).toEqual([b, a, z]);
+      });
+    });
+
+    describe('different item at the same path', () => {
+      const [a, b, z] = query.rules;
+
+      it('uses the current item on move', () => {
+        const onDragMove = vi.fn();
+        const { hover, over, refresh } = previewPastLastRule([a, b, z], {
+          sourceIndex: 2,
+          dndProps: { onDragMove },
+        });
+        const stale = over('rule', [0]);
+        hover('ruleGroup', []);
+        const calls = onDragMove.mock.calls.length;
+        expect(onDragMove.mock.lastCall![0].shadowQuery.rules).toEqual([z, a, b]);
+        // The dragged rule is now at [0]
+        act(() => capturedHandlers.onDragMove(refresh(stale, 'rule', [0])));
+        expect(onDragMove).toHaveBeenCalledTimes(calls);
+      });
+
+      it('uses the current item on release', () => {
+        const { hover, over, refresh, onQueryChange } = previewPastLastRule([a, b, z], {
+          sourceIndex: 2,
+          dndProps: { canDrop: ({ hovering }) => (hovering as RuleType).id !== a.id },
+        });
+        const stale = over('rule', [0]);
+        hover('ruleGroup', []);
+        act(() => capturedHandlers.onDragEnd(refresh(stale, 'rule', [0])));
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([z, a, b]);
       });
     });
 

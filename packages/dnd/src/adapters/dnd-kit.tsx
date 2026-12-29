@@ -98,6 +98,17 @@ const createCollisionDetection = (
   };
 };
 
+// `event.over` is captured when the target ID changes, but the preview can move the target or
+// render a different item with the same ID. Returns `null` if `over` is not the current target.
+// oxlint-disable-next-line typescript/no-explicit-any
+const refreshOver = (event: any) => {
+  const { over, collisions } = event;
+  const collision = collisions?.[0];
+  if (!collision || collision.id !== over?.id) return null;
+  const { rect, data } = collision.data.droppableContainer;
+  return { ...event, over: { ...over, rect: rect.current, data } };
+};
+
 // #endregion
 
 /**
@@ -335,22 +346,23 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       return true;
     }, []);
 
+    const updatePreviewMode = useCallback(() => {
+      if (!reconcileMode()) return;
+      const { shadowQuery, originalQuery, previewPath } = dragPreviewStateRef.current!;
+      setDragPreviewState(dragPreviewStateRef.current);
+      onDragMoveRef.current?.({
+        draggedItem: activeDragItemRef.current!,
+        shadowQuery,
+        originalQuery,
+        previewPath,
+      });
+    }, [reconcileMode]);
+
     // dnd-kit events only fire on movement, so watch for mode changes under a
     // stationary pointer.
     useEffect(() => {
       if (!updateWhileDragging || !activeDragItem) return undefined;
 
-      const updatePreviewMode = () => {
-        if (!reconcileMode()) return;
-        const { shadowQuery, originalQuery, previewPath } = dragPreviewStateRef.current!;
-        setDragPreviewState(dragPreviewStateRef.current);
-        onDragMoveRef.current?.({
-          draggedItem: activeDragItem,
-          shadowQuery,
-          originalQuery,
-          previewPath,
-        });
-      };
       document.addEventListener('keydown', updatePreviewMode);
       document.addEventListener('keyup', updatePreviewMode);
       window.addEventListener('blur', updatePreviewMode);
@@ -359,7 +371,11 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         document.removeEventListener('keyup', updatePreviewMode);
         window.removeEventListener('blur', updatePreviewMode);
       };
-    }, [updateWhileDragging, activeDragItem, reconcileMode]);
+    }, [updateWhileDragging, activeDragItem, updatePreviewMode]);
+
+    useEffect(() => {
+      if (timerCopyMode || timerGroupMode) updatePreviewMode();
+    }, [timerCopyMode, timerGroupMode, updatePreviewMode]);
 
     const commitDrag = useCallback(() => {
       reconcileMode();
@@ -519,13 +535,8 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     const handleDragMove = useCallback(
       // oxlint-disable-next-line typescript/no-explicit-any
       (event: any) => {
-        const { over, collisions } = event;
-        const collision = collisions?.[0];
-        // `over` is outdated until `onDragOver` fires for the new target
-        if (!over || collision?.id !== over.id) return;
-        // `over.rect` was measured when the target was entered
-        const rect = collision.data.droppableContainer.rect.current;
-        handleDragOver({ ...event, over: { ...over, rect } });
+        const currentEvent = refreshOver(event);
+        if (currentEvent) handleDragOver(currentEvent);
       },
       [handleDragOver]
     );
@@ -534,7 +545,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       // oxlint-disable-next-line typescript/no-explicit-any
       (event: any) => {
         const dragItem = activeDragItemRef.current;
-        const { over, active } = event;
+        const { over, active } = refreshOver(event) ?? event;
 
         if (updateWhileDragging && dragPreviewStateRef.current) {
           if (
