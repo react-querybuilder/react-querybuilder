@@ -1869,6 +1869,45 @@ describe('createDndKitAdapter', () => {
       });
     });
 
+    it('validates a shifted group edge in the original query before committing the preview', () => {
+      const { mock, adapter } = setupUpdateWhileDragging();
+      const g = { id: 'g', combinator: 'or', rules: [] };
+      const h = { ...g, id: 'h' };
+      const original = { ...query, rules: [query.rules[0], g, h] };
+      const onQueryChange = vi.fn();
+      const canDrop = vi.fn(() => true);
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging canDrop={canDrop}>
+          <QueryBuilder
+            query={original}
+            onQueryChange={onQueryChange}
+            enableMountQueryChange={false}
+          />
+        </QueryBuilderDnD>
+      );
+      const source = mock._useDraggable.mock.calls.find(([p]) => p.data.path[0] === 0)![0].data;
+      const overEdge = (index: number) => {
+        const target = mock._useDroppable.mock.calls.findLast(
+          ([p]) => p.data.afterGroup && p.data.path[0] === index
+        )![0];
+        const event = makeDragOverEvent([index], 'inlineCombinator', 120);
+        return { ...event, over: { ...event.over, id: target.id, data: { current: target.data } } };
+      };
+      act(() => capturedHandlers.onDragStart({ active: { data: { current: source } } }));
+      act(() => capturedHandlers.onDragOver(overEdge(3)));
+      const next = overEdge(1);
+      act(() => capturedHandlers.onDragOver(next));
+      act(() => capturedHandlers.onDragEnd(next));
+      expect(onQueryChange.mock.calls[0][0].rules.map((r: RuleType) => r.id)).toEqual([
+        'g',
+        'r1',
+        'h',
+      ]);
+      expect(canDrop).toHaveBeenCalledWith(
+        expect.objectContaining({ hovering: expect.objectContaining({ id: 'g', path: [2] }) })
+      );
+    });
+
     it('commits shadow query via dispatchQuery on drop', () => {
       const { adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
 

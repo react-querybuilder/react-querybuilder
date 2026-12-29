@@ -13,13 +13,34 @@ import {
   add,
   findPath,
   getParentPath,
+  getPathOfID,
   group,
   insert,
   isAncestor,
   pathsAreEqual,
 } from 'react-querybuilder';
 import { isHotkeyPressed } from './isHotkeyPressed';
-import type { CustomCanDropParams, OnRuleDropCallback } from './types';
+import type { CustomCanDropParams, DragPreviewState, OnRuleDropCallback } from './types';
+
+// Hover paths come from the rendered preview, but each move starts from the
+// original query. An insertion gap belongs to the sibling immediately before it.
+export const resolveTargetPath = (
+  original: RuleGroupTypeAny,
+  rendered: RuleGroupTypeAny,
+  path: Path,
+  type: DndDropTargetType
+): Path | null => {
+  if (original === rendered) return path;
+  const after = type === 'inlineCombinator' && path.at(-1)! > 0;
+  const anchor = after ? [...getParentPath(path), path.at(-1)! - 1] : path;
+  const id = findPath(anchor, rendered)?.id;
+  if (!id || findPath(anchor, original)?.id === id) return path;
+
+  const originalAnchor = getPathOfID(id, original);
+  // New copies and groups exist only in the preview.
+  if (!originalAnchor) return null;
+  return after ? [...getParentPath(originalAnchor), originalAnchor.at(-1)! + 1] : originalAnchor;
+};
 
 // #region canDrop validators
 
@@ -123,7 +144,8 @@ export const canDropOnRuleGroup = ({
  */
 export const canDropOnInlineCombinator = ({
   dragging,
-  path,
+  path: renderedPath,
+  dragPreviewState,
   schema,
   canDrop,
   groupModeModifierKey,
@@ -131,12 +153,24 @@ export const canDropOnInlineCombinator = ({
 }: {
   dragging: DraggedItem;
   path: Path;
+  dragPreviewState?: Pick<DragPreviewState, 'originalQuery' | 'shadowQuery' | 'qbId'> | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
   canDrop?: (params: CustomCanDropParams) => boolean;
   groupModeModifierKey: string;
   hoveringItem: RuleType | RuleGroupTypeAny;
 }): boolean => {
+  const path =
+    dragPreviewState && dragPreviewState.qbId === schema.qbId
+      ? resolveTargetPath(
+          dragPreviewState.originalQuery,
+          dragPreviewState.shadowQuery,
+          renderedPath,
+          'inlineCombinator'
+        )
+      : renderedPath;
+  if (!path) return false;
+
   const { path: itemPath } = dragging;
   if (
     isHotkeyPressed(groupModeModifierKey) ||

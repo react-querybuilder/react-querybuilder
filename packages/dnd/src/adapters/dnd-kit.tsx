@@ -728,12 +728,24 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
   ): AdapterUseInlineCombinatorDnDResult => {
     const { activeDragItem, timerCopyMode } = useContext(DragStateContext);
 
+    const { dragPreviewState } = useContext(DragPreviewContext);
     const dropId = getDropId('inlineCombinator', params.path, params.schema.qbId);
 
     // The "hovering" item is the rule/group preceding this inline combinator.
     const hoveringItem = (
       params.rules ?? /* v8 ignore start -- @preserve */ []
     ) /* v8 ignore stop -- @preserve */[params.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
+
+    const validate = (dragging: DraggedItem) =>
+      canDropOnInlineCombinator({
+        dragging,
+        dragPreviewState,
+        path: params.path,
+        schema: params.schema,
+        canDrop: params.canDrop,
+        groupModeModifierKey: params.groupModeModifierKey,
+        hoveringItem,
+      });
 
     const { setNodeRef: setDropNodeRef, isOver: rawIsOver } = useDroppable({
       id: dropId,
@@ -742,15 +754,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         afterGroup: params.afterGroup,
         path: params.path,
         schema: params.schema,
-        validate: (dragging: DraggedItem) =>
-          canDropOnInlineCombinator({
-            dragging,
-            path: params.path,
-            schema: params.schema,
-            canDrop: params.canDrop,
-            groupModeModifierKey: params.groupModeModifierKey,
-            hoveringItem,
-          }),
+        validate,
         getDropResult: () =>
           buildDropResult({
             type: 'inlineCombinator',
@@ -763,17 +767,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     });
 
     // Compute validated isOver + dropNotAllowed
-    const canDropHere =
-      rawIsOver &&
-      !!activeDragItem &&
-      canDropOnInlineCombinator({
-        dragging: activeDragItem,
-        path: params.path,
-        schema: params.schema,
-        canDrop: params.canDrop,
-        groupModeModifierKey: params.groupModeModifierKey,
-        hoveringItem,
-      });
+    const canDropHere = rawIsOver && !!activeDragItem && validate(activeDragItem);
     const isOver = rawIsOver && canDropHere;
     const dropNotAllowed = rawIsOver && !canDropHere;
 

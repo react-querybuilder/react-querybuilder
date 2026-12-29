@@ -727,9 +727,20 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       params.rules ?? /* v8 ignore start -- @preserve */ []
     ) /* v8 ignore stop -- @preserve */[params.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
 
-    const paramsRef = useRef(params);
+    const validate = (dragging: DraggedItem) =>
+      canDropOnInlineCombinator({
+        dragging,
+        dragPreviewState,
+        path: params.path,
+        schema: params.schema,
+        canDrop: params.canDrop,
+        groupModeModifierKey: params.groupModeModifierKey,
+        hoveringItem,
+      });
+
+    const paramsRef = useRef({ params, validate });
     useEffect(() => {
-      paramsRef.current = params;
+      paramsRef.current = { params, validate };
     });
 
     useEffect(() => {
@@ -740,21 +751,10 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         element: dropEl,
         getData: () => ({
           __rqbType: 'inlineCombinator',
-          __rqbPath: paramsRef.current.path,
-          __rqbValidate: (dragging: DraggedItem) => {
-            const cp = paramsRef.current;
-            const hItem = (cp.rules ?? [])[cp.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
-            return canDropOnInlineCombinator({
-              dragging,
-              path: cp.path,
-              schema: cp.schema,
-              canDrop: cp.canDrop,
-              groupModeModifierKey: cp.groupModeModifierKey,
-              hoveringItem: hItem,
-            });
-          },
+          __rqbPath: paramsRef.current.params.path,
+          __rqbValidate: (dragging: DraggedItem) => paramsRef.current.validate(dragging),
           __rqbGetDropResult: () => {
-            const cp = paramsRef.current;
+            const cp = paramsRef.current.params;
             return buildDropResult({
               type: 'inlineCombinator',
               path: cp.path,
@@ -771,17 +771,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
     }, [isUpdateWhileDragging]);
 
     const canDropHere =
-      !isUpdateWhileDragging &&
-      isOver &&
-      !!activeDragItem &&
-      canDropOnInlineCombinator({
-        dragging: activeDragItem,
-        path: params.path,
-        schema: params.schema,
-        canDrop: params.canDrop,
-        groupModeModifierKey: params.groupModeModifierKey,
-        hoveringItem,
-      });
+      !isUpdateWhileDragging && isOver && !!activeDragItem && validate(activeDragItem);
     const validatedIsOver = isOver && canDropHere;
     const dropNotAllowed = !isUpdateWhileDragging && isOver && !canDropHere;
 

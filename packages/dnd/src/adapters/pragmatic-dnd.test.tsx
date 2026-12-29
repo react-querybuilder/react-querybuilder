@@ -1911,6 +1911,48 @@ describe('createPragmaticDndAdapter', () => {
       expect(dispatchQueryFn).toHaveBeenCalledWith({ ...query, rules: [group, query.rules[0]] });
     });
 
+    it('validates a shifted group edge in the original query before committing the preview', () => {
+      const { mock, adapter } = setupUpdateWhileDragging();
+      const g = { id: 'g', combinator: 'or', rules: [] };
+      const h = { ...g, id: 'h' };
+      const original = { ...query, rules: [query.rules[0], g, h] };
+      const onQueryChange = vi.fn();
+      const canDrop = vi.fn(() => true);
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging canDrop={canDrop}>
+          <QueryBuilder
+            query={original}
+            onQueryChange={onQueryChange}
+            enableMountQueryChange={false}
+          />
+        </QueryBuilderDnD>
+      );
+      const monitor = getMonitor(mock);
+      const source = {
+        data: mock._draggables
+          .map(d => d.getInitialData!())
+          .find(d => Array.isArray(d.__rqbPath) && d.__rqbPath[0] === 0)!,
+      };
+      const overEdge = (index: number) => {
+        const element = screen.getAllByTestId(TestID.dropAfterGroup)[index];
+        const data = mock._dropTargets.findLast(t => t.element === element)!.getData!();
+        return { current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 0 } } };
+      };
+      act(() => monitor.onDragStart?.({ source }));
+      act(() => monitor.onDrag?.({ source, location: overEdge(1) }));
+      const location = overEdge(0);
+      act(() => monitor.onDrag?.({ source, location }));
+      act(() => monitor.onDrop?.({ source, location }));
+      expect(onQueryChange.mock.calls[0][0].rules.map((r: RuleType) => r.id)).toEqual([
+        'g',
+        'r1',
+        'h',
+      ]);
+      expect(canDrop).toHaveBeenCalledWith(
+        expect.objectContaining({ hovering: expect.objectContaining({ id: 'g', path: [2] }) })
+      );
+    });
+
     it('commits shadow query via dispatchQuery on drop', () => {
       const { mock, adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
 

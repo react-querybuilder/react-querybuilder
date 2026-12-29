@@ -293,6 +293,22 @@ describe('canDropOnRuleGroup', () => {
 describe('canDropOnInlineCombinator', () => {
   const hoveringItem: RuleType = { field: 'f1', operator: '=', value: 'v1' };
 
+  it('rejects the edge of a new group that exists only in the preview', () => {
+    const copy = { id: 'copy', combinator: 'or', rules: [] };
+    const originalQuery = { combinator: 'and', rules: [hoveringItem] };
+    const shadowQuery = { ...originalQuery, rules: [hoveringItem, copy] };
+    expect(
+      canDropOnInlineCombinator({
+        dragging: createDraggedItem(),
+        path: [2],
+        schema: createMockSchema(),
+        groupModeModifierKey: 'ctrl',
+        hoveringItem: copy,
+        dragPreviewState: { originalQuery, shadowQuery, qbId: 'qb1' },
+      })
+    ).toBe(false);
+  });
+
   it('does not mistake a group at the same index in another builder for the source', () => {
     expect(
       canDropOnInlineCombinator({
