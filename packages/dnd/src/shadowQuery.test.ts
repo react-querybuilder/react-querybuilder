@@ -59,6 +59,36 @@ describe('computeDestinationFromQuadrant', () => {
 });
 
 describe('computeShadowQuery', () => {
+  it('ignores a new copy that has no counterpart in the original query', () => {
+    const result = computeShadowQuery({
+      originalQuery: baseQuery,
+      renderedQuery: { ...baseQuery, rules: [{ ...rule2, id: 'copy' }, ...baseQuery.rules] },
+      draggedItem: createDragItem([1], rule2),
+      draggedPath: [1],
+      targetPath: [0],
+      targetType: 'rule',
+      quadrant: 'upper',
+      dropEffect: 'copy',
+      groupItems: false,
+    });
+    expect(result).toBeNull();
+  });
+
+  it('keeps an unchanged insertion point in an id-less preview', () => {
+    const result = computeShadowQuery({
+      originalQuery: baseQuery,
+      renderedQuery: { ...baseQuery, rules: [rule1, rule3, rule2] },
+      draggedItem: createDragItem([2], rule3),
+      draggedPath: [2],
+      targetPath: [1],
+      targetType: 'inlineCombinator',
+      quadrant: 'upper',
+      dropEffect: 'move',
+      groupItems: false,
+    });
+    expect(result?.shadowQuery.rules).toEqual([rule1, rule3, rule2]);
+  });
+
   it('tracks a nested destination when removing its preceding sibling', () => {
     const result = computeShadowQuery({
       originalQuery: { combinator: 'and', rules: [rule1, ...twoGroupsQuery.rules] },

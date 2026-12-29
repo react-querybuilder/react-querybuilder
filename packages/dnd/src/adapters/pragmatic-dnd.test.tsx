@@ -1853,6 +1853,38 @@ describe('createPragmaticDndAdapter', () => {
       expect(onQueryChange).not.toHaveBeenCalled();
     });
 
+    it('follows the same rule when it moves to an earlier index', () => {
+      const { mock, adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+          <QueryBuilder query={query} enableMountQueryChange={false} />
+        </QueryBuilderDnD>
+      );
+      const source = { data: { __rqbPath: [0], __rqbSchema: schema, __rqbActions: mockActions() } };
+      const monitor = getMonitor(mock);
+      // Zero-height element: y < 0 is the upper quadrant, y > 0 is the lower
+      const over = (path: number[], clientY: number) => ({
+        current: {
+          dropTargets: [
+            {
+              element: document.createElement('div'),
+              data: { __rqbType: 'rule', __rqbPath: path },
+            },
+          ],
+          input: { clientX: 0, clientY },
+        },
+      });
+      act(() => monitor.onDragStart?.({ source }));
+      act(() => monitor.onDrag?.({ source, location: over([2], 1) }));
+      const location = over([1], -1);
+      act(() => monitor.onDrag?.({ source, location }));
+      act(() => monitor.onDrop?.({ source, location }));
+      expect(dispatchQueryFn).toHaveBeenCalledWith({
+        ...query,
+        rules: [query.rules[1], query.rules[0], query.rules[2]],
+      });
+    });
+
     it('commits shadow query via dispatchQuery on drop', () => {
       const { mock, adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
 
