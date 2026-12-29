@@ -289,6 +289,43 @@ describe('canDropOnRuleGroup', () => {
 });
 // #endregion
 
+describe('preview drop validation', () => {
+  const rule = { id: 'r', field: 'f', operator: '=', value: 1 };
+  const group = { id: 'g', combinator: 'and', rules: [] };
+  const originalQuery = { combinator: 'and', rules: [rule, group] };
+  const shadowQuery = { ...originalQuery, rules: [group, rule] };
+  const params = {
+    dragging: createDraggedItem(),
+    schema: createMockSchema({ qbId: 'other' }),
+    path: [1],
+    disabled: false,
+    dragPreviewState: { qbId: 'qb1', originalQuery, shadowQuery },
+  };
+
+  it('rejects rule and group targets belonging to a different preview builder', () => {
+    expect(canDropOnRule({ ...params, rule, groupModeModifierKey: 'ctrl' })).toBe(false);
+    expect(canDropOnRuleGroup({ ...params, ruleGroup: group })).toBe(false);
+  });
+
+  it('allows returning to the original independent combinator', () => {
+    expect(
+      canDropOnInlineCombinator({
+        ...params,
+        schema: createMockSchema({ independentCombinators: true }),
+        dragging: createDraggedItem({ path: [2] }),
+        hoveringItem: group,
+        groupModeModifierKey: 'ctrl',
+        dragPreviewState: {
+          qbId: 'qb1',
+          originalQuery: { rules: [{ id: 'g', rules: [] }, 'and', rule] },
+          shadowQuery: { rules: [rule, 'and', { id: 'g', rules: [] }] },
+        },
+        path: [3],
+      })
+    ).toBe(true);
+  });
+});
+
 // #region canDropOnInlineCombinator
 describe('canDropOnInlineCombinator', () => {
   const hoveringItem: RuleType = { field: 'f1', operator: '=', value: 'v1' };

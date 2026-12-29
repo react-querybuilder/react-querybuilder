@@ -48,7 +48,7 @@ export const computeDestinationFromQuadrant = (
  * Checks whether the dragged item is already at the computed destination,
  * meaning no visual change would occur.
  */
-const isNoOp = (draggedPath: Path, destinationPath: Path): boolean => {
+const isNoOp = (draggedPath: Path, destinationPath: Path, independent: boolean): boolean => {
   if (draggedPath.length !== destinationPath.length) return false;
 
   const parentDragged = getParentPath(draggedPath);
@@ -64,8 +64,8 @@ const isNoOp = (draggedPath: Path, destinationPath: Path): boolean => {
   const dragIdx = draggedPath.at(-1)!;
   const destIdx = destinationPath.at(-1)!;
 
-  // Moving to same position or position+1 (which resolves to same after removal)
-  return destIdx === dragIdx || destIdx === dragIdx + 1;
+  // The next rule slot also resolves to the source position after removal.
+  return destIdx === dragIdx || destIdx === dragIdx + (independent ? 2 : 1);
 };
 
 /**
@@ -119,20 +119,21 @@ export const computeShadowQuery = ({
     }
   }
 
-  // Normal move/copy
-  if (!isClone && isNoOp(draggedPath, destinationPath)) {
-    return null;
+  // Normalize independent combinator slots before checking for a return to
+  // the original gap. Moving there again can change the adjacent combinator.
+  const previewPath = [...destinationPath];
+  const independent = isRuleGroupTypeIC(originalQuery);
+  if (independent && previewPath.at(-1)! % 2 === 1) {
+    previewPath[previewPath.length - 1] += 1;
+  }
+  if (!isClone && isNoOp(draggedPath, previewPath, independent)) {
+    return renderedQuery === originalQuery
+      ? null
+      : { shadowQuery: originalQuery, previewPath: draggedPath };
   }
 
   try {
     const shadowQuery = move(originalQuery, draggedPath, destinationPath, { clone: isClone });
-    // Match moveInPlace: an independent combinator points to the next rule slot.
-    const previewPath = [...destinationPath];
-    const independent = isRuleGroupTypeIC(originalQuery);
-    if (independent && previewPath.at(-1)! % 2 === 1) {
-      previewPath[previewPath.length - 1] += 1;
-    }
-
     // Removing a sibling can shift the destination itself or one of its ancestors.
     const depth = getCommonAncestorPath(draggedPath, destinationPath).length;
     if (!isClone && draggedPath.length === depth + 1 && draggedPath[depth] < previewPath[depth]) {

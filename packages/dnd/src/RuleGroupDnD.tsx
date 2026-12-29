@@ -70,7 +70,11 @@ export const RuleGroupDnD = (props: RuleGroupProps): React.JSX.Element => {
   // swap ruleGroup/rules with the shadow query so the tree re-renders
   // with the dragged item at its preview position.
   const effectiveProps = useMemo(() => {
-    if (props.path.length === 0 && dragPreviewState) {
+    if (
+      props.path.length === 0 &&
+      dragPreviewState &&
+      dragPreviewState.qbId === props.schema.qbId
+    ) {
       const sq = dragPreviewState.shadowQuery;
       return {
         ...props,

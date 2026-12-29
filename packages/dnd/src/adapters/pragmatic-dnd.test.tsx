@@ -1885,17 +1885,25 @@ describe('createPragmaticDndAdapter', () => {
     });
 
     it('keeps the group edge registered and previews a sibling while dragging', () => {
-      const { mock, adapter, dispatchQueryFn } = setupUpdateWhileDragging();
+      const { mock, adapter } = setupUpdateWhileDragging();
       const group = { id: 'g', combinator: 'or', rules: [] };
       const original = { ...query, rules: [query.rules[0], group] };
-      const schema = mockSchema({ getQuery: () => original, dispatchQuery: dispatchQueryFn });
+      const onQueryChange = vi.fn();
       render(
         <QueryBuilderDnD dnd={adapter} updateWhileDragging>
-          <QueryBuilder query={original} enableMountQueryChange={false} />
+          <QueryBuilder
+            query={original}
+            onQueryChange={onQueryChange}
+            enableMountQueryChange={false}
+          />
         </QueryBuilderDnD>
       );
 
-      const source = { data: { __rqbPath: [0], __rqbSchema: schema, __rqbActions: mockActions() } };
+      const source = {
+        data: mock._draggables
+          .map(d => d.getInitialData!())
+          .find(d => Array.isArray(d.__rqbPath) && d.__rqbPath[0] === 0)!,
+      };
       const monitor = getMonitor(mock);
       act(() => monitor.onDragStart?.({ source }));
       const element = screen.getByTestId(TestID.dropAfterGroup);
@@ -1906,51 +1914,99 @@ describe('createPragmaticDndAdapter', () => {
         current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 0 } },
       };
       act(() => monitor.onDrag?.({ source, location }));
-      expect(dispatchQueryFn).not.toHaveBeenCalled();
+      expect(onQueryChange).not.toHaveBeenCalled();
       act(() => monitor.onDrop?.({ source, location }));
-      expect(dispatchQueryFn).toHaveBeenCalledWith({ ...query, rules: [group, query.rules[0]] });
+      expect(onQueryChange).toHaveBeenCalledWith({ ...query, rules: [group, query.rules[0]] });
     });
 
-    it('validates a shifted group edge in the original query before committing the preview', () => {
+    const previewPastLastGroup = (rules: RuleGroupType['rules'], sourceIndex = 0) => {
       const { mock, adapter } = setupUpdateWhileDragging();
-      const g = { id: 'g', combinator: 'or', rules: [] };
-      const h = { ...g, id: 'h' };
-      const original = { ...query, rules: [query.rules[0], g, h] };
       const onQueryChange = vi.fn();
       const canDrop = vi.fn(() => true);
       render(
         <QueryBuilderDnD dnd={adapter} updateWhileDragging canDrop={canDrop}>
           <QueryBuilder
-            query={original}
+            query={{ ...query, rules }}
             onQueryChange={onQueryChange}
             enableMountQueryChange={false}
           />
         </QueryBuilderDnD>
       );
+
       const monitor = getMonitor(mock);
       const source = {
         data: mock._draggables
           .map(d => d.getInitialData!())
-          .find(d => Array.isArray(d.__rqbPath) && d.__rqbPath[0] === 0)!,
+          .find(d => Array.isArray(d.__rqbPath) && d.__rqbPath[0] === sourceIndex)!,
       };
-      const overEdge = (index: number) => {
-        const element = screen.getAllByTestId(TestID.dropAfterGroup)[index];
+      const over = (type: string, index: number, foreign = false) => {
+        const element =
+          type === 'inlineCombinator'
+            ? screen.getAllByTestId(TestID.dropAfterGroup).at(index === 3 ? -1 : 0)!
+            : type === 'ruleGroup'
+              ? screen
+                  .getAllByTestId(TestID.ruleGroup)
+                  .at(index + 1)!
+                  .querySelector('.ruleGroup-header')!
+              : screen.getAllByTestId(TestID.rule)[index];
         const data = mock._dropTargets.findLast(t => t.element === element)!.getData!();
-        return { current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 0 } } };
+        if (foreign) data.__rqbQbId = 'other';
+        return { current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 1 } } };
       };
       act(() => monitor.onDragStart?.({ source }));
-      act(() => monitor.onDrag?.({ source, location: overEdge(1) }));
-      const location = overEdge(0);
-      act(() => monitor.onDrag?.({ source, location }));
-      act(() => monitor.onDrop?.({ source, location }));
-      expect(onQueryChange.mock.calls[0][0].rules.map((r: RuleType) => r.id)).toEqual([
-        'g',
-        'r1',
-        'h',
-      ]);
-      expect(canDrop).toHaveBeenCalledWith(
-        expect.objectContaining({ hovering: expect.objectContaining({ id: 'g', path: [2] }) })
-      );
+      act(() => monitor.onDrag?.({ source, location: over('inlineCombinator', 3) }));
+      const drop = (type: string, index: number, foreign = false) => {
+        const location = over(type, index, foreign);
+        act(() => monitor.onDrag?.({ source, location }));
+        act(() => monitor.onDrop?.({ source, location }));
+      };
+
+      return { drop, onQueryChange, canDrop };
+    };
+
+    describe('after a group-edge preview', () => {
+      const g = { id: 'g', combinator: 'or', rules: [] };
+      const h = { ...g, id: 'h' };
+      const [a, b] = query.rules;
+
+      it('validates a shifted group edge in the original query', () => {
+        const { drop, onQueryChange, canDrop } = previewPastLastGroup([a, g, h]);
+        drop('inlineCombinator', 1);
+        expect(onQueryChange.mock.calls[0][0].rules.map((r: RuleType) => r.id)).toEqual([
+          'g',
+          'r1',
+          'h',
+        ]);
+        expect(canDrop).toHaveBeenCalledWith(
+          expect.objectContaining({ hovering: expect.objectContaining({ id: 'g', path: [2] }) })
+        );
+      });
+
+      it('allows the group header that moved into the source slot', () => {
+        const { drop, onQueryChange } = previewPastLastGroup([a, g, h]);
+        drop('ruleGroup', 0);
+        expect(onQueryChange).toHaveBeenCalledWith(
+          expect.objectContaining({ rules: [expect.objectContaining({ id: 'g', rules: [a] }), h] })
+        );
+      });
+
+      it('allows the rule that moved into the source slot', () => {
+        const { drop, onQueryChange } = previewPastLastGroup([a, b, h]);
+        drop('rule', 0);
+        expect(onQueryChange).toHaveBeenCalledWith(expect.objectContaining({ rules: [b, a, h] }));
+      });
+
+      it('restores the original gap without dispatching the previous preview', () => {
+        const { drop, onQueryChange } = previewPastLastGroup([g, a, h], 1);
+        drop('inlineCombinator', 1);
+        expect(onQueryChange).not.toHaveBeenCalled();
+      });
+
+      it('cancels a local preview when released over another builder', () => {
+        const { drop, onQueryChange } = previewPastLastGroup([a, g, h]);
+        drop('inlineCombinator', 1, true);
+        expect(onQueryChange).not.toHaveBeenCalled();
+      });
     });
 
     it('commits shadow query via dispatchQuery on drop', () => {
