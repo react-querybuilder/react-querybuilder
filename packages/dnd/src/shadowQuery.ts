@@ -6,14 +6,13 @@ import type {
   RuleGroupTypeAny,
 } from 'react-querybuilder';
 import {
-  findPath,
   getCommonAncestorPath,
   getParentPath,
-  getPathOfID,
   group,
   isRuleGroupTypeIC,
   move,
 } from 'react-querybuilder';
+import { resolveTargetPath } from './dndLogic';
 
 /**
  * Computes the destination path for a quadrant-based drag target.
@@ -67,26 +66,6 @@ const isNoOp = (draggedPath: Path, destinationPath: Path): boolean => {
 
   // Moving to same position or position+1 (which resolves to same after removal)
   return destIdx === dragIdx || destIdx === dragIdx + 1;
-};
-
-// Hover paths come from the rendered preview, but each move starts from the
-// original query. An insertion gap belongs to the sibling immediately before it.
-const resolveTargetPath = (
-  original: RuleGroupTypeAny,
-  rendered: RuleGroupTypeAny,
-  path: Path,
-  type: DndDropTargetType
-): Path | null => {
-  if (original === rendered) return path;
-  const after = type === 'inlineCombinator' && path.at(-1)! > 0;
-  const anchor = after ? [...getParentPath(path), path.at(-1)! - 1] : path;
-  const id = findPath(anchor, rendered)?.id;
-  if (!id || findPath(anchor, original)?.id === id) return path;
-
-  const originalAnchor = getPathOfID(id, original);
-  // New copies and groups exist only in the preview.
-  if (!originalAnchor) return null;
-  return after ? [...getParentPath(originalAnchor), originalAnchor.at(-1)! + 1] : originalAnchor;
 };
 
 /**

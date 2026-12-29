@@ -1836,6 +1836,67 @@ describe('createDndKitAdapter', () => {
       });
     });
 
+    // Starts a drag, then hovers the lower edge of the last rule so that later hovers use
+    // real targets rendered from a changed preview.
+    const previewPastLastRule = (
+      rules: RuleGroupType['rules'],
+      { sourceIndex = 0 }: { sourceIndex?: number } = {}
+    ) => {
+      const { mock, adapter } = setupUpdateWhileDragging();
+      const onQueryChange = vi.fn();
+      const canDrop = vi.fn(() => true);
+      const initial = { ...query, rules };
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging canDrop={canDrop}>
+          <QueryBuilder
+            query={initial}
+            onQueryChange={onQueryChange}
+            showCombinatorsBetweenRules
+            enableMountQueryChange={false}
+          />
+        </QueryBuilderDnD>
+      );
+
+      const isAt = (path: number[]) => (args: [{ data: { path: number[] } }]) =>
+        args[0].data.path.join() === path.join();
+      const source = mock._useDraggable.mock.calls.find(isAt([sourceIndex]))![0].data;
+      const over = (type: string, path: number[]) => {
+        const target = mock._useDroppable.mock.calls.findLast(
+          (args: [{ data: { path: number[]; type: string } }]) =>
+            args[0].data.type === type && isAt(path)(args)
+        )![0];
+        const event = makeDragOverEvent(path, type, 139);
+        return { ...event, over: { ...event.over, id: target.id, data: { current: target.data } } };
+      };
+      const hover = (type: string, path: number[]) =>
+        act(() => capturedHandlers.onDragOver(over(type, path)));
+      const drop = (type: string, path: number[]) => {
+        hover(type, path);
+        act(() => capturedHandlers.onDragEnd(over(type, path)));
+      };
+      act(() => capturedHandlers.onDragStart({ active: { data: { current: source } } }));
+      hover('rule', [initial.rules.length - 1]);
+
+      return { drop, hover, onQueryChange, canDrop };
+    };
+
+    describe('after a changed preview', () => {
+      const g = { id: 'g', combinator: 'or', rules: [] };
+      const h = { ...g, id: 'h' };
+      const [a, , z] = query.rules;
+
+      it('validates a shifted inline combinator in the original query', () => {
+        const { drop, onQueryChange, canDrop } = previewPastLastRule([a, g, h, z]);
+        drop('inlineCombinator', [1]);
+        expect(onQueryChange).toHaveBeenCalledWith(
+          expect.objectContaining({ rules: [g, a, h, z] })
+        );
+        expect(canDrop).toHaveBeenCalledWith(
+          expect.objectContaining({ hovering: expect.objectContaining({ id: 'g', path: [2] }) })
+        );
+      });
+    });
+
     it('commits shadow query via dispatchQuery on drop', () => {
       const { adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
 
