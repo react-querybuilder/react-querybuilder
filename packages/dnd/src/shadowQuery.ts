@@ -5,7 +5,13 @@ import type {
   Path,
   RuleGroupTypeAny,
 } from 'react-querybuilder';
-import { getParentPath, group, move } from 'react-querybuilder';
+import {
+  getCommonAncestorPath,
+  getParentPath,
+  group,
+  isRuleGroupTypeIC,
+  move,
+} from 'react-querybuilder';
 
 /**
  * Computes the destination path for a quadrant-based drag target.
@@ -114,24 +120,17 @@ export const computeShadowQuery = ({
 
   try {
     const shadowQuery = move(originalQuery, draggedPath, destinationPath, { clone: isClone });
-    // Compute the preview path: where the item ended up after the move.
-    // After a move, the destination path may shift if the source was before it.
-    // For preview purposes, we approximate: if source was before dest in same parent,
-    // the effective dest shifts back by 1.
-    let previewPath = destinationPath;
-    if (!isClone) {
-      const parentDragged = getParentPath(draggedPath);
-      const parentDest = getParentPath(destinationPath);
-      const sameParent =
-        parentDragged.length === parentDest.length &&
-        parentDragged.every((v, i) => v === parentDest[i]);
-      if (sameParent) {
-        const dragIdx = draggedPath.at(-1)!;
-        const destIdx = destinationPath.at(-1)!;
-        if (dragIdx < destIdx) {
-          previewPath = [...parentDest, destIdx - 1];
-        }
-      }
+    // Match moveInPlace: an independent combinator points to the next rule slot.
+    const previewPath = [...destinationPath];
+    const independent = isRuleGroupTypeIC(originalQuery);
+    if (independent && previewPath.at(-1)! % 2 === 1) {
+      previewPath[previewPath.length - 1] += 1;
+    }
+
+    // Removing a sibling can shift the destination itself or one of its ancestors.
+    const depth = getCommonAncestorPath(draggedPath, destinationPath).length;
+    if (!isClone && draggedPath.length === depth + 1 && draggedPath[depth] < previewPath[depth]) {
+      previewPath[depth] -= independent ? 2 : 1;
     }
     return { shadowQuery, previewPath };
   } catch {

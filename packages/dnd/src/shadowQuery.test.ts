@@ -1,4 +1,4 @@
-import type { DraggedItem, RuleGroupType, RuleType } from 'react-querybuilder';
+import type { DraggedItem, RuleGroupType, RuleGroupTypeIC, RuleType } from 'react-querybuilder';
 import { computeDestinationFromQuadrant, computeShadowQuery } from './shadowQuery';
 
 // #region Test data
@@ -59,6 +59,43 @@ describe('computeDestinationFromQuadrant', () => {
 });
 
 describe('computeShadowQuery', () => {
+  it('tracks a nested destination when removing its preceding sibling', () => {
+    const result = computeShadowQuery({
+      originalQuery: { combinator: 'and', rules: [rule1, ...twoGroupsQuery.rules] },
+      draggedItem: createDragItem([0]),
+      draggedPath: [0],
+      targetPath: [2, 2],
+      targetType: 'inlineCombinator',
+      quadrant: 'upper',
+      dropEffect: 'move',
+      groupItems: false,
+    });
+    expect(result?.previewPath).toEqual([1, 2]);
+    expect(result?.shadowQuery.rules[1]).toMatchObject({ rules: [rule3, rule4, rule1] });
+  });
+
+  it.each([
+    ['copy', 4],
+    ['move', 2],
+  ] as const)(
+    'tracks the inserted rule past an independent combinator on %s',
+    (dropEffect, index) => {
+      const group: RuleGroupTypeIC = { rules: [rule2] };
+      const result = computeShadowQuery({
+        originalQuery: { rules: [rule1, 'and', group] },
+        draggedItem: createDragItem([0]),
+        draggedPath: [0],
+        targetPath: [3],
+        targetType: 'inlineCombinator',
+        quadrant: 'upper',
+        dropEffect,
+        groupItems: false,
+      });
+      expect(result?.previewPath).toEqual([index]);
+      expect(result?.shadowQuery.rules[index]).toMatchObject(rule1);
+    }
+  );
+
   it('never groups with an insertion point after the last group', () => {
     const result = computeShadowQuery({
       originalQuery: nestedQuery,
