@@ -7,7 +7,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import { QueryBuilder, TestID } from 'react-querybuilder';
+import { convertToIC, QueryBuilder, TestID } from 'react-querybuilder';
 import type { Mock } from 'vitest';
 import { isDndAdapter } from '../adapter';
 import { QueryBuilderDnD } from '../QueryBuilderDnD';
@@ -1919,14 +1919,20 @@ describe('createPragmaticDndAdapter', () => {
       expect(onQueryChange).toHaveBeenCalledWith({ ...query, rules: [group, query.rules[0]] });
     });
 
-    const previewPastLastGroup = (rules: RuleGroupType['rules'], sourceIndex = 0) => {
+    const previewPastLastGroup = (
+      rules: RuleGroupType['rules'],
+      sourceIndex = 0,
+      independent = false
+    ) => {
       const { mock, adapter } = setupUpdateWhileDragging();
       const onQueryChange = vi.fn();
       const canDrop = vi.fn(() => true);
+      const start = { ...query, rules };
+      const initial = independent ? convertToIC(start) : start;
       render(
         <QueryBuilderDnD dnd={adapter} updateWhileDragging canDrop={canDrop}>
           <QueryBuilder
-            query={{ ...query, rules }}
+            query={initial}
             onQueryChange={onQueryChange}
             enableMountQueryChange={false}
           />
@@ -1942,7 +1948,9 @@ describe('createPragmaticDndAdapter', () => {
       const over = (type: string, index: number, foreign = false) => {
         const element =
           type === 'inlineCombinator'
-            ? screen.getAllByTestId(TestID.dropAfterGroup).at(index === 3 ? -1 : 0)!
+            ? screen
+                .getAllByTestId(TestID.dropAfterGroup)
+                .at(index === initial.rules.length ? -1 : 0)!
             : type === 'ruleGroup'
               ? screen
                   .getAllByTestId(TestID.ruleGroup)
@@ -1954,7 +1962,9 @@ describe('createPragmaticDndAdapter', () => {
         return { current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 1 } } };
       };
       act(() => monitor.onDragStart?.({ source }));
-      act(() => monitor.onDrag?.({ source, location: over('inlineCombinator', 3) }));
+      act(() =>
+        monitor.onDrag?.({ source, location: over('inlineCombinator', initial.rules.length) })
+      );
       const drop = (type: string, index: number, foreign = false) => {
         const location = over(type, index, foreign);
         act(() => monitor.onDrag?.({ source, location }));
@@ -1999,6 +2009,28 @@ describe('createPragmaticDndAdapter', () => {
       it('restores the original gap without dispatching the previous preview', () => {
         const { drop, onQueryChange } = previewPastLastGroup([g, a, h], 1);
         drop('inlineCombinator', 1);
+        expect(onQueryChange).not.toHaveBeenCalled();
+      });
+
+      it.each([false, true])(
+        'restores the gap below the previous rule (independent combinators: %s)',
+        independent => {
+          const { drop, onQueryChange } = previewPastLastGroup(
+            [a, b, h],
+            independent ? 2 : 1,
+            independent
+          );
+          const sourcePath = () => screen.getAllByTestId(TestID.rule)[1].getAttribute('data-path');
+          expect(sourcePath()).toBe(independent ? '[4]' : '[2]');
+          drop('rule', 0);
+          expect(sourcePath()).toBe(independent ? '[2]' : '[1]');
+          expect(onQueryChange).not.toHaveBeenCalled();
+        }
+      );
+
+      it('restores the first slot at the parent header', () => {
+        const { drop, onQueryChange } = previewPastLastGroup([a, b, h]);
+        drop('ruleGroup', -1);
         expect(onQueryChange).not.toHaveBeenCalled();
       });
 

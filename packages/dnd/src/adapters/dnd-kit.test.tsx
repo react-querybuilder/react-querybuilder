@@ -9,7 +9,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import { QueryBuilder, TestID } from 'react-querybuilder';
+import { convertToIC, QueryBuilder, TestID } from 'react-querybuilder';
 import { isDndAdapter } from '../adapter';
 import { QueryBuilderDnD } from '../QueryBuilderDnD';
 import type { DndKitExports } from '../vendored';
@@ -140,11 +140,11 @@ describe('createDndKitAdapter', () => {
             ['edge', edge],
           ]),
           collisionRect: { ...rule, bottom: 40, height: 40 },
-        }).map(c => c.id);
+        });
 
-      expect(detect(36)).toEqual(['edge']);
-      expect(detect(16)).toEqual(['rule']);
-      expect(detect(null)).toEqual(['rule', 'edge']);
+      expect(detect(36).map(c => c.id)).toEqual(['edge']);
+      expect(detect(16)).toMatchObject([{ id: 'rule', data: { rqbPointerY: 16 } }]);
+      expect(detect(null).map(c => c.id)).toEqual(['rule', 'edge']);
     });
 
     it('renders children', () => {
@@ -1869,14 +1869,20 @@ describe('createDndKitAdapter', () => {
       });
     });
 
-    const previewPastLastGroup = (rules: RuleGroupType['rules'], sourceIndex = 0) => {
+    const previewPastLastGroup = (
+      rules: RuleGroupType['rules'],
+      sourceIndex = 0,
+      independent = false
+    ) => {
       const { mock, adapter } = setupUpdateWhileDragging();
       const onQueryChange = vi.fn();
       const canDrop = vi.fn(() => true);
+      const start = { ...query, rules };
+      const initial = independent ? convertToIC(start) : start;
       render(
         <QueryBuilderDnD dnd={adapter} updateWhileDragging canDrop={canDrop}>
           <QueryBuilder
-            query={{ ...query, rules }}
+            query={initial}
             onQueryChange={onQueryChange}
             enableMountQueryChange={false}
           />
@@ -1887,16 +1893,22 @@ describe('createDndKitAdapter', () => {
         .data;
       const over = (type: string, index: number, foreign = false) => {
         const target = mock._useDroppable.mock.calls.findLast(
-          ([p]) => p.data.type === type && p.data.path[0] === index
+          ([p]) => p.data.type === type && (p.data.path[0] ?? -1) === index
         )![0];
         const data = foreign
           ? { ...target.data, schema: { ...target.data.schema, qbId: 'other' } }
           : target.data;
-        const event = makeDragOverEvent([index], type, 139);
-        return { ...event, over: { ...event.over, id: target.id, data: { current: data } } };
+        // Reordering the source shifts dnd-kit's delta even though the pointer
+        // is still over the lower edge of the rule (top 100, bottom 140).
+        const event = makeDragOverEvent([index], type, 29);
+        return {
+          ...event,
+          collisions: [{ id: target.id, data: { rqbPointerY: 139 } }],
+          over: { ...event.over, id: target.id, data: { current: data } },
+        };
       };
       act(() => capturedHandlers.onDragStart({ active: { data: { current: source } } }));
-      act(() => capturedHandlers.onDragOver(over('inlineCombinator', 3)));
+      act(() => capturedHandlers.onDragOver(over('inlineCombinator', initial.rules.length)));
       const drop = (type: string, index: number, foreign = false) => {
         const next = over(type, index, foreign);
         act(() => capturedHandlers.onDragOver(next));
@@ -1941,6 +1953,28 @@ describe('createDndKitAdapter', () => {
       it('restores the original gap without dispatching the previous preview', () => {
         const { drop, onQueryChange } = previewPastLastGroup([g, a, h], 1);
         drop('inlineCombinator', 1);
+        expect(onQueryChange).not.toHaveBeenCalled();
+      });
+
+      it.each([false, true])(
+        'restores the gap below the previous rule (independent combinators: %s)',
+        independent => {
+          const { drop, onQueryChange } = previewPastLastGroup(
+            [a, b, h],
+            independent ? 2 : 1,
+            independent
+          );
+          const sourcePath = () => screen.getAllByTestId(TestID.rule)[1].getAttribute('data-path');
+          expect(sourcePath()).toBe(independent ? '[4]' : '[2]');
+          drop('rule', 0);
+          expect(sourcePath()).toBe(independent ? '[2]' : '[1]');
+          expect(onQueryChange).not.toHaveBeenCalled();
+        }
+      );
+
+      it('restores the first slot at the parent header', () => {
+        const { drop, onQueryChange } = previewPastLastGroup([a, b, h]);
+        drop('ruleGroup', -1);
         expect(onQueryChange).not.toHaveBeenCalled();
       });
 
