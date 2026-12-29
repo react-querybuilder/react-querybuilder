@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- [#TODO] `@react-querybuilder/dnd` fixes:
+- [#1184] `@react-querybuilder/dnd` fixes:
   - With `updateWhileDragging`, moving over several targets in one drag no longer drops the item in the wrong place, and returning it to its original position restores the original query.
   - With `updateWhileDragging`, dragging no longer affects other query builders within the same `QueryBuilderDnD`. Dropping on a different query builder cancels the drag.
   - With `updateWhileDragging`, `copyModeModifierKey` and `groupModeModifierKey` are respected. Previously the copy key was ignored and the group key was always <kbd>Ctrl</kbd>.
@@ -2830,7 +2830,7 @@ _TL;DR: These are probably not breaking changes._
 [#1180]: https://github.com/react-querybuilder/react-querybuilder/pull/1180
 [#1181]: https://github.com/react-querybuilder/react-querybuilder/pull/1181
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
-[#TODO]: https://github.com/react-querybuilder/react-querybuilder/pull/TODO
+[#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 
 <!-- #endregion -->
 
