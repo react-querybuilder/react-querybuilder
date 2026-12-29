@@ -13,13 +13,91 @@ import {
   add,
   findPath,
   getParentPath,
+  getPathOfID,
   group,
   insert,
   isAncestor,
   pathsAreEqual,
 } from 'react-querybuilder';
 import { isHotkeyPressed } from './isHotkeyPressed';
-import type { CustomCanDropParams, OnRuleDropCallback } from './types';
+import type { CustomCanDropParams, DragPreviewState, OnRuleDropCallback } from './types';
+
+// Hover paths come from the rendered preview, but each move starts from the
+// original query. An insertion gap belongs to the sibling immediately before it.
+export const resolveTargetPath = (
+  original: RuleGroupTypeAny,
+  rendered: RuleGroupTypeAny,
+  path: Path,
+  type: DndDropTargetType
+): Path | null => {
+  if (original === rendered) return path;
+  const after = type === 'inlineCombinator' && path.at(-1)! > 0;
+  const anchor = after ? [...getParentPath(path), path.at(-1)! - 1] : path;
+  const id = findPath(anchor, rendered)?.id;
+  if (!id || findPath(anchor, original)?.id === id) return path;
+
+  const originalAnchor = getPathOfID(id, original);
+  // New copies and groups exist only in the preview.
+  if (!originalAnchor) return null;
+  return after ? [...getParentPath(originalAnchor), originalAnchor.at(-1)! + 1] : originalAnchor;
+};
+
+type ValidationPreview = Pick<DragPreviewState, 'originalQuery' | 'shadowQuery' | 'qbId'>;
+
+// A drop at the source gap is only a no-op until another preview has moved the item.
+const hasChangedPreview = (preview?: ValidationPreview | null) =>
+  preview?.shadowQuery !== preview?.originalQuery;
+
+// Preview paths and the original drag source must belong to the same builder.
+// Standard drops may still transfer items across builders.
+export const isPreviewTarget = (preview: ValidationPreview, targetQbId: unknown): boolean =>
+  targetQbId === undefined || targetQbId === preview.qbId;
+
+export const getTargetId = (qbId: string, type: DndDropTargetType, path: Path): string =>
+  `${type}-${qbId}-${path.join('_')}`;
+
+/**
+ * Identifies a hover target for the hover timers. Preview targets are identified by their
+ * original path, since the rendered path can change under a stationary pointer. Returns
+ * `null` for items that exist only in the preview.
+ */
+export const getHoverTargetId = (
+  preview: ValidationPreview | null,
+  qbId: string,
+  type: DndDropTargetType,
+  path: Path
+): string | null => {
+  if (!preview || !isPreviewTarget(preview, qbId)) return getTargetId(qbId, type, path);
+  const resolved = resolveTargetPath(preview.originalQuery, preview.shadowQuery, path, type);
+  return resolved && getTargetId(preview.qbId, type, resolved);
+};
+
+const validationPath = (
+  preview: ValidationPreview | null | undefined,
+  qbId: string,
+  path: Path,
+  type: DndDropTargetType
+) => {
+  if (!preview) return path;
+  if (!isPreviewTarget(preview, qbId)) return null;
+  return resolveTargetPath(preview.originalQuery, preview.shadowQuery, path, type);
+};
+
+const getHoveringItemPath = (type: DndDropTargetType, path: Path): Path =>
+  type === 'inlineCombinator' ? [...getParentPath(path), path.at(-1)! - 1] : path;
+
+// `path` refers to the original query, so the contents must too. The rendered item may
+// already include (or be missing) the dragged item.
+const getHovering = (
+  preview: ValidationPreview | null | undefined,
+  qbId: string,
+  path: Path,
+  type: DndDropTargetType,
+  renderedItem: RuleType | RuleGroupTypeAny
+): CustomCanDropParams['hovering'] => {
+  const original = preview && findPath(getHoveringItemPath(type, path), preview.originalQuery);
+  return { ...(original ?? renderedItem), path, qbId } as CustomCanDropParams['hovering'];
+};
 
 // #region canDrop validators
 
@@ -28,7 +106,8 @@ import type { CustomCanDropParams, OnRuleDropCallback } from './types';
  */
 export const canDropOnRule = ({
   dragging,
-  path,
+  path: renderedPath,
+  dragPreviewState,
   schema,
   canDrop,
   groupModeModifierKey,
@@ -37,6 +116,7 @@ export const canDropOnRule = ({
 }: {
   dragging: DraggedItem;
   path: Path;
+  dragPreviewState?: ValidationPreview | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
   canDrop?: (params: CustomCanDropParams) => boolean;
@@ -44,11 +124,17 @@ export const canDropOnRule = ({
   disabled: boolean;
   rule: RuleType;
 }): boolean => {
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, 'rule');
+  if (!path) return false;
+
   if (
     (isHotkeyPressed(groupModeModifierKey) && disabled) ||
     (dragging &&
       typeof canDrop === 'function' &&
-      !canDrop({ dragging, hovering: { ...rule, path, qbId: schema.qbId } }))
+      !canDrop({
+        dragging,
+        hovering: getHovering(dragPreviewState, schema.qbId, path, 'rule', rule),
+      }))
   ) {
     return false;
   }
@@ -67,8 +153,9 @@ export const canDropOnRule = ({
     isAncestor(dragging.path, path) ||
     // 2) item is hovered over itself, OR
     (pathsAreEqual(path, dragging.path)) ||
-    // 3) item is hovered over the previous item AND this is a move, not a group
-    (!isHotkeyPressed(groupModeModifierKey) && pathsAreEqual(parentHoverPath, parentItemPath) &&
+    // 3) dropping after the previous rule would leave the item in place
+    (!hasChangedPreview(dragPreviewState) && !isHotkeyPressed(groupModeModifierKey) &&
+      pathsAreEqual(parentHoverPath, parentItemPath) &&
       (hoverIndex === itemIndex - 1 ||
         (schema.independentCombinators && hoverIndex === itemIndex - 2)))
   );
@@ -79,7 +166,8 @@ export const canDropOnRule = ({
  */
 export const canDropOnRuleGroup = ({
   dragging,
-  path,
+  path: renderedPath,
+  dragPreviewState,
   schema,
   canDrop,
   disabled,
@@ -87,17 +175,24 @@ export const canDropOnRuleGroup = ({
 }: {
   dragging: DraggedItem;
   path: Path;
+  dragPreviewState?: ValidationPreview | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
   canDrop?: (params: CustomCanDropParams) => boolean;
   disabled: boolean;
   ruleGroup: RuleGroupTypeAny;
 }): boolean => {
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, 'ruleGroup');
+  if (!path) return false;
+
   if (
     disabled ||
     (dragging &&
       typeof canDrop === 'function' &&
-      !canDrop({ dragging, hovering: { ...ruleGroup, path, qbId: schema.qbId } }))
+      !canDrop({
+        dragging,
+        hovering: getHovering(dragPreviewState, schema.qbId, path, 'ruleGroup', ruleGroup),
+      }))
   ) {
     return false;
   }
@@ -111,8 +206,8 @@ export const canDropOnRuleGroup = ({
   return !(
     // 1) item is ancestor of drop target, OR
     isAncestor(dragging.path, path) ||
-    // 2) item is first child and is dropped on its own group header, OR
-    (pathsAreEqual(path, parentItemPath) && itemIndex === 0) ||
+    // 2) dropping at the parent header would leave the first child in place, OR
+    (!hasChangedPreview(dragPreviewState) && pathsAreEqual(path, parentItemPath) && itemIndex === 0) ||
     // 3) the group is dropped on itself
     pathsAreEqual(path, dragging.path)
   );
@@ -123,7 +218,8 @@ export const canDropOnRuleGroup = ({
  */
 export const canDropOnInlineCombinator = ({
   dragging,
-  path,
+  path: renderedPath,
+  dragPreviewState,
   schema,
   canDrop,
   groupModeModifierKey,
@@ -131,25 +227,47 @@ export const canDropOnInlineCombinator = ({
 }: {
   dragging: DraggedItem;
   path: Path;
+  dragPreviewState?: ValidationPreview | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
   canDrop?: (params: CustomCanDropParams) => boolean;
   groupModeModifierKey: string;
   hoveringItem: RuleType | RuleGroupTypeAny;
 }): boolean => {
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, 'inlineCombinator');
+  if (!path) return false;
+
   const { path: itemPath } = dragging;
   if (
     isHotkeyPressed(groupModeModifierKey) ||
     (dragging &&
       typeof canDrop === 'function' &&
-      !canDrop({ dragging, hovering: { ...hoveringItem, path, qbId: schema.qbId } }))
+      !canDrop({
+        dragging,
+        hovering: getHovering(
+          dragPreviewState,
+          schema.qbId,
+          path,
+          'inlineCombinator',
+          hoveringItem
+        ),
+      }))
   ) {
     return false;
   }
+  if (schema.qbId !== dragging.qbId) return true;
   const parentHoverPath = getParentPath(path);
   const parentItemPath = getParentPath(itemPath);
   const hoverIndex = path.at(-1)!;
   const itemIndex = itemPath.at(-1)!;
+
+  // Returning to the original insertion gap undoes an earlier preview.
+  if (
+    hasChangedPreview(dragPreviewState) &&
+    pathsAreEqual(parentHoverPath, parentItemPath) &&
+    hoverIndex === itemIndex - (schema.independentCombinators ? 1 : 0)
+  )
+    return true;
 
   // Disallow drop if...
   // prettier-ignore
@@ -165,6 +283,39 @@ export const canDropOnInlineCombinator = ({
       pathsAreEqual(parentHoverPath, parentItemPath) &&
       hoverIndex === itemIndex - 1)
   );
+};
+
+/**
+ * Determines whether the custom `canDrop` rejects a live preview release target. The dragged
+ * item and its descendants are exempt, since releasing there accepts the visible preview.
+ */
+export const isDropVetoed = ({
+  dragging,
+  type,
+  path: renderedPath,
+  dragPreviewState,
+  schema,
+  canDrop,
+  hoveringItem,
+}: {
+  dragging: DraggedItem;
+  type: DndDropTargetType;
+  path: Path;
+  dragPreviewState: ValidationPreview | null;
+  // oxlint-disable-next-line typescript/no-explicit-any
+  schema: Schema<any, any>;
+  canDrop?: (params: CustomCanDropParams) => boolean;
+  hoveringItem: RuleType | RuleGroupTypeAny;
+}): boolean => {
+  if (typeof canDrop !== 'function') return false;
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, type);
+  if (!path) return false;
+  const itemPath = getHoveringItemPath(type, path);
+  if (pathsAreEqual(itemPath, dragging.path) || isAncestor(dragging.path, itemPath)) return false;
+  return !canDrop({
+    dragging,
+    hovering: getHovering(dragPreviewState, schema.qbId, path, type, hoveringItem),
+  });
 };
 
 // #endregion
@@ -271,7 +422,11 @@ export const handleDrop = ({
   if (!dropResult) return;
 
   const dropEffect = copyModeOverride || isHotkeyPressed(copyModeModifierKey) ? 'copy' : 'move';
-  const groupItems = groupModeOverride || isHotkeyPressed(groupModeModifierKey);
+  // An inline combinator is an insertion point, not an item to group with, even if a
+  // hover timer fired.
+  const groupItems =
+    dropResult.type !== 'inlineCombinator' &&
+    (groupModeOverride || isHotkeyPressed(groupModeModifierKey));
   const destinationPath = getDestinationPath(dropResult, groupItems);
   const isCrossBuilder = schema.qbId !== dropResult.qbId;
 

@@ -7,7 +7,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import type { CustomCanDropParams, OnRuleDropCallback } from './types';
+import type { CustomCanDropParams, OnDragMoveCallback, OnRuleDropCallback } from './types';
 
 /**
  * Parameters for the adapter's `useRuleDnD` hook.
@@ -130,6 +130,10 @@ export interface DndAdapterProviderProps {
    * using the standard drop-indicator approach.
    */
   updateWhileDragging?: boolean;
+  /**
+   * Callback to invoke each time the preview changes when `updateWhileDragging` is enabled.
+   */
+  onDragMove?: OnDragMoveCallback;
   /**
    * Milliseconds after hovering a drop target before the drop effect
    * automatically switches to "copy".

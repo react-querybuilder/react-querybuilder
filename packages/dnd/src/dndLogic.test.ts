@@ -18,6 +18,7 @@ import {
   getDestinationPath,
   getDragItem,
   handleDrop,
+  isDropVetoed,
 } from './dndLogic';
 
 vi.mock('./isHotkeyPressed', () => ({ isHotkeyPressed: vi.fn(() => false) }));
@@ -289,9 +290,74 @@ describe('canDropOnRuleGroup', () => {
 });
 // #endregion
 
+describe('preview drop validation', () => {
+  const rule = { id: 'r', field: 'f', operator: '=', value: 1 };
+  const group = { id: 'g', combinator: 'and', rules: [] };
+  const originalQuery = { combinator: 'and', rules: [rule, group] };
+  const shadowQuery = { ...originalQuery, rules: [group, rule] };
+  const params = {
+    dragging: createDraggedItem(),
+    schema: createMockSchema({ qbId: 'other' }),
+    path: [1],
+    disabled: false,
+    dragPreviewState: { qbId: 'qb1', originalQuery, shadowQuery },
+  };
+
+  it('rejects rule and group targets belonging to a different preview builder', () => {
+    expect(canDropOnRule({ ...params, rule, groupModeModifierKey: 'ctrl' })).toBe(false);
+    expect(canDropOnRuleGroup({ ...params, ruleGroup: group })).toBe(false);
+  });
+
+  it('allows returning to the original independent combinator', () => {
+    expect(
+      canDropOnInlineCombinator({
+        ...params,
+        schema: createMockSchema({ independentCombinators: true }),
+        dragging: createDraggedItem({ path: [2] }),
+        hoveringItem: group,
+        groupModeModifierKey: 'ctrl',
+        dragPreviewState: {
+          qbId: 'qb1',
+          originalQuery: { rules: [{ id: 'g', rules: [] }, 'and', rule] },
+          shadowQuery: { rules: [rule, 'and', { id: 'g', rules: [] }] },
+        },
+        path: [3],
+      })
+    ).toBe(true);
+  });
+});
+
 // #region canDropOnInlineCombinator
 describe('canDropOnInlineCombinator', () => {
   const hoveringItem: RuleType = { field: 'f1', operator: '=', value: 'v1' };
+
+  it('rejects a combinator following a new group that exists only in the preview', () => {
+    const copy = { id: 'copy', combinator: 'or', rules: [] };
+    const originalQuery = { combinator: 'and', rules: [hoveringItem] };
+    const shadowQuery = { ...originalQuery, rules: [copy, hoveringItem] };
+    expect(
+      canDropOnInlineCombinator({
+        dragging: createDraggedItem(),
+        path: [1],
+        schema: createMockSchema(),
+        groupModeModifierKey: 'ctrl',
+        hoveringItem: copy,
+        dragPreviewState: { originalQuery, shadowQuery, qbId: 'qb1' },
+      })
+    ).toBe(false);
+  });
+
+  it('does not mistake an item at the same index in another builder for the source', () => {
+    expect(
+      canDropOnInlineCombinator({
+        dragging: createDraggedItem({ path: [0], qbId: 'other' }),
+        path: [1],
+        schema: createMockSchema(),
+        groupModeModifierKey: 'ctrl',
+        hoveringItem,
+      })
+    ).toBe(true);
+  });
 
   it('disallows drop in group mode', () => {
     isHotkeyPressed.mockReturnValue(true);
@@ -491,6 +557,27 @@ describe('getDestinationPath', () => {
 
 // #region handleDrop
 describe('handleDrop', () => {
+  it('inserts at an inline combinator even if the group hover timer has fired', () => {
+    const actions = createMockActions();
+    handleDrop({
+      item: createDraggedItem({ path: [0] }),
+      dropResult: {
+        type: 'inlineCombinator',
+        path: [2],
+        qbId: 'qb1',
+        getQuery: vi.fn(),
+        dispatchQuery: vi.fn(),
+      },
+      schema: createMockSchema(),
+      actions,
+      copyModeModifierKey: 'alt',
+      groupModeModifierKey: 'ctrl',
+      groupModeOverride: true,
+    });
+    expect(actions.moveRule).toHaveBeenCalledWith([0], [2], false);
+    expect(actions.groupRule).not.toHaveBeenCalled();
+  });
+
   it('does nothing when dropResult is null', () => {
     const actions = createMockActions();
     handleDrop({
@@ -647,6 +734,30 @@ describe('handleDrop', () => {
     expect(dispatched.rules).toHaveLength(1);
     expect((dispatched.rules[0] as RuleGroupType).rules).toHaveLength(2);
     expect(actions.onRuleRemove).toHaveBeenCalledWith([0]);
+  });
+});
+// #endregion
+
+// #region isDropVetoed
+describe('isDropVetoed', () => {
+  const canDrop = () => false;
+  const base = {
+    dragging: createDraggedItem({ path: [1] }),
+    dragPreviewState: null,
+    schema: createMockSchema(),
+    hoveringItem: { field: 'f', operator: '=', value: 'v' },
+  };
+
+  it.each([
+    ['another rule', 'rule', [0], true],
+    ['the dragged item', 'rule', [1], false],
+    ['a descendant of the dragged item', 'rule', [1, 0], false],
+    ['the gap before the dragged item', 'inlineCombinator', [1], true],
+    ['the gap after the dragged item', 'inlineCombinator', [2], false],
+    ['a gap within the dragged item', 'inlineCombinator', [1, 1], false],
+  ] as const)('handles %s', (_name, type, path, expected) => {
+    expect(isDropVetoed({ ...base, type, path: [...path], canDrop })).toBe(expected);
+    expect(isDropVetoed({ ...base, type, path: [...path] })).toBe(false);
   });
 });
 // #endregion

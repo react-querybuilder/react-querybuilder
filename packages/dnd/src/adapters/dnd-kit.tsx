@@ -1,13 +1,23 @@
 import * as React from 'react';
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type {
   DndDropTargetType,
   DraggedItem,
+  DropEffect,
   Path,
   RuleGroupTypeAny,
   RuleType,
   Schema,
 } from 'react-querybuilder';
+import { pathsAreEqual } from 'react-querybuilder';
 import type {
   AdapterUseInlineCombinatorDnDResult,
   AdapterUseRuleDnDResult,
@@ -24,13 +34,18 @@ import {
   canDropOnRule,
   canDropOnRuleGroup,
   getDragItem,
+  getHoverTargetId,
+  getTargetId,
   handleDrop,
+  isDropVetoed,
+  isPreviewTarget,
+  resolveTargetPath,
 } from '../dndLogic';
 import type { DragPreviewContextValue } from '../DragPreviewContext';
 import { DragPreviewContext } from '../DragPreviewContext';
 import { isHotkeyPressed } from '../isHotkeyPressed';
 import { computeShadowQuery } from '../shadowQuery';
-import type { DragPreviewState, OnDragMoveCallback } from '../types';
+import type { DragPreviewState } from '../types';
 import type { DndKitExports } from '../vendored';
 
 // Inline `import(...)` type instead of a top-level `import type`: the latter leaves a side-effect
@@ -68,6 +83,32 @@ const getDropId = (
   qbId: string
 ): string => `drop-${type}-${qbId}-${path.join('_')}`;
 
+// The event delta includes layout shifts when the dragged item is reordered. Keep the
+// pointer in the same viewport space as `over.rect`.
+const createCollisionDetection = (
+  kit: DndKitExports
+): DndKitRealExports['rectIntersection'] | undefined => {
+  if (!kit.rectIntersection) return undefined;
+  const { rectIntersection } = kit as unknown as DndKitRealExports;
+  return args => {
+    const collisions = rectIntersection(args);
+    if (!args.pointerCoordinates) return collisions;
+    const rqbPointerY = args.pointerCoordinates.y;
+    return collisions.map(({ id, data }) => ({ id, data: { ...data, rqbPointerY } }));
+  };
+};
+
+// `event.over` is captured when the target ID changes, but the preview can move the target or
+// render a different item with the same ID. Returns `null` if `over` is not the current target.
+// oxlint-disable-next-line typescript/no-explicit-any
+const refreshOver = (event: any) => {
+  const { over, collisions } = event;
+  const collision = collisions?.[0];
+  if (!collision || collision.id !== over?.id) return null;
+  const { rect, data } = collision.data.droppableContainer;
+  return { ...event, over: { ...over, rect: rect.current, data } };
+};
+
 // #endregion
 
 /**
@@ -102,12 +143,14 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     useSensor,
     useSensors,
   } = dndKitExports as unknown as DndKitRealExports;
+  const collisionDetection = createCollisionDetection(dndKitExports);
 
   // #region DndProvider
 
   const DndProvider = ({
     children,
     updateWhileDragging,
+    onDragMove,
     copyModeAfterHoverMs,
     groupModeAfterHoverMs,
   }: DndAdapterProviderProps): React.JSX.Element => {
@@ -115,6 +158,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     const activeDragItemRef = useRef<DraggedItem | null>(null);
     // oxlint-disable-next-line typescript/no-explicit-any
     const dragSchemaRef = useRef<Schema<any, any> | null>(null);
+    const modifierKeysRef = useRef<{ copy: string; group: string } | null>(null);
 
     // --- Hover timer state ---
     const [timerCopyMode, setTimerCopyMode] = useState(false);
@@ -169,44 +213,78 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     // --- Update-while-dragging state ---
     const [dragPreviewState, setDragPreviewState] = useState<DragPreviewState | null>(null);
     const dragPreviewStateRef = useRef<DragPreviewState | null>(null);
-    const onDragMoveRef = useRef<OnDragMoveCallback | undefined>(undefined);
+    const onDragMoveRef = useRef(onDragMove);
+    useEffect(() => {
+      onDragMoveRef.current = onDragMove;
+    });
     const lastTargetRef = useRef<{
+      id: string;
+      /** Path in the original query */
       targetPath: Path;
       targetType: DndDropTargetType;
       quadrant: 'upper' | 'lower';
+      dropEffect: DropEffect;
+      groupItems: boolean;
+      timerCopy: boolean;
+      timerGroup: boolean;
+      /** Disabled rules can't be grouped, but items can be inserted next to them */
+      canGroup: boolean;
     } | null>(null);
 
     const updatePreviewPosition = useCallback(
-      (targetPath: Path, targetType: DndDropTargetType, quadrant: 'upper' | 'lower') => {
+      (
+        renderedPath: Path,
+        targetType: DndDropTargetType,
+        quadrant: 'upper' | 'lower',
+        disabled?: boolean
+      ) => {
         const currentPreview = dragPreviewStateRef.current;
         // v8 ignore next
         if (!currentPreview || !updateWhileDragging) return;
 
+        const { originalQuery, shadowQuery } = currentPreview;
+        const targetPath = resolveTargetPath(originalQuery, shadowQuery, renderedPath, targetType);
+        // v8 ignore next -- validators reject preview-only targets first
+        if (!targetPath) return;
+
+        const modifierKeys = modifierKeysRef.current!;
+        const timerCopy = timerCopyModeRef.current;
+        const timerGroup = timerGroupModeRef.current;
+        const dropEffect = timerCopy || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
+        const canGroup = !disabled;
+        const groupItems = canGroup && (timerGroup || isHotkeyPressed(modifierKeys.group));
+        const id = getTargetId(currentPreview.qbId, targetType, targetPath);
+
         const last = lastTargetRef.current;
+        const sameMode = last?.dropEffect === dropEffect && last.groupItems === groupItems;
+        // The preview can end up under a stationary pointer. Don't drop onto it.
         if (
-          last &&
-          last.quadrant === quadrant &&
-          last.targetType === targetType &&
-          last.targetPath.length === targetPath.length &&
-          last.targetPath.every((v, i) => v === targetPath[i])
-        ) {
+          sameMode &&
+          last.targetType === 'inlineCombinator' &&
+          pathsAreEqual(currentPreview.previewPath, renderedPath)
+        )
+          return;
+        if (sameMode && last.id === id && last.quadrant === quadrant) {
           return;
         }
-        lastTargetRef.current = { targetPath, targetType, quadrant };
-
-        // v8 ignore next -- hotkey branch tested in hotkey-specific tests
-        const dropEffect =
-          timerCopyModeRef.current ||
-          isHotkeyPressed(currentPreview.dropEffect === 'copy' ? 'alt' : '')
-            ? 'copy'
-            : 'move';
-        const groupItems = timerGroupModeRef.current || isHotkeyPressed('ctrl');
+        lastTargetRef.current = {
+          id,
+          targetPath,
+          targetType,
+          quadrant,
+          dropEffect,
+          groupItems,
+          timerCopy,
+          timerGroup,
+          canGroup,
+        };
 
         const result = computeShadowQuery({
-          originalQuery: currentPreview.originalQuery,
+          originalQuery,
+          renderedQuery: shadowQuery,
           draggedItem: activeDragItemRef.current!,
           draggedPath: currentPreview.draggedPath,
-          targetPath,
+          targetPath: renderedPath,
           targetType,
           quadrant,
           dropEffect,
@@ -227,7 +305,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
           onDragMoveRef.current?.({
             draggedItem: activeDragItemRef.current!,
             shadowQuery: result.shadowQuery,
-            originalQuery: currentPreview.originalQuery,
+            originalQuery,
             previewPath: result.previewPath,
           });
         }
@@ -235,24 +313,92 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       [updateWhileDragging]
     );
 
+    // The mode can change after the last hover. A hover timer only counts for the target
+    // that started it.
+    const reconcileMode = useCallback((): boolean => {
+      const preview = dragPreviewStateRef.current;
+      const last = lastTargetRef.current;
+      if (!preview || !last) return false;
+
+      const modifierKeys = modifierKeysRef.current!;
+      const onLast = lastHoverTargetIdRef.current === last.id;
+      const timerCopy = last.timerCopy || (onLast && timerCopyModeRef.current);
+      const timerGroup = last.timerGroup || (onLast && timerGroupModeRef.current);
+      const dropEffect = timerCopy || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
+      const groupItems = last.canGroup && (timerGroup || isHotkeyPressed(modifierKeys.group));
+      if (dropEffect === last.dropEffect && groupItems === last.groupItems) return false;
+
+      const { originalQuery, draggedPath } = preview;
+      const { targetPath, targetType, quadrant } = last;
+      const result = computeShadowQuery({
+        originalQuery,
+        draggedItem: activeDragItemRef.current!,
+        draggedPath,
+        targetPath,
+        targetType,
+        quadrant,
+        dropEffect,
+        groupItems,
+      }) ?? { shadowQuery: originalQuery, previewPath: draggedPath };
+
+      lastTargetRef.current = { ...last, dropEffect, groupItems, timerCopy, timerGroup };
+      dragPreviewStateRef.current = { ...preview, ...result, dropEffect, groupItems };
+      return true;
+    }, []);
+
+    const updatePreviewMode = useCallback(() => {
+      if (!reconcileMode()) return;
+      const { shadowQuery, originalQuery, previewPath } = dragPreviewStateRef.current!;
+      setDragPreviewState(dragPreviewStateRef.current);
+      onDragMoveRef.current?.({
+        draggedItem: activeDragItemRef.current!,
+        shadowQuery,
+        originalQuery,
+        previewPath,
+      });
+    }, [reconcileMode]);
+
+    // dnd-kit events only fire on movement, so watch for mode changes under a
+    // stationary pointer.
+    useEffect(() => {
+      if (!updateWhileDragging || !activeDragItem) return undefined;
+
+      document.addEventListener('keydown', updatePreviewMode);
+      document.addEventListener('keyup', updatePreviewMode);
+      window.addEventListener('blur', updatePreviewMode);
+      return () => {
+        document.removeEventListener('keydown', updatePreviewMode);
+        document.removeEventListener('keyup', updatePreviewMode);
+        window.removeEventListener('blur', updatePreviewMode);
+      };
+    }, [updateWhileDragging, activeDragItem, updatePreviewMode]);
+
+    useEffect(() => {
+      if (timerCopyMode || timerGroupMode) updatePreviewMode();
+    }, [timerCopyMode, timerGroupMode, updatePreviewMode]);
+
     const commitDrag = useCallback(() => {
+      reconcileMode();
       const preview = dragPreviewStateRef.current;
       // v8 ignore next
       if (!preview) return;
 
+      const { originalQuery, shadowQuery } = preview;
       const schema = dragSchemaRef.current;
-      if (schema && preview.shadowQuery !== preview.originalQuery) {
-        schema.dispatchQuery(preview.shadowQuery);
+      if (schema && shadowQuery !== originalQuery) {
+        schema.dispatchQuery(shadowQuery);
       }
 
       dragSchemaRef.current = null;
+      modifierKeysRef.current = null;
       dragPreviewStateRef.current = null;
       lastTargetRef.current = null;
       setDragPreviewState(null);
-    }, []);
+    }, [reconcileMode]);
 
     const cancelDrag = useCallback(() => {
       dragSchemaRef.current = null;
+      modifierKeysRef.current = null;
       dragPreviewStateRef.current = null;
       lastTargetRef.current = null;
       setDragPreviewState(null);
@@ -274,6 +420,10 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
           if (updateWhileDragging) {
             dragSchemaRef.current = data.schema;
+            modifierKeysRef.current = {
+              copy: data.copyModeModifierKey,
+              group: data.groupModeModifierKey,
+            };
             const originalQuery = data.schema.getQuery();
             const initialState: DragPreviewState = {
               shadowQuery: originalQuery,
@@ -304,8 +454,13 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
           const targetType = targetData?.type as DndDropTargetType | undefined;
           const targetPath = targetData?.path as Path | undefined;
           if (targetType && targetPath) {
-            const targetId = `${targetType}-${targetPath.join('_')}`;
-            startHoverTimers(targetId);
+            const targetId = getHoverTargetId(
+              dragPreviewStateRef.current,
+              targetData.schema?.qbId,
+              targetType,
+              targetPath
+            );
+            if (targetId) startHoverTimers(targetId);
           }
         } else {
           clearHoverTimers();
@@ -314,7 +469,11 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         // v8 ignore next
         if (!updateWhileDragging || !dragPreviewStateRef.current) return;
 
-        if (!over) return;
+        if (
+          !over ||
+          !isPreviewTarget(dragPreviewStateRef.current, over.data?.current?.schema?.qbId)
+        )
+          return;
 
         const { activatorEvent, delta } = event;
         const targetData = over.data?.current;
@@ -323,21 +482,22 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
         if (!targetType || !targetPath) return;
 
-        // Compute current clientY from activator event + delta
-        // v8 ignore next -- activatorEvent and delta always provided by dnd-kit
-        const initialY = (activatorEvent as PointerEvent | undefined)?.clientY ?? 0;
-        // v8 ignore next
-        const clientY = initialY + (delta?.y ?? 0);
-
-        // For rule groups, always use 'upper' (insert as first child).
-        // For rules, use quadrant detection on the droppable's rect.
+        // Only rules have distinct insertion points above and below the target.
         let quadrant: 'upper' | 'lower' | null;
-        if (targetType === 'ruleGroup') {
+        if (targetType !== 'rule') {
           quadrant = 'upper';
         } else {
           // over.rect is the droppable container's bounding rect from dnd-kit
           const rect = over.rect;
           if (rect) {
+            // Keyboard sensors and adapters without pointer collision data
+            // still use the activator and delta.
+            // v8 ignore next -- activatorEvent and delta always provided by dnd-kit
+            const initialY = (activatorEvent as PointerEvent | undefined)?.clientY ?? 0;
+            const pointerY: number | undefined = event.collisions?.[0]?.data?.rqbPointerY;
+            // v8 ignore next -- delta is present on dnd-kit events
+            const offsetY = delta?.y ?? 0;
+            const clientY = pointerY ?? initialY + offsetY;
             // v8 ignore next -- rect always has height from dnd-kit
             const height = rect.height ?? rect.bottom - rect.top;
             const quarterHeight = height / 4;
@@ -365,24 +525,34 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         const validate = targetData?.validate as ((item: DraggedItem) => boolean) | undefined;
         if (validate && !validate(dragItem)) return;
 
-        updatePreviewPosition(targetPath, targetType, quadrant);
+        updatePreviewPosition(targetPath, targetType, quadrant, targetData?.disabled);
       },
       [updateWhileDragging, updatePreviewPosition, startHoverTimers, clearHoverTimers]
+    );
+
+    // `onDragOver` only fires when the target ID changes, not when the pointer moves within
+    // the target or when the preview renders a different item at the same path.
+    const handleDragMove = useCallback(
+      // oxlint-disable-next-line typescript/no-explicit-any
+      (event: any) => {
+        const currentEvent = refreshOver(event);
+        if (currentEvent) handleDragOver(currentEvent);
+      },
+      [handleDragOver]
     );
 
     const handleDragEnd = useCallback(
       // oxlint-disable-next-line typescript/no-explicit-any
       (event: any) => {
         const dragItem = activeDragItemRef.current;
-        const { over, active } = event;
-
-        // Capture timer overrides before clearing
-        const copyOverride = timerCopyModeRef.current;
-        const groupOverride = timerGroupModeRef.current;
-        clearHoverTimers();
+        const { over, active } = refreshOver(event) ?? event;
 
         if (updateWhileDragging && dragPreviewStateRef.current) {
-          if (over) {
+          if (
+            over &&
+            isPreviewTarget(dragPreviewStateRef.current, over.data?.current?.schema?.qbId) &&
+            !over.data?.current?.isVetoed?.(dragItem)
+          ) {
             commitDrag();
           } else {
             cancelDrag();
@@ -400,13 +570,14 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
               actions: sourceData.actions,
               copyModeModifierKey: sourceData.copyModeModifierKey,
               groupModeModifierKey: sourceData.groupModeModifierKey,
-              copyModeOverride: copyOverride,
-              groupModeOverride: groupOverride,
+              copyModeOverride: timerCopyModeRef.current,
+              groupModeOverride: timerGroupModeRef.current,
               onRuleDrop: sourceData.onRuleDrop,
             });
           }
         }
 
+        clearHoverTimers();
         activeDragItemRef.current = null;
         setActiveDragItem(null);
       },
@@ -439,9 +610,11 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
     return (
       <DndContext
+        collisionDetection={collisionDetection}
         sensors={sensors}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
+        onDragMove={handleDragMove}
         onDragOver={handleDragOver}
         onDragCancel={handleDragCancel}>
         <DragStateContext.Provider value={dragStateValue}>
@@ -458,6 +631,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
   // #region useRuleDnD
 
   const useRuleDnD = (params: DndAdapterRuleDnDParams): AdapterUseRuleDnDResult => {
+    const { dragPreviewState } = useContext(DragPreviewContext);
     const { activeDragItem, timerCopyMode, timerGroupMode } = useContext(DragStateContext);
     const containerNodeRef = useRef<HTMLDivElement>(null);
 
@@ -489,15 +663,27 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         type: 'rule' as DndDropTargetType,
         path: params.path,
         schema: params.schema,
+        disabled: params.disabled,
         validate: (dragging: DraggedItem) =>
           canDropOnRule({
             dragging,
+            dragPreviewState,
             path: params.path,
             schema: params.schema,
             canDrop: params.canDrop,
             groupModeModifierKey: params.groupModeModifierKey,
             disabled: params.disabled,
             rule: params.rule,
+          }),
+        isVetoed: (dragging: DraggedItem) =>
+          isDropVetoed({
+            dragging,
+            type: 'rule',
+            path: params.path,
+            dragPreviewState,
+            schema: params.schema,
+            canDrop: params.canDrop,
+            hoveringItem: params.rule,
           }),
         getDropResult: () =>
           buildDropResult({
@@ -516,6 +702,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       !!activeDragItem &&
       canDropOnRule({
         dragging: activeDragItem,
+        dragPreviewState,
         path: params.path,
         schema: params.schema,
         canDrop: params.canDrop,
@@ -572,6 +759,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
   // #region useRuleGroupDnD
 
   const useRuleGroupDnD = (params: DndAdapterRuleGroupDnDParams): AdapterUseRuleGroupDnDResult => {
+    const { dragPreviewState } = useContext(DragPreviewContext);
     const { activeDragItem, timerCopyMode, timerGroupMode } = useContext(DragStateContext);
 
     const dragId = getDragId('ruleGroup', params.path, params.schema.qbId);
@@ -607,11 +795,22 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         validate: (dragging: DraggedItem) =>
           canDropOnRuleGroup({
             dragging,
+            dragPreviewState,
             path: params.path,
             schema: params.schema,
             canDrop: params.canDrop,
             disabled: params.disabled,
             ruleGroup: params.ruleGroup,
+          }),
+        isVetoed: (dragging: DraggedItem) =>
+          isDropVetoed({
+            dragging,
+            type: 'ruleGroup',
+            path: params.path,
+            dragPreviewState,
+            schema: params.schema,
+            canDrop: params.canDrop,
+            hoveringItem: params.ruleGroup,
           }),
         getDropResult: () =>
           buildDropResult({
@@ -630,6 +829,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       !!activeDragItem &&
       canDropOnRuleGroup({
         dragging: activeDragItem,
+        dragPreviewState,
         path: params.path,
         schema: params.schema,
         canDrop: params.canDrop,
@@ -696,6 +896,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     params: DndAdapterInlineCombinatorDnDParams
   ): AdapterUseInlineCombinatorDnDResult => {
     const { activeDragItem, timerCopyMode } = useContext(DragStateContext);
+    const { dragPreviewState } = useContext(DragPreviewContext);
 
     const dropId = getDropId('inlineCombinator', params.path, params.schema.qbId);
 
@@ -704,19 +905,32 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       params.rules ?? /* v8 ignore start -- @preserve */ []
     ) /* v8 ignore stop -- @preserve */[params.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
 
+    const validate = (dragging: DraggedItem) =>
+      canDropOnInlineCombinator({
+        dragging,
+        dragPreviewState,
+        path: params.path,
+        schema: params.schema,
+        canDrop: params.canDrop,
+        groupModeModifierKey: params.groupModeModifierKey,
+        hoveringItem,
+      });
+
     const { setNodeRef: setDropNodeRef, isOver: rawIsOver } = useDroppable({
       id: dropId,
       data: {
         type: 'inlineCombinator' as DndDropTargetType,
         path: params.path,
         schema: params.schema,
-        validate: (dragging: DraggedItem) =>
-          canDropOnInlineCombinator({
+        validate,
+        isVetoed: (dragging: DraggedItem) =>
+          isDropVetoed({
             dragging,
+            type: 'inlineCombinator',
             path: params.path,
+            dragPreviewState,
             schema: params.schema,
             canDrop: params.canDrop,
-            groupModeModifierKey: params.groupModeModifierKey,
             hoveringItem,
           }),
         getDropResult: () =>
@@ -731,17 +945,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     });
 
     // Compute validated isOver + dropNotAllowed
-    const canDropHere =
-      rawIsOver &&
-      !!activeDragItem &&
-      canDropOnInlineCombinator({
-        dragging: activeDragItem,
-        path: params.path,
-        schema: params.schema,
-        canDrop: params.canDrop,
-        groupModeModifierKey: params.groupModeModifierKey,
-        hoveringItem,
-      });
+    const canDropHere = rawIsOver && !!activeDragItem && validate(activeDragItem);
     const isOver = rawIsOver && canDropHere;
     const dropNotAllowed = rawIsOver && !canDropHere;
 

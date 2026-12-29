@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1184] `@react-querybuilder/dnd` fixes:
+  - With `updateWhileDragging`, moving over several targets in one drag no longer drops the item in the wrong place, and returning it to its original position restores the original query.
+  - With `updateWhileDragging`, dragging no longer affects other query builders within the same `QueryBuilderDnD`. Dropping on a different query builder cancels the drag.
+  - With `updateWhileDragging`, `copyModeModifierKey` and `groupModeModifierKey` are respected. Previously the copy key was ignored and the group key was always <kbd>Ctrl</kbd>. Pressing or releasing either key right before dropping also takes effect, and disabled rules are never grouped.
+  - With `updateWhileDragging`, dropping on a target rejected by `canDrop` cancels the drag. Previously the last valid preview was applied.
+  - With `updateWhileDragging`, the `hovering` object passed to `canDrop` has the contents of the target in the original query, not the live preview.
+  - With `updateWhileDragging`, the preview updates when a modifier key is pressed or released, or a hover timer fires, without moving the pointer.
+  - With `updateWhileDragging` and `@dnd-kit/core`, the preview updates when the pointer moves between the upper and lower edges of the same rule.
+  - The `copyModeAfterHoverMs` and `groupModeAfterHoverMs` timers restart when moving to a different query builder or (with `@atlaskit/pragmatic-drag-and-drop`) to an inline combinator, and no longer restart when the live preview shifts the current target.
+  - The `onDragMove` callback is now called. Previously it was ignored.
+  - `computeShadowQuery` returns the correct `previewPath` for nested destinations, independent combinators, and group mode.
+  - Dropping on an inline combinator in a different query builder is no longer rejected when its path is close to that of the dragged item.
+  - Dropping on an inline combinator after `groupModeAfterHoverMs` has elapsed inserts the item instead of creating a group.
 - [#1182] `@react-querybuilder/datetime` rule processors now respect the `preserveValueOrder` option for `between`/`notBetween`. The option has no effect on "jsonlogic", which orders the dates during evaluation.
 - [#1182] `formatQuery` handles `and`/`or` combinators case-insensitively in all formats. Previously `"OR"` was treated as "and" by "drizzle", "ldap", and "tanstack_db", and uppercase combinators produced invalid output for "cel", "cypher", "gql", "sparql", "jsonata", and "jsonlogic".
 - [#1181] `parseGremlin` fixes:
@@ -2822,6 +2835,7 @@ _TL;DR: These are probably not breaking changes._
 [#1180]: https://github.com/react-querybuilder/react-querybuilder/pull/1180
 [#1181]: https://github.com/react-querybuilder/react-querybuilder/pull/1181
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
+[#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 
 <!-- #endregion -->
 
