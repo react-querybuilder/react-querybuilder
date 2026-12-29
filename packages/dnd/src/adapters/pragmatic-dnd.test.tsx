@@ -7,7 +7,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import { QueryBuilder, TestID } from 'react-querybuilder';
+import { convertToIC, QueryBuilder, TestID } from 'react-querybuilder';
 import type { Mock } from 'vitest';
 import { isDndAdapter } from '../adapter';
 import { QueryBuilderDnD } from '../QueryBuilderDnD';
@@ -1889,11 +1889,12 @@ describe('createPragmaticDndAdapter', () => {
     // real targets rendered from a changed preview.
     const previewPastLastRule = (
       rules: RuleGroupType['rules'],
-      { sourceIndex = 0 }: { sourceIndex?: number } = {}
+      { sourceIndex = 0, independent = false }: { sourceIndex?: number; independent?: boolean } = {}
     ) => {
       const { mock, adapter } = setupUpdateWhileDragging();
       const onQueryChange = vi.fn();
-      const initial = { ...query, rules };
+      const start = { ...query, rules };
+      const initial = independent ? convertToIC(start) : start;
       render(
         <QueryBuilderDnD dnd={adapter} updateWhileDragging>
           <QueryBuilder
@@ -1951,6 +1952,30 @@ describe('createPragmaticDndAdapter', () => {
           expect.objectContaining({ rules: [b, a, h, z] })
         );
       });
+      it.each([false, true])(
+        'restores the gap below the previous rule (independent combinators: %s)',
+        independent => {
+          const { drop, onQueryChange } = previewPastLastRule([a, b, h, z], {
+            sourceIndex: independent ? 2 : 1,
+            independent,
+          });
+          const sourcePath = () =>
+            screen.getAllByTestId(TestID.rule).find(el => el.dataset.ruleId === b.id)!.dataset.path;
+          expect(sourcePath()).toBe(independent ? '[6]' : '[3]');
+          drop('rule', [0]);
+          expect(sourcePath()).toBe(independent ? '[2]' : '[1]');
+          expect(onQueryChange).not.toHaveBeenCalled();
+        }
+      );
+
+      it.each([false, true])(
+        'restores the first slot at the parent header (independent combinators: %s)',
+        independent => {
+          const { drop, onQueryChange } = previewPastLastRule([a, b, h, z], { independent });
+          drop('ruleGroup', []);
+          expect(onQueryChange).not.toHaveBeenCalled();
+        }
+      );
     });
 
     const renderTwoBuilders = (updateWhileDragging: boolean) => {

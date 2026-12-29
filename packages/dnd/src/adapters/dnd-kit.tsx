@@ -70,6 +70,21 @@ const getDropId = (
   qbId: string
 ): string => `drop-${type}-${qbId}-${path.join('_')}`;
 
+// The event delta includes layout shifts when the dragged item is reordered. Keep the
+// pointer in the same viewport space as `over.rect`.
+const createCollisionDetection = (
+  kit: DndKitExports
+): DndKitRealExports['rectIntersection'] | undefined => {
+  if (!kit.rectIntersection) return undefined;
+  const { rectIntersection } = kit as unknown as DndKitRealExports;
+  return args => {
+    const collisions = rectIntersection(args);
+    if (!args.pointerCoordinates) return collisions;
+    const rqbPointerY = args.pointerCoordinates.y;
+    return collisions.map(({ id, data }) => ({ id, data: { ...data, rqbPointerY } }));
+  };
+};
+
 // #endregion
 
 /**
@@ -104,6 +119,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     useSensor,
     useSensors,
   } = dndKitExports as unknown as DndKitRealExports;
+  const collisionDetection = createCollisionDetection(dndKitExports);
 
   // #region DndProvider
 
@@ -336,12 +352,6 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
         if (!targetType || !targetPath) return;
 
-        // Compute current clientY from activator event + delta
-        // v8 ignore next -- activatorEvent and delta always provided by dnd-kit
-        const initialY = (activatorEvent as PointerEvent | undefined)?.clientY ?? 0;
-        // v8 ignore next
-        const clientY = initialY + (delta?.y ?? 0);
-
         // Only rules have distinct insertion points above and below the target.
         let quadrant: 'upper' | 'lower' | null;
         if (targetType !== 'rule') {
@@ -350,6 +360,14 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
           // over.rect is the droppable container's bounding rect from dnd-kit
           const rect = over.rect;
           if (rect) {
+            // Keyboard sensors and adapters without pointer collision data
+            // still use the activator and delta.
+            // v8 ignore next -- activatorEvent and delta always provided by dnd-kit
+            const initialY = (activatorEvent as PointerEvent | undefined)?.clientY ?? 0;
+            const pointerY: number | undefined = event.collisions?.[0]?.data?.rqbPointerY;
+            // v8 ignore next -- delta is present on dnd-kit events
+            const offsetY = delta?.y ?? 0;
+            const clientY = pointerY ?? initialY + offsetY;
             // v8 ignore next -- rect always has height from dnd-kit
             const height = rect.height ?? rect.bottom - rect.top;
             const quarterHeight = height / 4;
@@ -454,6 +472,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
     return (
       <DndContext
+        collisionDetection={collisionDetection}
         sensors={sensors}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}

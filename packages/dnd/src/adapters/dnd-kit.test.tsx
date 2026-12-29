@@ -1,3 +1,5 @@
+import type { CollisionDetection } from '@dnd-kit/core';
+import { rectIntersection } from '@dnd-kit/core';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import * as React from 'react';
 import type {
@@ -7,7 +9,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import { QueryBuilder, TestID } from 'react-querybuilder';
+import { convertToIC, QueryBuilder, TestID } from 'react-querybuilder';
 import { isDndAdapter } from '../adapter';
 import { QueryBuilderDnD } from '../QueryBuilderDnD';
 import type { DndKitExports } from '../vendored';
@@ -102,6 +104,56 @@ describe('createDndKitAdapter', () => {
   });
 
   describe('DndProvider', () => {
+    it('adds the pointer position to collisions without changing target selection', () => {
+      const DndContext = vi.fn((_props: { collisionDetection?: CollisionDetection }) => null);
+      const adapter = createDndKitAdapter(createMockDndKit({ DndContext, rectIntersection }));
+      render(
+        <adapter.DndProvider>
+          <div />
+        </adapter.DndProvider>
+      );
+      const collisionDetection = DndContext.mock.calls[0][0].collisionDetection!;
+      const upper = { top: 0, bottom: 40, height: 40, left: 0, right: 160, width: 160 };
+      const lower = { ...upper, top: 40, bottom: 80 };
+      const container = {
+        disabled: false,
+        node: { current: null },
+        rect: { current: null },
+        data: { current: {} },
+      };
+      const args = {
+        active: {
+          id: 'drag',
+          data: { current: {} },
+          rect: { current: { initial: upper, translated: null } },
+        },
+        droppableContainers: ['upper', 'lower'].map(id => ({ ...container, id, key: id })),
+        droppableRects: new Map([
+          ['upper', upper],
+          ['lower', lower],
+        ]),
+        collisionRect: { ...upper, top: 30, bottom: 70 },
+      };
+      const expected = rectIntersection({ ...args, pointerCoordinates: null });
+      expect(expected.map(c => c.id)).toEqual(['lower', 'upper']);
+
+      expect(collisionDetection({ ...args, pointerCoordinates: null })).toEqual(expected);
+      expect(collisionDetection({ ...args, pointerCoordinates: { x: 20, y: 36 } })).toEqual(
+        expected.map(({ id, data }) => ({ id, data: { ...data, rqbPointerY: 36 } }))
+      );
+    });
+
+    it('uses the default collision detection when rectIntersection is not provided', () => {
+      const DndContext = vi.fn((_props: { collisionDetection?: CollisionDetection }) => null);
+      const adapter = createDndKitAdapter(createMockDndKit({ DndContext }));
+      render(
+        <adapter.DndProvider>
+          <div />
+        </adapter.DndProvider>
+      );
+      expect(DndContext.mock.calls[0][0].collisionDetection).toBeUndefined();
+    });
+
     it('renders children', () => {
       const mock = createMockDndKit();
       const adapter = createDndKitAdapter(mock);
@@ -1840,12 +1892,13 @@ describe('createDndKitAdapter', () => {
     // real targets rendered from a changed preview.
     const previewPastLastRule = (
       rules: RuleGroupType['rules'],
-      { sourceIndex = 0 }: { sourceIndex?: number } = {}
+      { sourceIndex = 0, independent = false }: { sourceIndex?: number; independent?: boolean } = {}
     ) => {
       const { mock, adapter } = setupUpdateWhileDragging();
       const onQueryChange = vi.fn();
       const canDrop = vi.fn(() => true);
-      const initial = { ...query, rules };
+      const start = { ...query, rules };
+      const initial = independent ? convertToIC(start) : start;
       render(
         <QueryBuilderDnD dnd={adapter} updateWhileDragging canDrop={canDrop}>
           <QueryBuilder
@@ -1857,13 +1910,13 @@ describe('createDndKitAdapter', () => {
         </QueryBuilderDnD>
       );
 
-      const isAt = (path: number[]) => (args: [{ data: { path: number[] } }]) =>
-        args[0].data.path.join() === path.join();
-      const source = mock._useDraggable.mock.calls.find(isAt([sourceIndex]))![0].data;
+      const isAt = (data: { path: number[] }, path: number[]) => data.path.join() === path.join();
+      const source = mock._useDraggable.mock.calls.find(([{ data }]) =>
+        isAt(data, [sourceIndex])
+      )![0].data;
       const over = (type: string, path: number[]) => {
         const target = mock._useDroppable.mock.calls.findLast(
-          (args: [{ data: { path: number[]; type: string } }]) =>
-            args[0].data.type === type && isAt(path)(args)
+          ([{ data }]) => data.type === type && isAt(data, path)
         )![0];
         const event = makeDragOverEvent(path, type, 139);
         return { ...event, over: { ...event.over, id: target.id, data: { current: target.data } } };
@@ -1917,6 +1970,30 @@ describe('createDndKitAdapter', () => {
         drop('inlineCombinator', [1]);
         expect(onQueryChange).not.toHaveBeenCalled();
       });
+      it.each([false, true])(
+        'restores the gap below the previous rule (independent combinators: %s)',
+        independent => {
+          const { drop, onQueryChange } = previewPastLastRule([a, b, h, z], {
+            sourceIndex: independent ? 2 : 1,
+            independent,
+          });
+          const sourcePath = () =>
+            screen.getAllByTestId(TestID.rule).find(el => el.dataset.ruleId === b.id)!.dataset.path;
+          expect(sourcePath()).toBe(independent ? '[6]' : '[3]');
+          drop('rule', [0]);
+          expect(sourcePath()).toBe(independent ? '[2]' : '[1]');
+          expect(onQueryChange).not.toHaveBeenCalled();
+        }
+      );
+
+      it.each([false, true])(
+        'restores the first slot at the parent header (independent combinators: %s)',
+        independent => {
+          const { drop, onQueryChange } = previewPastLastRule([a, b, h, z], { independent });
+          drop('ruleGroup', []);
+          expect(onQueryChange).not.toHaveBeenCalled();
+        }
+      );
     });
 
     const renderTwoBuilders = (updateWhileDragging: boolean) => {
@@ -2006,6 +2083,27 @@ describe('createDndKitAdapter', () => {
           { field: 'f1', value: 'v1' },
           { id: 'o2' },
         ]);
+      });
+    });
+
+    it('prefers the collision pointer position over the activator and delta', () => {
+      const { adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+          <QueryBuilder query={query} enableMountQueryChange={false} />
+        </QueryBuilderDnD>
+      );
+      act(() => capturedHandlers.onDragStart(makeDragStartEvent(schema, [0])));
+      // Layout shift: activator + delta says upper, but the pointer is over the lower quadrant
+      const event = {
+        ...makeDragOverEvent([1], 'rule', 101),
+        collisions: [{ id: 'drop-rule-test-qb-1', data: { rqbPointerY: 139 } }],
+      };
+      act(() => capturedHandlers.onDragOver(event));
+      act(() => capturedHandlers.onDragEnd(event));
+      expect(dispatchQueryFn).toHaveBeenCalledWith({
+        ...query,
+        rules: [query.rules[1], query.rules[0], query.rules[2]],
       });
     });
 

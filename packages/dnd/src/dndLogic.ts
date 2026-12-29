@@ -44,6 +44,10 @@ export const resolveTargetPath = (
 
 type ValidationPreview = Pick<DragPreviewState, 'originalQuery' | 'shadowQuery' | 'qbId'>;
 
+// A drop at the source gap is only a no-op until another preview has moved the item.
+const hasChangedPreview = (preview?: ValidationPreview | null) =>
+  preview?.shadowQuery !== preview?.originalQuery;
+
 // Preview paths and the original drag source must belong to the same builder.
 // Standard drops may still transfer items across builders.
 export const isPreviewTarget = (preview: ValidationPreview, targetQbId: unknown): boolean =>
@@ -111,8 +115,9 @@ export const canDropOnRule = ({
     isAncestor(dragging.path, path) ||
     // 2) item is hovered over itself, OR
     (pathsAreEqual(path, dragging.path)) ||
-    // 3) item is hovered over the previous item AND this is a move, not a group
-    (!isHotkeyPressed(groupModeModifierKey) && pathsAreEqual(parentHoverPath, parentItemPath) &&
+    // 3) dropping after the previous rule would leave the item in place
+    (!hasChangedPreview(dragPreviewState) && !isHotkeyPressed(groupModeModifierKey) &&
+      pathsAreEqual(parentHoverPath, parentItemPath) &&
       (hoverIndex === itemIndex - 1 ||
         (schema.independentCombinators && hoverIndex === itemIndex - 2)))
   );
@@ -160,8 +165,8 @@ export const canDropOnRuleGroup = ({
   return !(
     // 1) item is ancestor of drop target, OR
     isAncestor(dragging.path, path) ||
-    // 2) item is first child and is dropped on its own group header, OR
-    (pathsAreEqual(path, parentItemPath) && itemIndex === 0) ||
+    // 2) dropping at the parent header would leave the first child in place, OR
+    (!hasChangedPreview(dragPreviewState) && pathsAreEqual(path, parentItemPath) && itemIndex === 0) ||
     // 3) the group is dropped on itself
     pathsAreEqual(path, dragging.path)
   );
@@ -208,8 +213,7 @@ export const canDropOnInlineCombinator = ({
 
   // Returning to the original insertion gap undoes an earlier preview.
   if (
-    dragPreviewState &&
-    dragPreviewState.shadowQuery !== dragPreviewState.originalQuery &&
+    hasChangedPreview(dragPreviewState) &&
     pathsAreEqual(parentHoverPath, parentItemPath) &&
     hoverIndex === itemIndex - (schema.independentCombinators ? 1 : 0)
   )
