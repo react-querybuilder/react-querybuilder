@@ -7,11 +7,11 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import { convertToIC, QueryBuilder, TestID } from 'react-querybuilder';
+import { convertToIC, isRuleGroup, QueryBuilder, TestID } from 'react-querybuilder';
 import type { Mock } from 'vitest';
 import { isDndAdapter } from '../adapter';
 import { QueryBuilderDnD } from '../QueryBuilderDnD';
-import type { QueryBuilderDndProps } from '../types';
+import type { CustomCanDropParams, QueryBuilderDndProps } from '../types';
 import { createPragmaticDndAdapter } from './pragmatic-dnd';
 
 // #region Mock helpers
@@ -2300,6 +2300,27 @@ describe('createPragmaticDndAdapter', () => {
         expect(onQueryChange.mock.lastCall![0].rules).toEqual(rules);
       });
 
+      it.each([
+        ['the key is pressed', {}, pressCtrl],
+        ['the hover timer fires', { groupModeAfterHoverMs: 500 }, () => wait(500)],
+      ])('does not group a disabled rule when %s', (_name, dndProps, activate) => {
+        const locked = { ...z, disabled: true };
+        const { hover, release, onQueryChange } = previewPastLastRule([a, b, locked], { dndProps });
+        activate();
+        hover('rule', [1]);
+        release('rule', [1]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, locked, a]);
+      });
+
+      it('copies next to a disabled rule when both keys are pressed', () => {
+        const locked = { ...z, disabled: true };
+        const { release, onQueryChange } = previewPastLastRule([a, b, locked]);
+        pressCtrl();
+        pressAlt();
+        release('rule', [2]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([a, b, locked, copyOfA]);
+      });
+
       it('ignores a hover timer that fires over the dragged item', () => {
         const { hover, release, onQueryChange } = previewPastLastRule([a, b, z], {
           dndProps: { copyModeAfterHoverMs: 500, groupModeAfterHoverMs: 500 },
@@ -2385,6 +2406,22 @@ describe('createPragmaticDndAdapter', () => {
         const { drop, onQueryChange } = previewPastLastRule([a, b, g, z], { dndProps: reject(id) });
         drop(type, path);
         expect(onQueryChange).not.toHaveBeenCalled();
+      });
+
+      it('validates the original contents of a group that the preview has filled', () => {
+        const full = { ...g, rules: [b] };
+        const canDrop = vi.fn(
+          ({ hovering }: CustomCanDropParams) => !isRuleGroup(hovering) || hovering.rules.length < 2
+        );
+        const { drop, onQueryChange } = previewPastLastRule([a, full, z], {
+          dndProps: { canDrop },
+        });
+        drop('ruleGroup', [0]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([{ ...full, rules: [a, b] }, z]);
+        const hoverings = canDrop.mock.calls.map(([p]) => p.hovering).filter(h => h.id === g.id);
+        expect(hoverings).toEqual(
+          hoverings.map(() => expect.objectContaining({ path: [1], rules: [b] }))
+        );
       });
 
       it('commits the preview when released on the dragged item', () => {

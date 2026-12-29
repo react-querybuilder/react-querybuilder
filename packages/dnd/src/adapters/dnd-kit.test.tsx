@@ -9,10 +9,10 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import { convertToIC, QueryBuilder, TestID } from 'react-querybuilder';
+import { convertToIC, isRuleGroup, QueryBuilder, TestID } from 'react-querybuilder';
 import { isDndAdapter } from '../adapter';
 import { QueryBuilderDnD } from '../QueryBuilderDnD';
-import type { QueryBuilderDndProps } from '../types';
+import type { CustomCanDropParams, QueryBuilderDndProps } from '../types';
 import type { DndKitExports } from '../vendored';
 import { createDndKitAdapter } from './dnd-kit';
 
@@ -1733,12 +1733,14 @@ describe('createDndKitAdapter', () => {
           children,
           onDragStart,
           onDragEnd,
+          onDragMove,
           onDragOver,
           onDragCancel,
           // oxlint-disable-next-line typescript/no-explicit-any
         }: any) => {
           capturedHandlers.onDragStart = onDragStart;
           capturedHandlers.onDragEnd = onDragEnd;
+          capturedHandlers.onDragMove = onDragMove;
           capturedHandlers.onDragOver = onDragOver;
           capturedHandlers.onDragCancel = onDragCancel;
           return <>{children}</>;
@@ -2036,18 +2038,18 @@ describe('createDndKitAdapter', () => {
         expect(last()).toMatchObject({ shadowQuery: { rules: [b, z, a] }, previewPath: [2] });
 
         press(copyKey);
-        hover('rule', [1]);
+        hover('rule', [2]);
         expect(last().shadowQuery.rules).toMatchObject([a, b, z, { field: a.field }]);
         expect(last().previewPath).toEqual([3]);
 
         press(groupKey);
-        hover('rule', [2]);
+        hover('rule', [2, 0]);
         expect(last().shadowQuery.rules).toMatchObject([a, b, { rules: [z, { field: a.field }] }]);
         expect(last().previewPath).toEqual([2, 1]);
 
         fireEvent.blur(window);
         press(groupKey);
-        hover('rule', [2, 0]);
+        hover('rule', [1, 0]);
         expect(last().shadowQuery.rules).toMatchObject([b, { rules: [z, a] }]);
         expect(last().previewPath).toEqual([1, 1]);
       });
@@ -2067,13 +2069,11 @@ describe('createDndKitAdapter', () => {
         const onDragMove = vi.fn();
         const { hover } = previewPastLastRule([a, b, z], { dndProps: { onDragMove } });
         press(['Alt', 'AltLeft']);
-        hover('rule', [1]);
         expect(onDragMove).toHaveBeenCalledTimes(2);
         hover('rule', [3]);
         expect(onDragMove).toHaveBeenCalledTimes(2);
 
         press(['Control', 'ControlLeft']);
-        hover('rule', [2]);
         expect(onDragMove).toHaveBeenCalledTimes(3);
         hover('ruleGroup', [2]);
         expect(onDragMove).toHaveBeenCalledTimes(3);
@@ -2248,6 +2248,50 @@ describe('createDndKitAdapter', () => {
         vi.useRealTimers();
       });
 
+      it('updates the preview when a key changes under a stationary pointer', () => {
+        const onDragMove = vi.fn();
+        const { release, onQueryChange } = previewPastLastRule([a, b, z], {
+          dndProps: { onDragMove },
+        });
+        const ruleCount = () => screen.getAllByTestId(TestID.rule).length;
+        const lastRules = () => onDragMove.mock.lastCall![0].shadowQuery.rules;
+        expect(ruleCount()).toBe(3);
+
+        pressAlt();
+        expect(ruleCount()).toBe(4);
+        expect(lastRules()).toEqual([a, b, z, copyOfA]);
+        // Key repeat
+        pressAlt();
+        expect(onDragMove).toHaveBeenCalledTimes(2);
+
+        fireEvent.keyUp(document, { key: 'Alt', code: 'AltLeft' });
+        expect(ruleCount()).toBe(3);
+        expect(lastRules()).toEqual([b, z, a]);
+
+        pressCtrl();
+        expect(lastRules()).toEqual([b, grouped]);
+        expect(onDragMove).toHaveBeenCalledTimes(4);
+
+        release('rule', [1, 0]);
+        expect(onDragMove).toHaveBeenCalledTimes(4);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, grouped]);
+        pressAlt();
+        expect(onDragMove).toHaveBeenCalledTimes(4);
+      });
+
+      it('ignores key changes before the first hover', () => {
+        const { adapter, schema } = setupUpdateWhileDragging();
+        const onDragMove = vi.fn();
+        render(
+          <QueryBuilderDnD dnd={adapter} updateWhileDragging onDragMove={onDragMove}>
+            <QueryBuilder query={query} enableMountQueryChange={false} />
+          </QueryBuilderDnD>
+        );
+        act(() => capturedHandlers.onDragStart(makeDragStartEvent(schema, [0])));
+        pressAlt();
+        expect(onDragMove).not.toHaveBeenCalled();
+      });
+
       it('copies when the key is held before the first hover', () => {
         const onDragMove = vi.fn();
         pressAlt();
@@ -2294,6 +2338,27 @@ describe('createDndKitAdapter', () => {
         wait(500);
         release('rule', [1]);
         expect(onQueryChange.mock.lastCall![0].rules).toEqual(rules);
+      });
+
+      it.each([
+        ['the key is pressed', {}, pressCtrl],
+        ['the hover timer fires', { groupModeAfterHoverMs: 500 }, () => wait(500)],
+      ])('does not group a disabled rule when %s', (_name, dndProps, activate) => {
+        const locked = { ...z, disabled: true };
+        const { hover, release, onQueryChange } = previewPastLastRule([a, b, locked], { dndProps });
+        activate();
+        hover('rule', [1]);
+        release('rule', [1]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([b, locked, a]);
+      });
+
+      it('copies next to a disabled rule when both keys are pressed', () => {
+        const locked = { ...z, disabled: true };
+        const { release, onQueryChange } = previewPastLastRule([a, b, locked]);
+        pressCtrl();
+        pressAlt();
+        release('rule', [2]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([a, b, locked, copyOfA]);
       });
 
       it('ignores a hover timer that fires over the dragged item', () => {
@@ -2367,6 +2432,22 @@ describe('createDndKitAdapter', () => {
         expect(onQueryChange).not.toHaveBeenCalled();
       });
 
+      it('validates the original contents of a group that the preview has filled', () => {
+        const full = { ...g, rules: [b] };
+        const canDrop = vi.fn(
+          ({ hovering }: CustomCanDropParams) => !isRuleGroup(hovering) || hovering.rules.length < 2
+        );
+        const { drop, onQueryChange } = previewPastLastRule([a, full, z], {
+          dndProps: { canDrop },
+        });
+        drop('ruleGroup', [0]);
+        expect(onQueryChange.mock.lastCall![0].rules).toEqual([{ ...full, rules: [a, b] }, z]);
+        const hoverings = canDrop.mock.calls.map(([p]) => p.hovering).filter(h => h.id === g.id);
+        expect(hoverings).toEqual(
+          hoverings.map(() => expect.objectContaining({ path: [1], rules: [b] }))
+        );
+      });
+
       it('commits the preview when released on the dragged item', () => {
         const { drop, onQueryChange } = previewPastLastRule([a, b, z], { dndProps: reject(a.id!) });
         drop('rule', [2]);
@@ -2425,6 +2506,62 @@ describe('createDndKitAdapter', () => {
       expect(dispatchQueryFn).toHaveBeenCalledWith({
         ...query,
         rules: [query.rules[1], query.rules[0], query.rules[2]],
+      });
+    });
+
+    describe('movement within a target', () => {
+      const [a, b, z] = query.rules;
+      const makeDragMoveEvent = (
+        pointerY: number,
+        rect = { top: 100, bottom: 140, height: 40 },
+        collisionId = 'drop-rule-test-qb-2'
+      ) => ({
+        ...makeDragOverEvent([2], 'rule', pointerY),
+        collisions: [
+          {
+            id: collisionId,
+            data: { rqbPointerY: pointerY, droppableContainer: { rect: { current: rect } } },
+          },
+        ],
+      });
+      const start = () => {
+        const { adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
+        render(
+          <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+            <QueryBuilder query={query} enableMountQueryChange={false} />
+          </QueryBuilderDnD>
+        );
+        act(() => capturedHandlers.onDragStart(makeDragStartEvent(schema, [0])));
+        const upper = makeDragMoveEvent(101);
+        act(() => capturedHandlers.onDragOver(upper));
+        const move = (event: unknown) => act(() => capturedHandlers.onDragMove(event));
+        const end = () => {
+          act(() => capturedHandlers.onDragEnd(upper));
+          return dispatchQueryFn.mock.lastCall![0].rules;
+        };
+        return { move, end };
+      };
+
+      it('updates the insertion side', () => {
+        const { move, end } = start();
+        // The dragged rule is now at [1] and the target is still at [2]
+        move(makeDragMoveEvent(139));
+        expect(end()).toEqual([b, z, a]);
+      });
+
+      it('uses the current position of the target', () => {
+        const { move, end } = start();
+        // Lower quarter of the initial rect, but upper quarter of the current one
+        move(makeDragMoveEvent(139, { top: 135, bottom: 175, height: 40 }));
+        expect(end()).toEqual([b, a, z]);
+      });
+
+      it('ignores the previous target and movement outside targets', () => {
+        const { move, end } = start();
+        move(makeDragMoveEvent(139, undefined, 'drop-rule-test-qb-0'));
+        move({ ...makeDragMoveEvent(139), collisions: null });
+        move({ ...makeDragMoveEvent(139), over: null });
+        expect(end()).toEqual([b, a, z]);
       });
     });
 

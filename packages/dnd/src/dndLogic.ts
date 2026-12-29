@@ -83,6 +83,22 @@ const validationPath = (
   return resolveTargetPath(preview.originalQuery, preview.shadowQuery, path, type);
 };
 
+const getHoveringItemPath = (type: DndDropTargetType, path: Path): Path =>
+  type === 'inlineCombinator' ? [...getParentPath(path), path.at(-1)! - 1] : path;
+
+// `path` refers to the original query, so the contents must too. The rendered item may
+// already include (or be missing) the dragged item.
+const getHovering = (
+  preview: ValidationPreview | null | undefined,
+  qbId: string,
+  path: Path,
+  type: DndDropTargetType,
+  renderedItem: RuleType | RuleGroupTypeAny
+): CustomCanDropParams['hovering'] => {
+  const original = preview && findPath(getHoveringItemPath(type, path), preview.originalQuery);
+  return { ...(original ?? renderedItem), path, qbId } as CustomCanDropParams['hovering'];
+};
+
 // #region canDrop validators
 
 /**
@@ -115,7 +131,10 @@ export const canDropOnRule = ({
     (isHotkeyPressed(groupModeModifierKey) && disabled) ||
     (dragging &&
       typeof canDrop === 'function' &&
-      !canDrop({ dragging, hovering: { ...rule, path, qbId: schema.qbId } }))
+      !canDrop({
+        dragging,
+        hovering: getHovering(dragPreviewState, schema.qbId, path, 'rule', rule),
+      }))
   ) {
     return false;
   }
@@ -170,7 +189,10 @@ export const canDropOnRuleGroup = ({
     disabled ||
     (dragging &&
       typeof canDrop === 'function' &&
-      !canDrop({ dragging, hovering: { ...ruleGroup, path, qbId: schema.qbId } }))
+      !canDrop({
+        dragging,
+        hovering: getHovering(dragPreviewState, schema.qbId, path, 'ruleGroup', ruleGroup),
+      }))
   ) {
     return false;
   }
@@ -220,7 +242,16 @@ export const canDropOnInlineCombinator = ({
     isHotkeyPressed(groupModeModifierKey) ||
     (dragging &&
       typeof canDrop === 'function' &&
-      !canDrop({ dragging, hovering: { ...hoveringItem, path, qbId: schema.qbId } }))
+      !canDrop({
+        dragging,
+        hovering: getHovering(
+          dragPreviewState,
+          schema.qbId,
+          path,
+          'inlineCombinator',
+          hoveringItem
+        ),
+      }))
   ) {
     return false;
   }
@@ -279,9 +310,12 @@ export const isDropVetoed = ({
   if (typeof canDrop !== 'function') return false;
   const path = validationPath(dragPreviewState, schema.qbId, renderedPath, type);
   if (!path) return false;
-  const itemPath = type === 'inlineCombinator' ? [...getParentPath(path), path.at(-1)! - 1] : path;
+  const itemPath = getHoveringItemPath(type, path);
   if (pathsAreEqual(itemPath, dragging.path) || isAncestor(dragging.path, itemPath)) return false;
-  return !canDrop({ dragging, hovering: { ...hoveringItem, path, qbId: schema.qbId } });
+  return !canDrop({
+    dragging,
+    hovering: getHovering(dragPreviewState, schema.qbId, path, type, hoveringItem),
+  });
 };
 
 // #endregion

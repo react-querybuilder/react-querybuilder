@@ -201,10 +201,17 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       groupItems: boolean;
       timerCopy: boolean;
       timerGroup: boolean;
+      /** Disabled rules can't be grouped, but items can be inserted next to them */
+      canGroup: boolean;
     } | null>(null);
 
     const updatePreviewPosition = useCallback(
-      (renderedPath: Path, targetType: DndDropTargetType, quadrant: 'upper' | 'lower') => {
+      (
+        renderedPath: Path,
+        targetType: DndDropTargetType,
+        quadrant: 'upper' | 'lower',
+        disabled?: boolean
+      ) => {
         const currentPreview = dragPreviewStateRef.current;
         // v8 ignore next
         if (!currentPreview || !updateWhileDragging) return;
@@ -218,7 +225,8 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         const timerCopy = timerCopyModeRef.current;
         const timerGroup = timerGroupModeRef.current;
         const dropEffect = timerCopy || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
-        const groupItems = timerGroup || isHotkeyPressed(modifierKeys.group);
+        const canGroup = !disabled;
+        const groupItems = canGroup && (timerGroup || isHotkeyPressed(modifierKeys.group));
         const id = getTargetId(currentPreview.qbId, targetType, targetPath);
 
         // Skip if same target, quadrant, and mode
@@ -241,6 +249,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           groupItems,
           timerCopy,
           timerGroup,
+          canGroup,
         };
 
         const result = computeShadowQuery({
@@ -298,9 +307,10 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
             ? 'copy'
             : 'move';
         const groupItems =
-          last.timerGroup ||
-          (onLast && timerGroupModeRef.current) ||
-          isHotkeyPressed(modifierKeys.group);
+          last.canGroup &&
+          (last.timerGroup ||
+            (onLast && timerGroupModeRef.current) ||
+            isHotkeyPressed(modifierKeys.group));
         if (dropEffect !== last.dropEffect || groupItems !== last.groupItems) {
           const result = computeShadowQuery({
             originalQuery,
@@ -439,7 +449,12 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
             | undefined;
           if (validate && !validate(dragItem)) return;
 
-          updatePreviewPosition(targetPath, targetType, quadrant);
+          updatePreviewPosition(
+            targetPath,
+            targetType,
+            quadrant,
+            target.data.__rqbDisabled as boolean | undefined
+          );
         },
         onDrop({
           source,
@@ -586,6 +601,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
             __rqbType: 'rule',
             __rqbQbId: paramsRef.current.schema.qbId,
             __rqbPath: paramsRef.current.path,
+            __rqbDisabled: paramsRef.current.disabled,
             __rqbValidate: (dragging: DraggedItem) => {
               const cp = paramsRef.current;
               return canDropOnRule({
