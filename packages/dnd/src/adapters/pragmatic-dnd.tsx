@@ -215,6 +215,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
 
         const result = computeShadowQuery({
           originalQuery: currentPreview.originalQuery,
+          renderedQuery: currentPreview.shadowQuery,
           draggedItem: activeDragItemRef.current!,
           draggedPath: currentPreview.draggedPath,
           targetPath,

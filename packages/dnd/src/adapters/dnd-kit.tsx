@@ -234,6 +234,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
         const result = computeShadowQuery({
           originalQuery: currentPreview.originalQuery,
+          renderedQuery: currentPreview.shadowQuery,
           draggedItem: activeDragItemRef.current!,
           draggedPath: currentPreview.draggedPath,
           targetPath,

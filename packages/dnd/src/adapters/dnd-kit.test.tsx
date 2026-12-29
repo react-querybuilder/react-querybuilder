@@ -1818,28 +1818,35 @@ describe('createDndKitAdapter', () => {
       expect(onQueryChange).not.toHaveBeenCalled();
     });
 
-    it('keeps the destination when its parent shifts under the pointer', () => {
-      const { adapter, dispatchQueryFn } = setupUpdateWhileDragging();
-      const neighbor = { id: 'x', combinator: 'or', rules: [query.rules[1]] };
-      const child = { id: 'g', combinator: 'and', rules: [query.rules[2]] };
-      const parent = { id: 'p', combinator: 'or', rules: [child] };
-      const original = { ...query, rules: [query.rules[0], neighbor, parent] };
-      const schema = mockSchema({ getQuery: () => original, dispatchQuery: dispatchQueryFn });
-      render(
-        <QueryBuilderDnD dnd={adapter} updateWhileDragging>
-          <QueryBuilder query={original} enableMountQueryChange={false} />
-        </QueryBuilderDnD>
-      );
-      act(() => capturedHandlers.onDragStart(makeDragStartEvent(schema, [0])));
-      act(() => capturedHandlers.onDragOver(makeDragOverEvent([2, 1], 'inlineCombinator', 120)));
-      const overPreview = makeDragOverEvent([1, 1], 'inlineCombinator', 120);
-      act(() => capturedHandlers.onDragOver(overPreview));
-      act(() => capturedHandlers.onDragEnd(overPreview));
-      expect(dispatchQueryFn).toHaveBeenCalledWith({
-        ...query,
-        rules: [neighbor, { ...parent, rules: [child, query.rules[0]] }],
-      });
-    });
+    it.each(['inlineCombinator', 'ruleGroup'])(
+      'targets the rendered %s when its parent shifts under the pointer',
+      targetType => {
+        const { adapter, dispatchQueryFn } = setupUpdateWhileDragging();
+        const neighbor = { id: 'x', combinator: 'or', rules: [query.rules[1]] };
+        const child = { id: 'g', combinator: 'and', rules: [query.rules[2]] };
+        const parent = { id: 'p', combinator: 'or', rules: [child] };
+        const original = { ...query, rules: [query.rules[0], neighbor, parent] };
+        const schema = mockSchema({ getQuery: () => original, dispatchQuery: dispatchQueryFn });
+        render(
+          <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+            <QueryBuilder query={original} enableMountQueryChange={false} />
+          </QueryBuilderDnD>
+        );
+        act(() => capturedHandlers.onDragStart(makeDragStartEvent(schema, [0])));
+        act(() => capturedHandlers.onDragOver(makeDragOverEvent([2, 1], 'inlineCombinator', 120)));
+        const header = targetType === 'ruleGroup';
+        const overPreview = makeDragOverEvent(header ? [1] : [1, 1], targetType, 120);
+        act(() => capturedHandlers.onDragOver(overPreview));
+        act(() => capturedHandlers.onDragEnd(overPreview));
+        expect(dispatchQueryFn).toHaveBeenCalledWith({
+          ...query,
+          rules: [
+            neighbor,
+            { ...parent, rules: header ? [query.rules[0], child] : [child, query.rules[0]] },
+          ],
+        });
+      }
+    );
 
     it('does not retarget the dragged child when its preview replaces the group edge', () => {
       const { adapter, dispatchQueryFn } = setupUpdateWhileDragging();

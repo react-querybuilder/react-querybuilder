@@ -6,8 +6,10 @@ import type {
   RuleGroupTypeAny,
 } from 'react-querybuilder';
 import {
+  findPath,
   getCommonAncestorPath,
   getParentPath,
+  getPathOfID,
   group,
   isRuleGroupTypeIC,
   move,
@@ -67,6 +69,26 @@ const isNoOp = (draggedPath: Path, destinationPath: Path): boolean => {
   return destIdx === dragIdx || destIdx === dragIdx + 1;
 };
 
+// Hover paths come from the rendered preview, but each move starts from the
+// original query. An insertion gap belongs to the sibling immediately before it.
+const resolveTargetPath = (
+  original: RuleGroupTypeAny,
+  rendered: RuleGroupTypeAny,
+  path: Path,
+  type: DndDropTargetType
+): Path | null => {
+  if (original === rendered) return path;
+  const after = type === 'inlineCombinator' && path.at(-1)! > 0;
+  const anchor = after ? [...getParentPath(path), path.at(-1)! - 1] : path;
+  const id = findPath(anchor, rendered)?.id;
+  if (!id || findPath(anchor, original)?.id === id) return path;
+
+  const originalAnchor = getPathOfID(id, original);
+  // New copies and groups exist only in the preview.
+  if (!originalAnchor) return null;
+  return after ? [...getParentPath(originalAnchor), originalAnchor.at(-1)! + 1] : originalAnchor;
+};
+
 /**
  * Computes a shadow query given the current drag state and target position.
  *
@@ -79,15 +101,18 @@ const isNoOp = (draggedPath: Path, destinationPath: Path): boolean => {
  */
 export const computeShadowQuery = ({
   originalQuery,
+  renderedQuery = originalQuery,
   // draggedItem,
   draggedPath,
-  targetPath,
+  targetPath: renderedPath,
   targetType,
   quadrant,
   dropEffect,
   groupItems,
 }: {
   originalQuery: RuleGroupTypeAny;
+  /** The query that supplied the current hover target. */
+  renderedQuery?: RuleGroupTypeAny;
   draggedItem: DraggedItem;
   draggedPath: Path;
   targetPath: Path;
@@ -96,6 +121,8 @@ export const computeShadowQuery = ({
   dropEffect: DropEffect;
   groupItems: boolean;
 }): { shadowQuery: RuleGroupTypeAny; previewPath: Path } | null => {
+  const targetPath = resolveTargetPath(originalQuery, renderedQuery, renderedPath, targetType);
+  if (!targetPath) return null;
   const destinationPath = computeDestinationFromQuadrant(targetPath, targetType, quadrant);
   const isClone = dropEffect === 'copy';
 

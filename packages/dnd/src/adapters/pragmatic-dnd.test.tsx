@@ -1853,6 +1853,37 @@ describe('createPragmaticDndAdapter', () => {
       expect(onQueryChange).not.toHaveBeenCalled();
     });
 
+    it('follows the same group when its edge moves to an earlier index', () => {
+      const { mock, adapter, dispatchQueryFn } = setupUpdateWhileDragging();
+      const child = { id: 'g', combinator: 'and', rules: [query.rules[2]] };
+      const parent = { id: 'p', combinator: 'or', rules: [child] };
+      const original = { ...query, rules: [query.rules[0], query.rules[1], parent] };
+      const schema = mockSchema({ getQuery: () => original, dispatchQuery: dispatchQueryFn });
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+          <QueryBuilder query={original} enableMountQueryChange={false} />
+        </QueryBuilderDnD>
+      );
+      const source = { data: { __rqbPath: [0], __rqbSchema: schema, __rqbActions: mockActions() } };
+      const monitor = getMonitor(mock);
+      const edge = (path: number[]) => ({
+        element: document.createElement('div'),
+        data: { __rqbType: 'inlineCombinator', __rqbPath: path },
+      });
+      const over = (path: number[]) => ({
+        current: { dropTargets: [edge(path)], input: { clientX: 0, clientY: 0 } },
+      });
+      act(() => monitor.onDragStart?.({ source }));
+      act(() => monitor.onDrag?.({ source, location: over([2, 1]) }));
+      const location = over([2]);
+      act(() => monitor.onDrag?.({ source, location }));
+      act(() => monitor.onDrop?.({ source, location }));
+      expect(dispatchQueryFn).toHaveBeenCalledWith({
+        ...query,
+        rules: [query.rules[1], parent, query.rules[0]],
+      });
+    });
+
     it('keeps the group edge registered and previews a sibling while dragging', () => {
       const { mock, adapter, dispatchQueryFn } = setupUpdateWhileDragging();
       const group = { id: 'g', combinator: 'or', rules: [] };
