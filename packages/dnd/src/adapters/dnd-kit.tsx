@@ -1,8 +1,17 @@
 import * as React from 'react';
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type {
   DndDropTargetType,
   DraggedItem,
+  DropEffect,
   Path,
   RuleGroupTypeAny,
   RuleType,
@@ -32,7 +41,7 @@ import type { DragPreviewContextValue } from '../DragPreviewContext';
 import { DragPreviewContext } from '../DragPreviewContext';
 import { isHotkeyPressed } from '../isHotkeyPressed';
 import { computeShadowQuery } from '../shadowQuery';
-import type { DragPreviewState, OnDragMoveCallback } from '../types';
+import type { DragPreviewState } from '../types';
 import type { DndKitExports } from '../vendored';
 
 // Inline `import(...)` type instead of a top-level `import type`: the latter leaves a side-effect
@@ -126,6 +135,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
   const DndProvider = ({
     children,
     updateWhileDragging,
+    onDragMove,
     copyModeAfterHoverMs,
     groupModeAfterHoverMs,
   }: DndAdapterProviderProps): React.JSX.Element => {
@@ -133,6 +143,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     const activeDragItemRef = useRef<DraggedItem | null>(null);
     // oxlint-disable-next-line typescript/no-explicit-any
     const dragSchemaRef = useRef<Schema<any, any> | null>(null);
+    const modifierKeysRef = useRef<{ copy: string; group: string } | null>(null);
 
     // --- Hover timer state ---
     const [timerCopyMode, setTimerCopyMode] = useState(false);
@@ -187,11 +198,16 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     // --- Update-while-dragging state ---
     const [dragPreviewState, setDragPreviewState] = useState<DragPreviewState | null>(null);
     const dragPreviewStateRef = useRef<DragPreviewState | null>(null);
-    const onDragMoveRef = useRef<OnDragMoveCallback | undefined>(undefined);
+    const onDragMoveRef = useRef(onDragMove);
+    useEffect(() => {
+      onDragMoveRef.current = onDragMove;
+    });
     const lastTargetRef = useRef<{
       targetPath: Path;
       targetType: DndDropTargetType;
       quadrant: 'upper' | 'lower';
+      dropEffect: DropEffect;
+      groupItems: boolean;
     } | null>(null);
 
     const updatePreviewPosition = useCallback(
@@ -199,6 +215,11 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         const currentPreview = dragPreviewStateRef.current;
         // v8 ignore next
         if (!currentPreview || !updateWhileDragging) return;
+
+        const modifierKeys = modifierKeysRef.current!;
+        const dropEffect =
+          timerCopyModeRef.current || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
+        const groupItems = timerGroupModeRef.current || isHotkeyPressed(modifierKeys.group);
 
         const last = lastTargetRef.current;
         // The preview can end up under a stationary pointer. Don't drop onto it.
@@ -210,21 +231,15 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         if (
           last &&
           last.quadrant === quadrant &&
+          last.dropEffect === dropEffect &&
+          last.groupItems === groupItems &&
           last.targetType === targetType &&
           last.targetPath.length === targetPath.length &&
           last.targetPath.every((v, i) => v === targetPath[i])
         ) {
           return;
         }
-        lastTargetRef.current = { targetPath, targetType, quadrant };
-
-        // v8 ignore next -- hotkey branch tested in hotkey-specific tests
-        const dropEffect =
-          timerCopyModeRef.current ||
-          isHotkeyPressed(currentPreview.dropEffect === 'copy' ? 'alt' : '')
-            ? 'copy'
-            : 'move';
-        const groupItems = timerGroupModeRef.current || isHotkeyPressed('ctrl');
+        lastTargetRef.current = { targetPath, targetType, quadrant, dropEffect, groupItems };
 
         const result = computeShadowQuery({
           originalQuery: currentPreview.originalQuery,
@@ -271,6 +286,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       }
 
       dragSchemaRef.current = null;
+      modifierKeysRef.current = null;
       dragPreviewStateRef.current = null;
       lastTargetRef.current = null;
       setDragPreviewState(null);
@@ -278,6 +294,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
     const cancelDrag = useCallback(() => {
       dragSchemaRef.current = null;
+      modifierKeysRef.current = null;
       dragPreviewStateRef.current = null;
       lastTargetRef.current = null;
       setDragPreviewState(null);
@@ -299,6 +316,10 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
           if (updateWhileDragging) {
             dragSchemaRef.current = data.schema;
+            modifierKeysRef.current = {
+              copy: data.copyModeModifierKey,
+              group: data.groupModeModifierKey,
+            };
             const originalQuery = data.schema.getQuery();
             const initialState: DragPreviewState = {
               shadowQuery: originalQuery,

@@ -11,6 +11,7 @@ import {
 import type {
   DndDropTargetType,
   DraggedItem,
+  DropEffect,
   Path,
   RuleGroupTypeAny,
   RuleType,
@@ -40,7 +41,7 @@ import { DragPreviewContext } from '../DragPreviewContext';
 import { isHotkeyPressed } from '../isHotkeyPressed';
 import { getQuadrant } from '../quadrantDetection';
 import { computeShadowQuery } from '../shadowQuery';
-import type { DragPreviewState, OnDragMoveCallback, OnRuleDropCallback } from '../types';
+import type { DragPreviewState, OnRuleDropCallback } from '../types';
 import type { PragmaticDndExports } from '../vendored';
 
 // Inline `import(...)` types instead of top-level `import type`s: the latter leave side-effect
@@ -116,6 +117,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
   const DndProvider = ({
     children,
     updateWhileDragging,
+    onDragMove,
     copyModeAfterHoverMs,
     groupModeAfterHoverMs,
   }: DndAdapterProviderProps): React.JSX.Element => {
@@ -124,6 +126,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
     const activeDragItemRef = useRef<DraggedItem | null>(null);
     // oxlint-disable-next-line typescript/no-explicit-any
     const dragSchemaRef = useRef<Schema<any, any> | null>(null);
+    const modifierKeysRef = useRef<{ copy: string; group: string } | null>(null);
 
     // --- Hover timer state ---
     const [timerCopyMode, setTimerCopyMode] = useState(false);
@@ -179,12 +182,17 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
     // --- Update-while-dragging state ---
     const [dragPreviewState, setDragPreviewState] = useState<DragPreviewState | null>(null);
     const dragPreviewStateRef = useRef<DragPreviewState | null>(null);
-    const onDragMoveRef = useRef<OnDragMoveCallback | undefined>(undefined);
+    const onDragMoveRef = useRef(onDragMove);
+    useEffect(() => {
+      onDragMoveRef.current = onDragMove;
+    });
     // Track last target to avoid redundant recomputations
     const lastTargetRef = useRef<{
       targetPath: Path;
       targetType: DndDropTargetType;
       quadrant: 'upper' | 'lower';
+      dropEffect: DropEffect;
+      groupItems: boolean;
     } | null>(null);
 
     const updatePreviewPosition = useCallback(
@@ -193,26 +201,25 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         // v8 ignore next
         if (!currentPreview || !updateWhileDragging) return;
 
-        // Skip if same target and quadrant
+        const modifierKeys = modifierKeysRef.current!;
+        const dropEffect =
+          timerCopyModeRef.current || isHotkeyPressed(modifierKeys.copy) ? 'copy' : 'move';
+        const groupItems = timerGroupModeRef.current || isHotkeyPressed(modifierKeys.group);
+
+        // Skip if same target, quadrant, and mode
         const last = lastTargetRef.current;
         if (
           last &&
           last.quadrant === quadrant &&
+          last.dropEffect === dropEffect &&
+          last.groupItems === groupItems &&
           last.targetType === targetType &&
           last.targetPath.length === targetPath.length &&
           last.targetPath.every((v, i) => v === targetPath[i])
         ) {
           return;
         }
-        lastTargetRef.current = { targetPath, targetType, quadrant };
-
-        // v8 ignore next -- hotkey branch already tested in hotkey-specific tests
-        const dropEffect =
-          timerCopyModeRef.current ||
-          isHotkeyPressed(currentPreview.dropEffect === 'copy' ? 'alt' : '')
-            ? 'copy'
-            : 'move';
-        const groupItems = timerGroupModeRef.current || isHotkeyPressed('ctrl');
+        lastTargetRef.current = { targetPath, targetType, quadrant, dropEffect, groupItems };
 
         const result = computeShadowQuery({
           originalQuery: currentPreview.originalQuery,
@@ -261,6 +268,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       }
 
       dragSchemaRef.current = null;
+      modifierKeysRef.current = null;
       dragPreviewStateRef.current = null;
       lastTargetRef.current = null;
       setDragPreviewState(null);
@@ -268,6 +276,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
 
     const cancelDrag = useCallback(() => {
       dragSchemaRef.current = null;
+      modifierKeysRef.current = null;
       dragPreviewStateRef.current = null;
       lastTargetRef.current = null;
       setDragPreviewState(null);
@@ -291,6 +300,10 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
               // oxlint-disable-next-line typescript/no-explicit-any
               const schema = data.__rqbSchema as Schema<any, any>;
               dragSchemaRef.current = schema;
+              modifierKeysRef.current = {
+                copy: data.__rqbCopyModeModifierKey as string,
+                group: data.__rqbGroupModeModifierKey as string,
+              };
               const originalQuery = schema.getQuery();
               const initialState: DragPreviewState = {
                 shadowQuery: originalQuery,

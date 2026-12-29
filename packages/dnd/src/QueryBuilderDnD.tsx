@@ -77,6 +77,7 @@ export const QueryBuilderDnD = (props: QueryBuilderDndProps): React.JSX.Element 
       key={key}
       debugMode={debugMode}
       updateWhileDragging={props.updateWhileDragging}
+      onDragMove={props.onDragMove}
       copyModeAfterHoverMs={props.copyModeAfterHoverMs}
       groupModeAfterHoverMs={props.groupModeAfterHoverMs}>
       <QueryBuilderContext.Provider key={key} value={contextWithDnD}>
