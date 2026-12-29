@@ -17,6 +17,10 @@ The `@react-querybuilder/dnd` package supports multiple drag-and-drop libraries 
 
 When the `enableDragAndDrop` prop is `true`, a [drag handle](./components/draghandle) appears on the left side of each rule and group header. Clicking and dragging the handle element allows users to visually reorder rules and groups.
 
+To place a rule or group **after** a nested group, drop it on the bottom edge of the group, below its last rule. If an inline combinator follows the group, drop on that combinator instead. Dropping on the group header still inserts the item **inside** the group as its first child.
+
+The default styles use the group's bottom padding for this target (`.ruleGroup-dropAfter`). If you replace the `ruleGroup` component, render its `dropAfter` prop just after the group body. If you suppress standard class names, use `controlClassnames.dropAfterGroup` to style the target.
+
 ### Using the `@atlaskit/pragmatic-drag-and-drop` adapter
 
 Install [`@atlaskit/pragmatic-drag-and-drop`](https://www.npmjs.com/package/@atlaskit/pragmatic-drag-and-drop), then create an adapter with `createPragmaticDndAdapter`:

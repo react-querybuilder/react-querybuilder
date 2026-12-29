@@ -342,7 +342,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           if (!targetType || !targetPath) return;
 
           const quadrant =
-            targetType === 'ruleGroup'
+            targetType !== 'rule'
               ? ('upper' as const)
               : getQuadrant(target.element as HTMLElement, location.current.input.clientY);
 
@@ -718,8 +718,9 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
 
     const dropId = getDropId('inlineCombinator', params.path, params.schema.qbId);
 
-    // When updateWhileDragging is active, disable inline combinator drop targets
-    const isUpdateWhileDragging = dragPreviewState !== null;
+    // Inline selectors defer to rule quadrants during preview. A group edge
+    // has no equivalent rule quadrant, so it must stay active.
+    const isUpdateWhileDragging = dragPreviewState !== null && !params.afterGroup;
 
     const hoveringItem = (
       params.rules ?? /* v8 ignore start -- @preserve */ []
@@ -738,6 +739,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         element: dropEl,
         getData: () => ({
           __rqbType: 'inlineCombinator',
+          __rqbPath: paramsRef.current.path,
           __rqbValidate: (dragging: DraggedItem) => {
             const cp = paramsRef.current;
             const hItem = (cp.rules ?? [])[cp.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;

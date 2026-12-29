@@ -51,6 +51,8 @@ export interface DndAdapterRuleGroupDnDParams {
  * Parameters for the adapter's `useInlineCombinatorDnD` hook.
  */
 export interface DndAdapterInlineCombinatorDnDParams {
+  /** A sibling insertion point on a group's bottom edge, even during a drag preview. */
+  afterGroup?: boolean;
   path: Path;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;

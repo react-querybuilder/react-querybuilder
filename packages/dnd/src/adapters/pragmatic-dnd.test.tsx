@@ -1853,6 +1853,33 @@ describe('createPragmaticDndAdapter', () => {
       expect(onQueryChange).not.toHaveBeenCalled();
     });
 
+    it('keeps the group edge registered and previews a sibling while dragging', () => {
+      const { mock, adapter, dispatchQueryFn } = setupUpdateWhileDragging();
+      const group = { id: 'g', combinator: 'or', rules: [] };
+      const original = { ...query, rules: [query.rules[0], group] };
+      const schema = mockSchema({ getQuery: () => original, dispatchQuery: dispatchQueryFn });
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+          <QueryBuilder query={original} enableMountQueryChange={false} />
+        </QueryBuilderDnD>
+      );
+
+      const source = { data: { __rqbPath: [0], __rqbSchema: schema, __rqbActions: mockActions() } };
+      const monitor = getMonitor(mock);
+      act(() => monitor.onDragStart?.({ source }));
+      const element = screen.getByTestId(TestID.dropAfterGroup);
+      const registration = mock._dropTargets.find(t => t.element === element)!;
+      const data = registration.getData!();
+      expect(data.__rqbPath).toEqual([2]);
+      const location = {
+        current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 0 } },
+      };
+      act(() => monitor.onDrag?.({ source, location }));
+      expect(dispatchQueryFn).not.toHaveBeenCalled();
+      act(() => monitor.onDrop?.({ source, location }));
+      expect(dispatchQueryFn).toHaveBeenCalledWith({ ...query, rules: [group, query.rules[0]] });
+    });
+
     it('commits shadow query via dispatchQuery on drop', () => {
       const { mock, adapter, schema, dispatchQueryFn } = setupUpdateWhileDragging();
 

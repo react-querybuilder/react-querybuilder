@@ -745,6 +745,8 @@ interface CommonRuleAndGroupProps<F extends FullField = FullField, O extends str
  * Return type of {@link @react-querybuilder/dnd!useRuleGroupDnD} hook.
  */
 export interface UseRuleGroupDnD {
+  /** Drop target at the bottom edge for insertion after this group in its parent. */
+  dropAfter?: ReactNode;
   isDragging: boolean;
   dragMonitorId: string | symbol;
   isOver: boolean;

@@ -29,6 +29,11 @@ const createDragItem = (path: number[], rule: RuleType = rule1): DraggedItem =>
 // #endregion
 
 describe('computeDestinationFromQuadrant', () => {
+  it('keeps the same sibling insertion path across the whole drop target', () => {
+    expect(computeDestinationFromQuadrant([1, 2], 'inlineCombinator', 'upper')).toEqual([1, 2]);
+    expect(computeDestinationFromQuadrant([1, 2], 'inlineCombinator', 'lower')).toEqual([1, 2]);
+  });
+
   it('returns first child path for ruleGroup target', () => {
     expect(computeDestinationFromQuadrant([0, 1], 'ruleGroup', 'upper')).toEqual([0, 1, 0]);
     expect(computeDestinationFromQuadrant([0, 1], 'ruleGroup', 'lower')).toEqual([0, 1, 0]);
@@ -54,6 +59,20 @@ describe('computeDestinationFromQuadrant', () => {
 });
 
 describe('computeShadowQuery', () => {
+  it('never groups with an insertion point after the last group', () => {
+    const result = computeShadowQuery({
+      originalQuery: nestedQuery,
+      draggedItem: createDragItem([0]),
+      draggedPath: [0],
+      targetPath: [2],
+      targetType: 'inlineCombinator',
+      quadrant: 'upper',
+      dropEffect: 'move',
+      groupItems: true,
+    });
+    expect(result?.shadowQuery.rules).toEqual([nestedQuery.rules[1], rule1]);
+  });
+
   it('returns null for a no-op move (same position)', () => {
     const result = computeShadowQuery({
       originalQuery: baseQuery,

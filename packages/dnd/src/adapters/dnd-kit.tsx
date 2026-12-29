@@ -8,6 +8,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
+import { pathsAreEqual } from 'react-querybuilder';
 import type {
   AdapterUseInlineCombinatorDnDResult,
   AdapterUseRuleDnDResult,
@@ -68,6 +69,27 @@ const getDropId = (
   qbId: string
 ): string => `drop-${type}-${qbId}-${path.join('_')}`;
 
+// A dragged group's rectangle can overlap a whole rule while its pointer
+// is on the narrow edge below it. Only take that edge on a direct hit.
+const createCollisionDetection = (
+  kit: DndKitExports
+): DndKitRealExports['rectIntersection'] | undefined => {
+  if (!kit.pointerWithin || !kit.rectIntersection) return undefined;
+  const { pointerWithin, rectIntersection } = kit as unknown as DndKitRealExports;
+  return args => {
+    if (!args.pointerCoordinates) return rectIntersection(args);
+    const edges = pointerWithin({
+      ...args,
+      droppableContainers: args.droppableContainers.filter(c => c.data.current?.afterGroup),
+    });
+    if (edges.length > 0) return edges;
+    return rectIntersection({
+      ...args,
+      droppableContainers: args.droppableContainers.filter(c => !c.data.current?.afterGroup),
+    });
+  };
+};
+
 // #endregion
 
 /**
@@ -102,6 +124,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     useSensor,
     useSensors,
   } = dndKitExports as unknown as DndKitRealExports;
+  const collisionDetection = createCollisionDetection(dndKitExports);
 
   // #region DndProvider
 
@@ -183,6 +206,13 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         if (!currentPreview || !updateWhileDragging) return;
 
         const last = lastTargetRef.current;
+        // Removing the last child shrinks its group and can put the new
+        // preview under a stationary pointer. Don't drop onto the preview.
+        if (
+          last?.targetType === 'inlineCombinator' &&
+          pathsAreEqual(currentPreview.previewPath, targetPath)
+        )
+          return;
         if (
           last &&
           last.quadrant === quadrant &&
@@ -329,10 +359,9 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         // v8 ignore next
         const clientY = initialY + (delta?.y ?? 0);
 
-        // For rule groups, always use 'upper' (insert as first child).
-        // For rules, use quadrant detection on the droppable's rect.
+        // Only rules have distinct insertion points above and below the target.
         let quadrant: 'upper' | 'lower' | null;
-        if (targetType === 'ruleGroup') {
+        if (targetType !== 'rule') {
           quadrant = 'upper';
         } else {
           // over.rect is the droppable container's bounding rect from dnd-kit
@@ -439,6 +468,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
 
     return (
       <DndContext
+        collisionDetection={collisionDetection}
         sensors={sensors}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
@@ -708,6 +738,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       id: dropId,
       data: {
         type: 'inlineCombinator' as DndDropTargetType,
+        afterGroup: params.afterGroup,
         path: params.path,
         schema: params.schema,
         validate: (dragging: DraggedItem) =>

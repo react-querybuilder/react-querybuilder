@@ -293,6 +293,18 @@ describe('canDropOnRuleGroup', () => {
 describe('canDropOnInlineCombinator', () => {
   const hoveringItem: RuleType = { field: 'f1', operator: '=', value: 'v1' };
 
+  it('does not mistake a group at the same index in another builder for the source', () => {
+    expect(
+      canDropOnInlineCombinator({
+        dragging: createDraggedItem({ path: [0], qbId: 'other' }),
+        path: [1],
+        schema: createMockSchema(),
+        groupModeModifierKey: 'ctrl',
+        hoveringItem: { combinator: 'and', rules: [] },
+      })
+    ).toBe(true);
+  });
+
   it('disallows drop in group mode', () => {
     isHotkeyPressed.mockReturnValue(true);
     expect(
@@ -491,6 +503,27 @@ describe('getDestinationPath', () => {
 
 // #region handleDrop
 describe('handleDrop', () => {
+  it('inserts after a group even if the group hover timer has fired', () => {
+    const actions = createMockActions();
+    handleDrop({
+      item: createDraggedItem({ path: [0] }),
+      dropResult: {
+        type: 'inlineCombinator',
+        path: [3],
+        qbId: 'qb1',
+        getQuery: vi.fn(),
+        dispatchQuery: vi.fn(),
+      },
+      schema: createMockSchema(),
+      actions,
+      copyModeModifierKey: 'alt',
+      groupModeModifierKey: 'ctrl',
+      groupModeOverride: true,
+    });
+    expect(actions.moveRule).toHaveBeenCalledWith([0], [3], false);
+    expect(actions.groupRule).not.toHaveBeenCalled();
+  });
+
   it('does nothing when dropResult is null', () => {
     const actions = createMockActions();
     handleDrop({

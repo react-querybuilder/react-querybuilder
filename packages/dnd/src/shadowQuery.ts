@@ -13,6 +13,7 @@ import { getParentPath, group, move } from 'react-querybuilder';
  * - **Rule, upper quadrant**: Insert before the target rule.
  * - **Rule, lower quadrant**: Insert after the target rule.
  * - **RuleGroup header**: Insert as first child of the group (position 0).
+ * - **Inline combinator or group edge**: Already an insertion path.
  */
 export const computeDestinationFromQuadrant = (
   targetPath: Path,
@@ -28,7 +29,7 @@ export const computeDestinationFromQuadrant = (
   const parentPath = getParentPath(targetPath);
   const targetIndex = targetPath.at(-1)!;
 
-  if (quadrant === 'upper') {
+  if (targetType === 'inlineCombinator' || quadrant === 'upper') {
     // Insert before the target
     return [...parentPath, targetIndex];
   }
@@ -92,7 +93,7 @@ export const computeShadowQuery = ({
   const destinationPath = computeDestinationFromQuadrant(targetPath, targetType, quadrant);
   const isClone = dropEffect === 'copy';
 
-  if (groupItems) {
+  if (groupItems && targetType !== 'inlineCombinator') {
     // Group mode: create a new group containing both items
     try {
       const shadowQuery = group(originalQuery, draggedPath, targetPath, { clone: isClone });
