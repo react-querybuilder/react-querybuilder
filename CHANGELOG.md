@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
 - [#1174] `recordHistory`, `undoHistory`, `redoHistory`, and `clearHistory`: pure functions for managing undo/redo state, plus the `QueryHistoryState` type. Used by both `QueryManager` and `react-querybuilder/history`.
 - [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
+- [#1174] `useReusedValue` hook, which returns the previous value, in whole or in part, when it is equivalent to the new one.
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
 
 ### Fixed

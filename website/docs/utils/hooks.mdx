@@ -382,6 +382,27 @@ Returns the value of a prop or state variable from the previous render.
 function usePrevious<T>(prop: T): T | null;
 ```
 
+### `useReusedValue`
+
+Returns the previous value, in whole or in part, when it is equivalent to the new one. This keeps references stable for values that are recalculated on every render.
+
+```ts
+function useReusedValue<T>(value: T, reuse: (prev: T, next: T) => T): T;
+```
+
+`reuse` receives the previous and new values and must return something equivalent to the new one. Define it outside the component, since only the function from the first render is used.
+
+```tsx
+import { useReusedValue, validationMapsAreEqual } from 'react-querybuilder';
+import type { ValidationMap } from 'react-querybuilder';
+
+const reuseValidationMap = (prev: ValidationMap, next: ValidationMap) =>
+  validationMapsAreEqual(prev, next) ? prev : next;
+
+const useStableValidationMap = (validationMap: ValidationMap) =>
+  useReusedValue(validationMap, reuseValidationMap);
+```
+
 ## Internal
 
 These hooks log error messages to the console in certain situations (only in "development" mode). They encourage correct usage of React Query Builder and aren't intended for use in custom components.
