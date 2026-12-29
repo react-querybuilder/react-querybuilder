@@ -33,6 +33,7 @@ import {
   canDropOnRuleGroup,
   getDragItem,
   handleDrop,
+  isPreviewTarget,
 } from '../dndLogic';
 import type { DragPreviewContextValue } from '../DragPreviewContext';
 import { DragPreviewContext } from '../DragPreviewContext';
@@ -334,7 +335,11 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           // v8 ignore next
           if (!updateWhileDragging || !dragPreviewStateRef.current) return;
 
-          if (dropTargets.length === 0) return;
+          if (
+            dropTargets.length === 0 ||
+            !isPreviewTarget(dragPreviewStateRef.current, dropTargets[0].data.__rqbQbId)
+          )
+            return;
 
           const target = dropTargets[0];
           const targetType = target.data.__rqbType as DndDropTargetType | undefined;
@@ -379,7 +384,10 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           clearHoverTimers();
 
           if (updateWhileDragging && dragPreviewStateRef.current) {
-            if (dropTargets.length > 0) {
+            if (
+              dropTargets.length > 0 &&
+              isPreviewTarget(dragPreviewStateRef.current, dropTargets[0].data.__rqbQbId)
+            ) {
               // Dropped on a valid target — commit the shadow query
               commitDrag();
             } else {
@@ -460,6 +468,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
   // #region useRuleDnD
 
   const useRuleDnD = (params: DndAdapterRuleDnDParams): AdapterUseRuleDnDResult => {
+    const { dragPreviewState } = useContext(DragPreviewContext);
     const { providerId, activeDragItem, timerCopyMode, timerGroupMode } =
       useContext(DragStateContext);
     const containerNodeRef = useRef<HTMLDivElement>(null);
@@ -470,9 +479,9 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
     const dragId = getDragId('rule', params.path, params.schema.qbId);
     const dropId = getDropId('rule', params.path, params.schema.qbId);
 
-    const paramsRef = useRef(params);
+    const paramsRef = useRef({ ...params, dragPreviewState });
     useEffect(() => {
-      paramsRef.current = params;
+      paramsRef.current = { ...params, dragPreviewState };
     });
 
     useEffect(() => {
@@ -501,11 +510,13 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           element: container,
           getData: () => ({
             __rqbType: 'rule',
+            __rqbQbId: paramsRef.current.schema.qbId,
             __rqbPath: paramsRef.current.path,
             __rqbValidate: (dragging: DraggedItem) => {
               const cp = paramsRef.current;
               return canDropOnRule({
                 dragging,
+                dragPreviewState: cp.dragPreviewState,
                 path: cp.path,
                 schema: cp.schema,
                 canDrop: cp.canDrop,
@@ -537,6 +548,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       !!activeDragItem &&
       canDropOnRule({
         dragging: activeDragItem,
+        dragPreviewState,
         path: params.path,
         schema: params.schema,
         canDrop: params.canDrop,
@@ -576,6 +588,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
   // #region useRuleGroupDnD
 
   const useRuleGroupDnD = (params: DndAdapterRuleGroupDnDParams): AdapterUseRuleGroupDnDResult => {
+    const { dragPreviewState } = useContext(DragPreviewContext);
     const { providerId, activeDragItem, timerCopyMode, timerGroupMode } =
       useContext(DragStateContext);
     const previewNodeRef = useRef<HTMLDivElement>(null);
@@ -589,9 +602,9 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
     const dragId = getDragId('ruleGroup', params.path, params.schema.qbId);
     const dropId = getDropId('ruleGroup', params.path, params.schema.qbId);
 
-    const paramsRef = useRef(params);
+    const paramsRef = useRef({ ...params, dragPreviewState });
     useEffect(() => {
-      paramsRef.current = params;
+      paramsRef.current = { ...params, dragPreviewState };
     });
 
     // Register draggable on the preview element with handle
@@ -627,11 +640,13 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         element: dropEl,
         getData: () => ({
           __rqbType: 'ruleGroup',
+          __rqbQbId: paramsRef.current.schema.qbId,
           __rqbPath: paramsRef.current.path,
           __rqbValidate: (dragging: DraggedItem) => {
             const cp = paramsRef.current;
             return canDropOnRuleGroup({
               dragging,
+              dragPreviewState: cp.dragPreviewState,
               path: cp.path,
               schema: cp.schema,
               canDrop: cp.canDrop,
@@ -661,6 +676,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
       !!activeDragItem &&
       canDropOnRuleGroup({
         dragging: activeDragItem,
+        dragPreviewState,
         path: params.path,
         schema: params.schema,
         canDrop: params.canDrop,

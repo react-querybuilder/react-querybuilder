@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen, within } from '@testing-library/react';
 import * as React from 'react';
 import type {
   DraggedItem,
@@ -1882,6 +1882,171 @@ describe('createPragmaticDndAdapter', () => {
       expect(dispatchQueryFn).toHaveBeenCalledWith({
         ...query,
         rules: [query.rules[1], query.rules[0], query.rules[2]],
+      });
+    });
+
+    // Starts a drag, then hovers the lower edge of the last rule so that later hovers use
+    // real targets rendered from a changed preview.
+    const previewPastLastRule = (
+      rules: RuleGroupType['rules'],
+      { sourceIndex = 0 }: { sourceIndex?: number } = {}
+    ) => {
+      const { mock, adapter } = setupUpdateWhileDragging();
+      const onQueryChange = vi.fn();
+      const initial = { ...query, rules };
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging>
+          <QueryBuilder
+            query={initial}
+            onQueryChange={onQueryChange}
+            enableMountQueryChange={false}
+          />
+        </QueryBuilderDnD>
+      );
+
+      const monitor = getMonitor(mock);
+      const isAt = (data: Record<string, unknown>, path: number[]) =>
+        (data.__rqbPath as number[]).join() === path.join();
+      const source = {
+        data: mock._draggables
+          .map(d => d.getInitialData!())
+          .find(data => isAt(data, [sourceIndex]))!,
+      };
+      const over = (type: string, path: number[]) => {
+        const { element, data } = mock._dropTargets
+          .map(t => ({ element: t.element, data: t.getData!() }))
+          .find(({ data: d }) => d.__rqbType === type && isAt(d, path))!;
+        // jsdom elements have no height, so y > 0 is the lower quadrant
+        return { current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 1 } } };
+      };
+      const hover = (type: string, path: number[]) =>
+        act(() => monitor.onDrag?.({ source, location: over(type, path) }));
+      const drop = (type: string, path: number[]) => {
+        hover(type, path);
+        act(() => monitor.onDrop?.({ source, location: over(type, path) }));
+      };
+      act(() => monitor.onDragStart?.({ source }));
+      hover('rule', [initial.rules.length - 1]);
+
+      return { drop, hover, onQueryChange };
+    };
+
+    describe('after a changed preview', () => {
+      const g = { id: 'g', combinator: 'or', rules: [] };
+      const h = { ...g, id: 'h' };
+      const [a, b, z] = query.rules;
+
+      it('allows the group header that moved into the source slot', () => {
+        const { drop, onQueryChange } = previewPastLastRule([a, g, h, z]);
+        drop('ruleGroup', [0]);
+        expect(onQueryChange).toHaveBeenCalledWith(
+          expect.objectContaining({ rules: [{ ...g, rules: [a] }, h, z] })
+        );
+      });
+
+      it('allows the rule that moved into the source slot', () => {
+        const { drop, onQueryChange } = previewPastLastRule([a, b, h, z]);
+        drop('rule', [0]);
+        expect(onQueryChange).toHaveBeenCalledWith(
+          expect.objectContaining({ rules: [b, a, h, z] })
+        );
+      });
+    });
+
+    const renderTwoBuilders = (updateWhileDragging: boolean) => {
+      const { mock, adapter } = setupUpdateWhileDragging();
+      const other = {
+        ...query,
+        id: 'other',
+        rules: [
+          { ...query.rules[1], id: 'o1' },
+          { ...query.rules[2], id: 'o2' },
+        ],
+      };
+      const onSourceChange = vi.fn();
+      const onOtherChange = vi.fn();
+      render(
+        <QueryBuilderDnD dnd={adapter} updateWhileDragging={updateWhileDragging}>
+          <div data-testid="source">
+            <QueryBuilder
+              query={query}
+              onQueryChange={onSourceChange}
+              enableMountQueryChange={false}
+            />
+          </div>
+          <div data-testid="other">
+            <QueryBuilder
+              query={other}
+              onQueryChange={onOtherChange}
+              enableMountQueryChange={false}
+            />
+          </div>
+        </QueryBuilderDnD>
+      );
+      const ruleIDs = (builder: 'source' | 'other') =>
+        within(screen.getByTestId(builder))
+          .getAllByTestId(TestID.rule)
+          .map(el => el.dataset.ruleId);
+
+      const monitor = getMonitor(mock);
+      const find = <T extends { element: Element }>(
+        registrations: T[],
+        builder: 'source' | 'other',
+        path: number[]
+      ) =>
+        registrations.find(
+          r =>
+            r.element === within(screen.getByTestId(builder)).getAllByTestId(TestID.rule)[path[0]]
+        )!;
+      const source = { data: find(mock._draggables, 'source', [0]).getInitialData!() };
+      const over = (builder: 'source' | 'other', path: number[]) => {
+        const { element, getData } = find(mock._dropTargets, builder, path);
+        return {
+          current: {
+            dropTargets: [{ element, data: getData!() }],
+            input: { clientX: 0, clientY: 1 },
+          },
+        };
+      };
+      const start = () => act(() => monitor.onDragStart?.({ source }));
+      const hover = (builder: 'source' | 'other', path: number[]) =>
+        act(() => monitor.onDrag?.({ source, location: over(builder, path) }));
+      const end = (builder: 'source' | 'other', path: number[]) =>
+        act(() => monitor.onDrop?.({ source, location: over(builder, path) }));
+
+      return { start, hover, end, ruleIDs, onSourceChange, onOtherChange };
+    };
+
+    describe('two query builders in one provider', () => {
+      it('previews only in the source builder and cancels when released over the other', () => {
+        const { start, hover, end, ruleIDs, onSourceChange, onOtherChange } =
+          renderTwoBuilders(true);
+        start();
+        hover('source', [2]);
+        expect(ruleIDs('source')).toEqual(['r2', 'r3', 'r1']);
+        expect(ruleIDs('other')).toEqual(['o1', 'o2']);
+        hover('other', [0]);
+        expect(ruleIDs('source')).toEqual(['r2', 'r3', 'r1']);
+        expect(ruleIDs('other')).toEqual(['o1', 'o2']);
+        end('other', [0]);
+        expect(ruleIDs('source')).toEqual(['r1', 'r2', 'r3']);
+        expect(ruleIDs('other')).toEqual(['o1', 'o2']);
+        expect(onSourceChange).not.toHaveBeenCalled();
+        expect(onOtherChange).not.toHaveBeenCalled();
+      });
+
+      it('transfers the item without updateWhileDragging', () => {
+        const { start, hover, end, onSourceChange, onOtherChange } = renderTwoBuilders(false);
+        start();
+        hover('other', [0]);
+        end('other', [0]);
+        const ids = (q: RuleGroupType) => q.rules.map(r => r.id);
+        expect(ids(onSourceChange.mock.lastCall![0])).toEqual(['r2', 'r3']);
+        expect(onOtherChange.mock.lastCall![0].rules).toMatchObject([
+          { id: 'o1' },
+          { field: 'f1', value: 'v1' },
+          { id: 'o2' },
+        ]);
       });
     });
 

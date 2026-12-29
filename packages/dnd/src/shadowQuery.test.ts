@@ -140,6 +140,23 @@ describe('computeShadowQuery', () => {
     expect(result?.shadowQuery.rules).toEqual([rule2, rule1, rule3]);
   });
 
+  it('restores the original independent combinator when returning to the source gap', () => {
+    const originalQuery: RuleGroupTypeIC = { rules: [rule1, 'and', rule2, 'or', rule3] };
+    const result = computeShadowQuery({
+      originalQuery,
+      renderedQuery: { rules: [rule1, 'or', rule3, 'and', rule2] },
+      draggedItem: createDragItem([2], rule2),
+      draggedPath: [2],
+      targetPath: [1],
+      targetType: 'inlineCombinator',
+      quadrant: 'upper',
+      dropEffect: 'move',
+      groupItems: false,
+    });
+    expect(result?.shadowQuery).toBe(originalQuery);
+    expect(result?.previewPath).toEqual([2]);
+  });
+
   it('returns null for a no-op move (same position)', () => {
     const result = computeShadowQuery({
       originalQuery: baseQuery,

@@ -26,6 +26,7 @@ import {
   canDropOnRuleGroup,
   getDragItem,
   handleDrop,
+  isPreviewTarget,
 } from '../dndLogic';
 import type { DragPreviewContextValue } from '../DragPreviewContext';
 import { DragPreviewContext } from '../DragPreviewContext';
@@ -322,7 +323,11 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         // v8 ignore next
         if (!updateWhileDragging || !dragPreviewStateRef.current) return;
 
-        if (!over) return;
+        if (
+          !over ||
+          !isPreviewTarget(dragPreviewStateRef.current, over.data?.current?.schema?.qbId)
+        )
+          return;
 
         const { activatorEvent, delta } = event;
         const targetData = over.data?.current;
@@ -389,7 +394,10 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         clearHoverTimers();
 
         if (updateWhileDragging && dragPreviewStateRef.current) {
-          if (over) {
+          if (
+            over &&
+            isPreviewTarget(dragPreviewStateRef.current, over.data?.current?.schema?.qbId)
+          ) {
             commitDrag();
           } else {
             cancelDrag();
@@ -465,6 +473,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
   // #region useRuleDnD
 
   const useRuleDnD = (params: DndAdapterRuleDnDParams): AdapterUseRuleDnDResult => {
+    const { dragPreviewState } = useContext(DragPreviewContext);
     const { activeDragItem, timerCopyMode, timerGroupMode } = useContext(DragStateContext);
     const containerNodeRef = useRef<HTMLDivElement>(null);
 
@@ -499,6 +508,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         validate: (dragging: DraggedItem) =>
           canDropOnRule({
             dragging,
+            dragPreviewState,
             path: params.path,
             schema: params.schema,
             canDrop: params.canDrop,
@@ -523,6 +533,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       !!activeDragItem &&
       canDropOnRule({
         dragging: activeDragItem,
+        dragPreviewState,
         path: params.path,
         schema: params.schema,
         canDrop: params.canDrop,
@@ -579,6 +590,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
   // #region useRuleGroupDnD
 
   const useRuleGroupDnD = (params: DndAdapterRuleGroupDnDParams): AdapterUseRuleGroupDnDResult => {
+    const { dragPreviewState } = useContext(DragPreviewContext);
     const { activeDragItem, timerCopyMode, timerGroupMode } = useContext(DragStateContext);
 
     const dragId = getDragId('ruleGroup', params.path, params.schema.qbId);
@@ -614,6 +626,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
         validate: (dragging: DraggedItem) =>
           canDropOnRuleGroup({
             dragging,
+            dragPreviewState,
             path: params.path,
             schema: params.schema,
             canDrop: params.canDrop,
@@ -637,6 +650,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       !!activeDragItem &&
       canDropOnRuleGroup({
         dragging: activeDragItem,
+        dragPreviewState,
         path: params.path,
         schema: params.schema,
         canDrop: params.canDrop,

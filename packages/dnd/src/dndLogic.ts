@@ -42,6 +42,24 @@ export const resolveTargetPath = (
   return after ? [...getParentPath(originalAnchor), originalAnchor.at(-1)! + 1] : originalAnchor;
 };
 
+type ValidationPreview = Pick<DragPreviewState, 'originalQuery' | 'shadowQuery' | 'qbId'>;
+
+// Preview paths and the original drag source must belong to the same builder.
+// Standard drops may still transfer items across builders.
+export const isPreviewTarget = (preview: ValidationPreview, targetQbId: unknown): boolean =>
+  targetQbId === undefined || targetQbId === preview.qbId;
+
+const validationPath = (
+  preview: ValidationPreview | null | undefined,
+  qbId: string,
+  path: Path,
+  type: DndDropTargetType
+) => {
+  if (!preview) return path;
+  if (!isPreviewTarget(preview, qbId)) return null;
+  return resolveTargetPath(preview.originalQuery, preview.shadowQuery, path, type);
+};
+
 // #region canDrop validators
 
 /**
@@ -49,7 +67,8 @@ export const resolveTargetPath = (
  */
 export const canDropOnRule = ({
   dragging,
-  path,
+  path: renderedPath,
+  dragPreviewState,
   schema,
   canDrop,
   groupModeModifierKey,
@@ -58,6 +77,7 @@ export const canDropOnRule = ({
 }: {
   dragging: DraggedItem;
   path: Path;
+  dragPreviewState?: ValidationPreview | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
   canDrop?: (params: CustomCanDropParams) => boolean;
@@ -65,6 +85,9 @@ export const canDropOnRule = ({
   disabled: boolean;
   rule: RuleType;
 }): boolean => {
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, 'rule');
+  if (!path) return false;
+
   if (
     (isHotkeyPressed(groupModeModifierKey) && disabled) ||
     (dragging &&
@@ -100,7 +123,8 @@ export const canDropOnRule = ({
  */
 export const canDropOnRuleGroup = ({
   dragging,
-  path,
+  path: renderedPath,
+  dragPreviewState,
   schema,
   canDrop,
   disabled,
@@ -108,12 +132,16 @@ export const canDropOnRuleGroup = ({
 }: {
   dragging: DraggedItem;
   path: Path;
+  dragPreviewState?: ValidationPreview | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
   canDrop?: (params: CustomCanDropParams) => boolean;
   disabled: boolean;
   ruleGroup: RuleGroupTypeAny;
 }): boolean => {
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, 'ruleGroup');
+  if (!path) return false;
+
   if (
     disabled ||
     (dragging &&
@@ -153,22 +181,14 @@ export const canDropOnInlineCombinator = ({
 }: {
   dragging: DraggedItem;
   path: Path;
-  dragPreviewState?: Pick<DragPreviewState, 'originalQuery' | 'shadowQuery' | 'qbId'> | null;
+  dragPreviewState?: ValidationPreview | null;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
   canDrop?: (params: CustomCanDropParams) => boolean;
   groupModeModifierKey: string;
   hoveringItem: RuleType | RuleGroupTypeAny;
 }): boolean => {
-  const path =
-    dragPreviewState && dragPreviewState.qbId === schema.qbId
-      ? resolveTargetPath(
-          dragPreviewState.originalQuery,
-          dragPreviewState.shadowQuery,
-          renderedPath,
-          'inlineCombinator'
-        )
-      : renderedPath;
+  const path = validationPath(dragPreviewState, schema.qbId, renderedPath, 'inlineCombinator');
   if (!path) return false;
 
   const { path: itemPath } = dragging;
@@ -185,6 +205,15 @@ export const canDropOnInlineCombinator = ({
   const parentItemPath = getParentPath(itemPath);
   const hoverIndex = path.at(-1)!;
   const itemIndex = itemPath.at(-1)!;
+
+  // Returning to the original insertion gap undoes an earlier preview.
+  if (
+    dragPreviewState &&
+    dragPreviewState.shadowQuery !== dragPreviewState.originalQuery &&
+    pathsAreEqual(parentHoverPath, parentItemPath) &&
+    hoverIndex === itemIndex - (schema.independentCombinators ? 1 : 0)
+  )
+    return true;
 
   // Disallow drop if...
   // prettier-ignore
