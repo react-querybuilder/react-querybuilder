@@ -9,6 +9,7 @@ import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
 import { getLikeEscapeClause, orderBetweenValues } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
+  getLikeWildcards,
   getQuotedFieldName,
   getSubqueryElementAlias,
   isRegexOperator,
@@ -266,16 +267,24 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
     );
   }
 
+  // Arrays are stringified for string-match operators, same as in the "sql" format, unless
+  // `operatorProcessor` replaced "like" (PostgreSQL's `@>` needs the array itself)
+  const isLikeArray =
+    Array.isArray(rule.value) &&
+    /^(not )?i?like$/.test(sqlOperatorLowerCase) &&
+    getLikeWildcards(lc(rule.operator)).some(Boolean);
+
   let paramValue = rule.value;
-  if (typeof rule.value === 'string') {
+  if (typeof rule.value === 'string' || isLikeArray) {
     if (shouldRenderAsNumber(rule.value, parseNumbers)) {
       paramValue = parseNumber(rule.value, { parseNumbers });
     } else {
       // Note that we're using `value` here, which has been processed through
       // a `valueProcessor`, as opposed to `rule.value` which has not
-      paramValue = /^'.*'$/g.test(value)
-        ? value.replaceAll(/(^'|'$)/g, '')
-        : /* v8 ignore next -- @preserve */ value;
+      paramValue =
+        typeof value === 'string' && /^'.*'$/s.test(value)
+          ? value.replaceAll(/(^'|'$)/g, '')
+          : /* v8 ignore next -- @preserve */ value;
     }
   }
 
