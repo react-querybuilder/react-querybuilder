@@ -16,7 +16,7 @@ import type {
 import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
-import { convertToIC } from '../convertQuery';
+import { convertFromIC, convertToIC } from '../convertQuery';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isPojo } from '../misc';
 import { objectKeys } from '../objectUtils';
@@ -119,6 +119,9 @@ function parseJsonLogic(
       getValueSources,
     });
 
+  const isCustomOperation = (op: string) =>
+    !!jsonLogicOperations && objectKeys(jsonLogicOperations).includes(op);
+
   const exprCtx: ParseJsonLogicExpressionContext = {
     fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
@@ -135,8 +138,13 @@ function parseJsonLogic(
     const [key, keyValue] = Object.entries(logic || {})?.[0] ?? [];
 
     // Custom operations process logic
-    if (jsonLogicOperations && objectKeys(jsonLogicOperations).includes(key)) {
-      const rule = jsonLogicOperations[key](keyValue) as DefaultRuleType;
+    if (jsonLogicOperations && isCustomOperation(key)) {
+      const result = jsonLogicOperations[key](keyValue) as DefaultRuleType | false;
+      // Standard groups can't contain groups with independent combinators
+      const rule =
+        result && !options.independentCombinators && isRuleGroup(result)
+          ? (convertFromIC(result) as DefaultRuleGroupType)
+          : result;
       return rule
         ? outermost && !isRuleGroup(rule)
           ? { combinator: 'and', rules: [rule] }
@@ -178,9 +186,10 @@ function parseJsonLogic(
             return { combinator: 'and', rules: [newRule] };
           }
           return newRule;
-        } else if (isRuleGroup(rule)) {
+        } else if (isRuleGroup(rule) && !rule.not) {
           return { ...rule, not: true };
         }
+        // Wrap rules and already-negated groups
         return { combinator: 'and', rules: [rule], not: true };
       }
       return false;
@@ -340,8 +349,7 @@ function parseJsonLogic(
         );
         // Drop if either bound was rejected; a partial range could change the query's meaning.
         // Custom `and` results are kept as is.
-        const isCustomAnd = !!jsonLogicOperations && Object.hasOwn(jsonLogicOperations, 'and');
-        return range && isRuleGroup(range) && !isCustomAnd && range.rules.length < 2
+        return range && isRuleGroup(range) && !isCustomOperation('and') && range.rules.length < 2
           ? false
           : range;
       }

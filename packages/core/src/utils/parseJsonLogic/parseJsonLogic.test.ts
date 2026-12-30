@@ -5,6 +5,7 @@ import type {
   OptionGroup,
   RQBJsonLogic,
   RuleGroupType,
+  RuleGroupTypeIC,
   RuleType,
   ValueSources,
 } from '../../types';
@@ -458,6 +459,81 @@ it('returns a group for an outermost double negation', () => {
   });
 });
 
+describe('negation of negated groups', () => {
+  const rule = { field: 'f1', operator: '=', value: 1 };
+  const eq: RQBJsonLogic = { '==': [{ var: 'f1' }, 1] };
+
+  it.each([
+    ['rule', eq, { combinator: 'and', rules: [rule] }],
+    ['"and" group', { and: [eq, eq] }, { combinator: 'and', rules: [rule, rule] }],
+    ['"or" group', { or: [eq, eq] }, { combinator: 'or', rules: [rule, rule] }],
+    [
+      'exclusive range',
+      { '<': [1, { var: 'f1' }, 5] },
+      {
+        combinator: 'and',
+        rules: [
+          { field: 'f1', operator: '>', value: 1 },
+          { field: 'f1', operator: '<', value: 5 },
+        ],
+      },
+    ],
+  ] as [string, RQBJsonLogic, DefaultRuleGroupType][])(
+    'preserves both negations (%s)',
+    (_, logic, group) => {
+      const once = { ...group, not: true };
+      const twice = { combinator: 'and', rules: [once], not: true };
+      expect(parseJsonLogic({ '!': logic })).toEqual(once);
+      expect(parseJsonLogic({ '!': { '!': logic } })).toEqual(twice);
+      expect(parseJsonLogic({ '!': { '!': { '!': logic } } })).toEqual({
+        combinator: 'and',
+        rules: [twice],
+        not: true,
+      });
+    }
+  );
+
+  it('preserves negation of groups from custom operations', () => {
+    const logic = { '!': { custom: [] } } as unknown as RQBJsonLogic;
+    const group = { combinator: 'and', rules: [rule], not: true };
+    expect(parseJsonLogic(logic, { jsonLogicOperations: { custom: () => group } })).toEqual({
+      combinator: 'and',
+      rules: [group],
+      not: true,
+    });
+    const groupIC: RuleGroupTypeIC = { rules: [rule], not: true };
+    expect(
+      parseJsonLogic(logic, {
+        jsonLogicOperations: { custom: () => groupIC },
+        independentCombinators: true,
+      })
+    ).toEqual({ rules: [groupIC], not: true });
+    expect(parseJsonLogic(logic, { jsonLogicOperations: { custom: () => groupIC } })).toEqual({
+      combinator: 'and',
+      rules: [group],
+      not: true,
+    });
+  });
+
+  it('converts custom groups with independent combinators', () => {
+    const custom = (): RuleGroupTypeIC => ({ rules: [rule, 'or', rule] });
+    const options = { jsonLogicOperations: { custom } };
+    const logic = { custom: [] } as unknown as RQBJsonLogic;
+    const group = { combinator: 'or', rules: [rule, rule] };
+    expect(parseJsonLogic(logic, options)).toEqual(group);
+    expect(parseJsonLogic({ and: [logic] }, options)).toEqual({
+      combinator: 'and',
+      rules: [group],
+    });
+    expect(parseJsonLogic({ '!': { '!': logic } }, options)).toEqual({
+      combinator: 'and',
+      rules: [{ ...group, not: true }],
+      not: true,
+    });
+    expect(parseJsonLogic(logic, { ...options, independentCombinators: true })).toEqual(custom());
+  });
+});
+
 describe('mixed-type lists', () => {
   const list = ['a', 1, true, 9007199254740993n];
   const inList = (els: unknown[]) => ({ in: [{ var: 'f1' }, els] }) as unknown as RQBJsonLogic;
@@ -634,10 +710,12 @@ describe('ranges with one invalid bound', () => {
     }
   });
 
-  it('disregards inherited custom "and" operations', () => {
+  it.each([
+    ['inherited', Object.create({ and: () => false })],
+    ['non-enumerable', Object.defineProperty({}, 'and', { value: () => false })],
+  ])('disregards %s custom "and" operations', (_, jsonLogicOperations) => {
     const fields: FullField[] = ['f1', 'f2'].map(name => toFullOption({ name, label: name }));
     const getValueSources = (): ValueSources => ['value', 'field'];
-    const jsonLogicOperations = Object.create({ and: () => false });
     expect(
       parseJsonLogic(range('<', f2, missing), { fields, getValueSources, jsonLogicOperations })
     ).toEqual(emptyRuleGroup);

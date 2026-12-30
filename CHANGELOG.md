@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Inclusive ranges between fields are imported if "field" is the only value source allowed for the field. Previously they were ignored.
   - Exclusive ranges are imported correctly when a custom `and` operation returns a rule. Previously the negation was lost for `!`, and the result was a rule instead of a group if the range was outermost.
   - An outermost `!!` operation always produces a group. Previously the result could be a rule.
+  - Negations of negated groups (e.g. `{ '!': { '!': { and: [...] } } }`) are preserved. Previously one of the negations was dropped, which inverted the meaning.
+  - Groups with independent combinators returned from `jsonLogicOperations` are converted to standard groups unless `independentCombinators` is `true`. Previously they were left as is, which could produce invalid queries.
 - [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
