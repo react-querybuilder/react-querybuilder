@@ -1,4 +1,3 @@
-import { trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { getLikeWildcards, shouldRenderAsNumber } from './utils';
@@ -12,6 +11,41 @@ import { getLikeWildcards, shouldRenderAsNumber } from './utils';
  */
 export const normalizeCombinator = (combinator: string): string =>
   /^(?:and|or)$/i.test(combinator) ? lc(combinator) : combinator;
+
+/**
+ * Parses a numeric value (see {@link shouldRenderAsNumber}), using `bigint` for integers that would
+ * lose precision. Overflowing strings are `±Infinity`, and E notation is always a `number`.
+ *
+ * @internal
+ */
+export const parseExactNumber = (v: unknown): number | bigint => {
+  const n: number | bigint = parseNumber(v, { parseNumbers: 'strict' });
+  return Number.isInteger(n) && !Number.isSafeInteger(n) && !/e/i.test(`${v}`)
+    ? parseNumber(v, { parseNumbers: 'strict', bigIntOnOverflow: true })
+    : n;
+};
+
+// Valid number literal in every format
+const plainNumberRegex = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+
+/**
+ * Renders a numeric value (see {@link shouldRenderAsNumber}) as a number literal. Strings are
+ * normalized as text where possible to avoid losing precision. Others (fractions) are parsed.
+ *
+ * @internal
+ */
+export const renderNumber = (v: unknown): string => {
+  if (typeof v !== 'string') return `${v}`;
+  const s = v
+    .trim()
+    .replaceAll(/[,_]/g, '')
+    // `+5`, `- 5`, `010` (octal in Groovy), and `.5` aren't valid in every format
+    .replace(
+      /^([+-]?)\s*(?:0+(?=\d))?(?=(\.?))/,
+      (_, sign: string, dot: string) => `${sign === '-' ? '-' : ''}${dot ? '0' : ''}`
+    );
+  return plainNumberRegex.test(s) ? s : `${parseNumber(v, { parseNumbers: 'strict' })}`;
+};
 
 /**
  * Returns `v` as a number if it's `NaN`/`±Infinity`, including numeric strings that overflow when
@@ -82,11 +116,9 @@ export const orderBetweenValues = (
   const [first, second] = values;
   if (preserveValueOrder) return [first, second];
   const toNum = (v: unknown): number | bigint =>
-    typeof v === 'bigint'
-      ? v
-      : typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)
-        ? Number(trimIfString(v))
-        : Number.NaN;
+    typeof v === 'number' || typeof v === 'bigint' || shouldRenderAsNumber(v, parseNumbers)
+      ? parseExactNumber(v)
+      : Number.NaN;
   return toNum(second) < toNum(first) ? [second, first] : [first, second];
 };
 

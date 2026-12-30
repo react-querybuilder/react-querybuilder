@@ -1,11 +1,10 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSpEL } from './defaultRuleGroupProcessorSpEL';
-import { getNonFiniteLiteral } from './internalUtils';
+import { getNonFiniteLiteral, parseExactNumber, renderNumber } from './internalUtils';
 import { processMatchMode, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('doesnot');
@@ -22,7 +21,7 @@ const maxLong = BigInt('9223372036854775807');
 
 // Unsuffixed integer literals are `int`s in SpEL; larger values need `L`
 const toSpELNumber = (v: unknown) => {
-  const s = `${trimIfString(v)}`;
+  const s = renderNumber(v);
   if (!/^[+-]?\d+$/.test(s)) return s;
   const n = BigInt(s);
   const abs = n < 0 ? -n : n;
@@ -196,10 +195,10 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
         // unless parseNumbers is explicitly set to false
         const shouldParseNumbers = !(parseNumbers === false);
         const firstNum = shouldRenderAsNumber(first, shouldParseNumbers)
-          ? parseNumber(first, { parseNumbers: shouldParseNumbers })
+          ? parseExactNumber(first)
           : Number.NaN;
         const secondNum = shouldRenderAsNumber(second, shouldParseNumbers)
-          ? parseNumber(second, { parseNumbers: shouldParseNumbers })
+          ? parseExactNumber(second)
           : Number.NaN;
         let firstValue = Number.isNaN(firstNum)
           ? valueIsField

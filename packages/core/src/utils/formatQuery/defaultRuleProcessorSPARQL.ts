@@ -1,7 +1,12 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { nameChars, pnBase, pnPrefix } from '../sparqlGrammar';
-import { escapeNewlines, getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
+import {
+  escapeNewlines,
+  getNonFiniteLiteral,
+  orderBetweenValues,
+  renderNumber,
+} from './internalUtils';
 import { regexFallbackRule, sanitizeRegexFlags, shouldRenderAsNumber } from './utils';
 
 const escapeDoubleQuotes = (v: string, escapeQuotes?: boolean) =>
@@ -63,8 +68,7 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     if (valueIsField) return sparqlVar(trimIfString(v) as string);
     const nonFinite = getNonFiniteLiteral(v, nonFiniteSPARQL, parseNumbers);
     if (nonFinite) return nonFinite;
-    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     /* v8 ignore start -- @preserve */
     const s = typeof v === 'string' ? v : (JSON.stringify(v) ?? '');
     /* v8 ignore stop -- @preserve */

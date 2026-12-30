@@ -1,8 +1,9 @@
 import type { FullField, ValueProcessorByRule } from '../../types';
-import { toArray, trimIfString } from '../arrayUtils';
+import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
+import { renderNumber } from './internalUtils';
 import { getQuotedFieldName, isValidValue, shouldRenderAsNumber } from './utils';
 
 const escapeStringValueQuotes = (v: unknown, quoteChar: string, escapeQuotes?: boolean) =>
@@ -94,7 +95,7 @@ export const defaultValueProcessorNL: ValueProcessorByRule = (
               )?.label ?? v
             )
           : shouldRenderAsNumber(v, parseNumbers)
-            ? `${trimIfString(v)}`
+            ? renderNumber(v)
             : `${wrapAndEscape(v)}`
       );
       if (valStringArray.length === 1) {
@@ -119,6 +120,6 @@ export const defaultValueProcessorNL: ValueProcessorByRule = (
         )?.label ?? rule.value
       )
     : shouldRenderAsNumber(rule.value, parseNumbers)
-      ? `${trimIfString(rule.value)}`
+      ? renderNumber(rule.value)
       : `${wrapAndEscape(rule.value)}`;
 };

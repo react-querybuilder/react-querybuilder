@@ -1,6 +1,6 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
-import { escapeNewlines, orderBetweenValues } from './internalUtils';
+import { escapeNewlines, orderBetweenValues, renderNumber } from './internalUtils';
 import { regexFallbackRule, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
@@ -30,8 +30,7 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
     if (v === null || v === undefined) return 'null';
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return trimIfString(v) as string;
-    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 

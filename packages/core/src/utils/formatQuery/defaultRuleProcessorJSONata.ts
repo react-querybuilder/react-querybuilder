@@ -1,10 +1,9 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorJSONata } from './defaultRuleGroupProcessorJSONata';
-import { getNonFiniteLiteral } from './internalUtils';
+import { getNonFiniteLiteral, parseExactNumber, renderNumber } from './internalUtils';
 import {
   getQuotedFieldName,
   processMatchMode,
@@ -133,7 +132,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         valueIsField
           ? qfn(trimIfString(value))
           : useBareValue
-            ? (nonFinite(value) ?? trimIfString(value))
+            ? (nonFinite(value) ?? renderNumber(value))
             : quote(value, escapeQuotes)
       }`;
 
@@ -177,7 +176,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
             valueIsField
               ? `${qfn(trimIfString(val))}`
               : isNumeric(val) || typeof val === 'boolean'
-                ? (nonFinite(val) ?? `${trimIfString(val)}`)
+                ? (nonFinite(val) ?? renderNumber(val))
                 : quote(val, escapeQuotes)
           )
           .join(', ')}]`,
@@ -205,7 +204,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         typeof v === 'number' || typeof v === 'bigint'
           ? v
           : shouldRenderAsNumber(v, shouldParseNumbers)
-            ? parseNumber(v, { parseNumbers: shouldParseNumbers })
+            ? parseExactNumber(v)
             : Number.NaN;
       const firstNum = toNum(first);
       const secondNum = toNum(second);
