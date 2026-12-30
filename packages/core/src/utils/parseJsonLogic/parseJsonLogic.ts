@@ -24,6 +24,7 @@ import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUti
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import type { JsonLogicExpressionOperand, ParseJsonLogicExpressionContext } from './types';
 import {
+  getUnaryOperand,
   isJsonLogicAll,
   isJsonLogicAnd,
   isJsonLogicBetweenExclusive,
@@ -169,7 +170,8 @@ function parseJsonLogic(
         )[],
       };
     } else if (isJsonLogicNegation(logic)) {
-      const rule = processLogic(logic['!'], false, inSubquery);
+      const operand = getUnaryOperand(logic['!']);
+      const rule = processLogic(operand, false, inSubquery);
       if (rule) {
         if (
           !isRuleGroupType(rule) &&
@@ -185,14 +187,14 @@ function parseJsonLogic(
             return { combinator: 'and', rules: [newRule] };
           }
           return newRule;
-        } else if (isJsonLogicBetweenExclusive(logic['!']) || isRuleGroupType(rule)) {
+        } else if (isJsonLogicBetweenExclusive(operand) || isRuleGroupType(rule)) {
           return { ...rule, not: true };
         }
         return { combinator: 'and', rules: [rule], not: true };
       }
       return false;
     } else if (isJsonLogicDoubleNegation(logic)) {
-      const rule = processLogic(logic['!!'], false, inSubquery);
+      const rule = processLogic(getUnaryOperand(logic['!!']), false, inSubquery);
       return rule || false;
     }
 

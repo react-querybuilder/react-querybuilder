@@ -117,6 +117,24 @@ describe('valueSource: "value"', () => {
     });
   });
 
+  it('handles unary operations with the operand in an array', () => {
+    const operands: RQBJsonLogic[] = [
+      { '==': [{ var: 'f1' }, 1] },
+      { in: [{ var: 'f1' }, [12, 14]] },
+      { and: [{ '==': [{ var: 'f1' }, 1] }, { '==': [{ var: 'f2' }, 2] }] },
+      { '<': [12, { var: 'f1' }, 14] },
+    ];
+    for (const operand of operands) {
+      for (const op of ['!', '!!']) {
+        const expected = parseJsonLogic({ and: [{ [op]: operand }] } as RQBJsonLogic);
+        expect(expected.rules).toHaveLength(1);
+        expect(parseJsonLogic({ and: [{ [op]: [operand] }] } as RQBJsonLogic)).toEqual(expected);
+      }
+    }
+    expect(parseJsonLogic({ '!': [] }).rules).toEqual([]);
+    expect(parseJsonLogic({ '!!': [] }).rules).toEqual([]);
+  });
+
   it('handles negated operations as the only rules', () => {
     expect(parseJsonLogic({ '!': { '<=': [12, { var: 'f1' }, 14] } })).toEqual({
       combinator: 'and',

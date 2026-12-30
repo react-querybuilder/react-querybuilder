@@ -17,6 +17,7 @@ import type {
   JsonLogicStrictEqual,
   JsonLogicStrictNotEqual,
   JsonLogicVar,
+  RQBJsonLogic,
   RQBJsonLogicEndsWith,
   RQBJsonLogicStartsWith,
   RQBJsonLogicVar,
@@ -47,6 +48,12 @@ export const isJsonLogicNegation = (logic: unknown): logic is JsonLogicNegation 
   isPojo(logic) && '!' in logic;
 export const isJsonLogicDoubleNegation = (logic: unknown): logic is JsonLogicDoubleNegation =>
   isPojo(logic) && '!!' in logic;
+/**
+ * Returns the operand of a unary operation. JsonLogic evaluates `{ "!": x }` and `{ "!": [x] }`
+ * the same way.
+ */
+export const getUnaryOperand = (operand: unknown): RQBJsonLogic =>
+  (Array.isArray(operand) ? operand[0] : operand) as RQBJsonLogic;
 export const isJsonLogicOr = (
   logic: unknown
 ): logic is JsonLogicOr<RQBJsonLogicStartsWith | RQBJsonLogicEndsWith> =>
