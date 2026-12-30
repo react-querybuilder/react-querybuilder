@@ -376,13 +376,14 @@ function parseMongoDB(
     operator: 'between' | 'notBetween',
     lower: unknown,
     upper: unknown
-  ): DefaultRuleType | false | undefined {
+  ): DefaultRuleType | undefined {
     const from = fieldPair(lower);
     const to = fieldPair(upper);
     if (!from || !to || from[0] !== to[0]) return undefined;
     const field = from[0];
     const bounds = [from[1], to[1]];
-    if (!bounds.every(b => fieldIsValid(field, operator, b))) return false;
+    // Otherwise each comparison is validated on its own
+    if (!bounds.every(b => fieldIsValid(field, operator, b))) return undefined;
     const value = listsAsArrays ? bounds : joinWith(bounds, ',');
     return { field, operator, value, valueSource: 'field' };
   }

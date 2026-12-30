@@ -675,6 +675,18 @@ describe('field comparisons without $expr', () => {
     expect(parseMongoDB({ toString: ['$f1', '$f2'] }).rules).toEqual([]);
   });
 
+  it('keeps the two comparisons when between is not allowed', () => {
+    const fields = ['f', 'a', 'b'].map(name => ({ name, label: name }));
+    const getValueSources = (_f: string, operator: string): ValueSources =>
+      /between/i.test(operator) ? ['value'] : ['value', 'field'];
+    expect(
+      parseMongoDB({ $gte: ['$f', '$a'], $lte: ['$f', '$b'] }, { fields, getValueSources }).rules
+    ).toEqual([
+      { field: 'f', operator: '>=', value: 'a', valueSource: 'field' },
+      { field: 'f', operator: '<=', value: 'b', valueSource: 'field' },
+    ]);
+  });
+
   it('keeps bounds on different fields apart', () => {
     expect(parseMongoDB({ $gte: ['$f1', '$f2'], $lte: ['$f4', '$f3'] }).rules).toHaveLength(2);
   });
