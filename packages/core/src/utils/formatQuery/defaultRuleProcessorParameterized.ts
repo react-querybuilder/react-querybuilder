@@ -9,6 +9,7 @@ import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
 import { getLikeEscapeClause, orderBetweenValues } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
+  getLikeWildcards,
   getQuotedFieldName,
   getSubqueryElementAlias,
   isRegexOperator,
@@ -267,13 +268,18 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
   }
 
   let paramValue = rule.value;
-  if (typeof rule.value === 'string') {
-    if (shouldRenderAsNumber(rule.value, parseNumbers)) {
+  // `LIKE` patterns are always strings, so non-string values (incl. arrays) need wildcards too
+  const isLike =
+    getLikeWildcards(lc(rule.operator)).some(Boolean) &&
+    rule.value !== null &&
+    rule.value !== undefined;
+  if (isLike || typeof rule.value === 'string') {
+    if (!isLike && shouldRenderAsNumber(rule.value, parseNumbers)) {
       paramValue = parseNumber(rule.value, { parseNumbers });
     } else {
       // Note that we're using `value` here, which has been processed through
       // a `valueProcessor`, as opposed to `rule.value` which has not
-      paramValue = /^'.*'$/g.test(value)
+      paramValue = /^'.*'$/s.test(value)
         ? value.replaceAll(/(^'|'$)/g, '')
         : /* v8 ignore next -- @preserve */ value;
     }

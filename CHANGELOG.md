@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1196] `formatQuery` with the "parameterized" and "parameterized_named" formats:
+  - `LIKE` wildcards are added to arrays and other non-string values, matching the "sql" format (e.g. `['50%']` with the "contains" operator is bound as `'%50%%'`). Numeric strings also get wildcards when `parseNumbers` is set. Previously these values were bound without wildcards.
+  - Strings containing line breaks are no longer bound with extra quotes around them.
 - [#1193] `toArray` no longer trims strings in arrays (elements of comma-separated strings are still trimmed). This affects list values in all `formatQuery` formats: `value: [' c ']` with the "in" operator is now exported as `' c '` instead of `'c'`. With `listsAsArrays`, it also allows typing spaces in "between" value editors.
 - [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
@@ -2852,6 +2855,7 @@ _TL;DR: These are probably not breaking changes._
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
 [#1193]: https://github.com/react-querybuilder/react-querybuilder/issues/1193
+[#1196]: https://github.com/react-querybuilder/react-querybuilder/issues/1196
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213

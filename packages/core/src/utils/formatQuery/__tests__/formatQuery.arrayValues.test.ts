@@ -85,3 +85,63 @@ describe('array items are not trimmed', () => {
     expect(fq('ldap', 'in', ' a , b ')).toBe('(|(f=a)(f=b))');
   });
 });
+
+describe('parameterized formats add wildcards to non-string values', () => {
+  type Options = {
+    preset?: 'mysql' | 'mssql' | 'oracle' | 'postgresql' | 'sqlite';
+    escapeLikeWildcards?: boolean;
+    parseNumbers?: boolean;
+  };
+  const fq = (operator: string, value: unknown, options: Options = {}) => {
+    const q = { combinator: 'and', rules: [{ field: 'f', operator, value }] };
+    const { sql, params } = formatQuery(q, { ...options, format: 'parameterized' });
+    const named = formatQuery(q, { ...options, format: 'parameterized_named' });
+    // Param placeholders/names vary by preset
+    expect(Object.values(named.params)).toEqual(params);
+    expect(named.sql.endsWith(" escape '\\')")).toBe(sql.endsWith(" escape '\\')"));
+    return { sql, params };
+  };
+
+  it.each([
+    ['contains', 'like', '%50%%'],
+    ['doesNotContain', 'not like', '%50%%'],
+    ['beginsWith', 'like', '50%%'],
+    ['doesNotBeginWith', 'not like', '50%%'],
+    ['endsWith', 'like', '%50%'],
+    ['doesNotEndWith', 'not like', '%50%'],
+  ])('%s', (operator, sqlOperator, param) => {
+    const expected = { sql: `(f ${sqlOperator} ?)`, params: [param] };
+    expect(fq(operator, '50%')).toEqual(expected);
+    expect(fq(operator, ['50%'])).toEqual(expected);
+  });
+
+  it('matches the "sql" format', () => {
+    expect(fq('contains', ['a', 'b']).params).toEqual(['%a,b%']);
+    expect(fq('contains', ["it's"]).params).toEqual(["%it's%"]);
+    expect(fq('contains', ['a\nb']).params).toEqual(['%a\nb%']);
+    expect(fq('contains', []).params).toEqual(['%%']);
+    expect(fq('contains', 5).params).toEqual(['%5%']);
+    expect(fq('contains', 5n).params).toEqual(['%5%']);
+    expect(fq('contains', ['5'], { parseNumbers: true }).params).toEqual(['%5%']);
+    expect(fq('contains', '5', { parseNumbers: true }).params).toEqual(['%5%']);
+  });
+
+  it('escapeLikeWildcards and presets', () => {
+    expect(fq('contains', ['50%_[\\'], { escapeLikeWildcards: true })).toEqual({
+      sql: String.raw`(f like ? escape '\')`,
+      params: [String.raw`%50\%\_[\\%`],
+    });
+    expect(
+      fq('contains', ['50%_['], { escapeLikeWildcards: true, preset: 'mssql' }).params
+    ).toEqual([String.raw`%50\%\_\[%`]);
+    expect(fq('contains', ['a\\'], { preset: 'mysql' }).params).toEqual([String.raw`%a\\%`]);
+    expect(fq('contains', ['a\\'], { preset: 'postgresql' }).params).toEqual(['%a\\%']);
+  });
+
+  it('leaves other values alone', () => {
+    expect(fq('contains', null).params).toEqual([null]);
+    expect(fq('=', ['50%']).params).toEqual([['50%']]);
+    expect(fq('=', 5).params).toEqual([5]);
+    expect(fq('=', 'a\nb').params).toEqual(['a\nb']);
+  });
+});
