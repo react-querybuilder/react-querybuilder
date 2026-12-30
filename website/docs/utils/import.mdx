@@ -514,7 +514,7 @@ import { parseCypher } from '@react-querybuilder/core/parseCypher';
 function parseCypher(cypherQuery: string, options?: ParseCypherOptions): RuleGroupTypeAny;
 ```
 
-`parseCypher` accepts a [Cypher](https://neo4j.com/docs/cypher-manual/) query string, a `WHERE` clause, or a bare boolean expression. MATCH and RETURN clauses are consumed but discarded — only WHERE conditions are returned.
+`parseCypher` accepts a [Cypher](https://neo4j.com/docs/cypher-manual/) query string, a `WHERE` clause, or a bare boolean expression. MATCH and RETURN clauses are consumed but discarded — only WHERE conditions are returned. `(1 = 1)`, which `formatQuery` [generates for empty groups](./export#fallback-expression), is imported as an empty group.
 
 A `parseGQL` function is also exported since [GQL](https://www.iso.org/standard/76120.html) uses the same expression syntax.
 

@@ -372,3 +372,42 @@ it('decodes escape sequences in patterns', () => {
     { field: 'f', operator: 'contains', value: 'a\nb\\dq' },
   ]);
 });
+
+describe('empty groups (#1186)', () => {
+  const a: DefaultRuleType = { field: 'a', operator: '=', value: 1 };
+  const empty: DefaultRuleGroupType = { combinator: 'and', rules: [] };
+
+  it('imports `1 = 1` as an empty group', () => {
+    expect(parseCypher('a = 1 AND (1 = 1)')).toEqual({ combinator: 'and', rules: [a, empty] });
+    expect(parseCypher('1 = 1 AND a = 1')).toEqual({ combinator: 'and', rules: [empty, a] });
+    expect(parseCypher("MATCH (n) WHERE a = 1 AND 'x' = 'x' RETURN n").rules).toEqual([a, empty]);
+    expect(parseCypher('(1 = 1)')).toEqual(empty);
+  });
+
+  it('round-trips empty groups', () => {
+    const queries: DefaultRuleGroupType[] = [
+      { combinator: 'and', rules: [a, empty] },
+      { combinator: 'and', rules: [a, { combinator: 'or', rules: [a, empty] }] },
+      { combinator: 'and', rules: [a, { combinator: 'and', not: true, rules: [empty] }] },
+      {
+        combinator: 'and',
+        rules: [{ combinator: 'or', rules: [{ combinator: 'and', rules: [a, empty] }, a] }],
+      },
+    ];
+    for (const query of queries) {
+      expect(parseCypher(formatQuery(query, 'cypher'))).toEqual(query);
+      expect(parseGQL(formatQuery(query, 'gql'))).toEqual(query);
+    }
+  });
+
+  it('removes empty groups when `fields` is provided', () => {
+    const fields = [{ name: 'a', label: 'a' }];
+    expect(parseCypher('a = 1 AND (1 = 1)', { fields }).rules).toEqual([a]);
+  });
+
+  it('does not import other comparisons between literals as empty groups', () => {
+    for (const cypher of ['1 = 2', "1 = '1'", '1 <> 1', '1 < 1', 'null = null']) {
+      expect(parseCypher(`a = 1 AND ${cypher}`)).toEqual(empty);
+    }
+  });
+});

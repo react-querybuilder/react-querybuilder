@@ -274,10 +274,6 @@ const cypherLossy: LossyEntry[] = [
     cases([...comparisons, 'contains'], nonFinite),
   ],
   ['The parser does not set `valueSource` for identifiers', fieldComparisons],
-  [
-    'The parser rejects the `(1 = 1)` that replaces an empty group, and with it the whole query',
-    ['empty nested group', 'empty negated nested group'],
-  ],
 ];
 
 const knownLossy: Record<ImportableFormat, LossyEntry[]> = {

@@ -129,6 +129,9 @@ const allTokens = [
 // Lexer/parser built on first use; construction (esp. `performSelfAnalysis`) is costly
 let cypherLexer: Lexer | undefined;
 
+const isSameLiteral = (a: IToken, b: IToken): boolean =>
+  a.tokenType === b.tokenType && a.image === b.image;
+
 // ─── CST Parser ──────────────────────────────────────────────────────────────
 
 class CypherCstParser extends CstParser {
@@ -255,11 +258,28 @@ class CypherCstParser extends CstParser {
     ]);
   });
 
-  /** Single condition: field op value, or literal cmp field */
+  /** Single condition: `1 = 1`, field op value, or literal cmp field */
   public condition = this.RULE('condition', () => {
     this.OR([
+      {
+        GATE: () => isSameLiteral(this.LA(1), this.LA(3)),
+        ALT: () => this.SUBRULE(this.tautology),
+      },
       { ALT: () => this.SUBRULE(this.reversedCondition) },
       { ALT: () => this.SUBRULE(this.fieldCondition) },
+    ]);
+  });
+
+  /** literal = same literal (e.g. `1 = 1`) */
+  public tautology = this.RULE('tautology', () => {
+    this.OR([
+      { ALT: () => this.CONSUME(StringLiteral) },
+      { ALT: () => this.CONSUME(NumberLiteral) },
+    ]);
+    this.CONSUME(Equal);
+    this.OR1([
+      { ALT: () => this.CONSUME1(StringLiteral) },
+      { ALT: () => this.CONSUME1(NumberLiteral) },
     ]);
   });
 
@@ -575,8 +595,10 @@ const flippedOps: Record<string, string> = {
   Greater: '<',
 };
 
-/** Visits a condition CST node and returns a DefaultRuleType (no meta). */
-const visitCondition = (cond: CstNode): DefaultRuleType => {
+/** Visits a condition CST node and returns a rule, or an empty group for `1 = 1` (no meta). */
+const visitCondition = (cond: CstNode): RuleOrGroup => {
+  // `(1 = 1)` is formatQuery's output for an empty group
+  if (cond.children.tautology) return { combinator: 'and', rules: [] };
   const rev = (cond.children.reversedCondition as CstNode[] | undefined)?.[0];
   if (rev) {
     const field = extractPropertyRef((rev.children.field as CstNode[])[0]);
