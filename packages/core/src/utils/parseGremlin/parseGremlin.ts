@@ -256,6 +256,9 @@ const parseGremlinPredicate = (
     const rawArgs = splitTopLevel(args, ',', true);
     // Composed predicates, traversals, function calls, etc. can't be represented
     if (!rawArgs.every(isGremlinLiteral)) return null;
+    // within()/without() are variadic; between()/outside() take two args, all others take one
+    const arity = /^(?:between|outside)$/.test(predName) ? 2 : 1;
+    if (!/^with(?:in|out)$/.test(predName) && rawArgs.length !== arity) return null;
     const parsedArgs = rawArgs.map(parseGremlinLiteral);
 
     switch (predName) {
@@ -274,14 +277,12 @@ const parseGremlinPredicate = (
       case 'without':
         return { field: prop, operator: 'notIn', value: parsedArgs } as DefaultRuleType;
       case 'between':
-        if (parsedArgs.length !== 2) return null;
         return {
           field: prop,
           operator: 'between',
           value: parsedArgs,
         } as DefaultRuleType;
       case 'outside':
-        if (parsedArgs.length !== 2) return null;
         return {
           field: prop,
           operator: 'notBetween',

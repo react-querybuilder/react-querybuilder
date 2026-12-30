@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
 - [#1185] `parseGremlin` fixes:
   - `\n`, `\r`, `\t`, `\b`, `\f`, and `\uXXXX` are decoded. Previously only the backslash was removed (e.g. `\n` became `n`). Line continuations (a backslash before a line break) are removed, and other unknown escape sequences still lose their backslash.
@@ -2847,6 +2848,7 @@ _TL;DR: These are probably not breaking changes._
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
+[#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 
 <!-- #endregion -->
 

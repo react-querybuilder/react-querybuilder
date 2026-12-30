@@ -394,7 +394,7 @@ describe('escape sequences', () => {
     }
   });
 
-  it('ignores predicates with missing arguments', () => {
+  it('ignores predicates with missing or extra arguments', () => {
     for (const s of [
       'between(1, )',
       'between(, 2)',
@@ -405,10 +405,26 @@ describe('escape sequences', () => {
       'within(1, , 2)',
       'within(1, 2,)',
       'gt(1, )',
+      'gt(1, 2)',
+      'gte(1, 2)',
+      'lt(1, 2)',
+      'lte(1, 2)',
+      'P.neq(1, 2)',
+      "containing('a', 'b')",
+      "notContaining('a', 'b')",
+      "startingWith('a', 'b')",
+      "notStartingWith('a', 'b')",
+      "endingWith('a', 'b')",
+      "TextP.notEndingWith('a', 'b')",
     ]) {
       expect(parseGremlin(`.has('a', ${s}).has('c', 3)`).rules).toEqual([
         { field: 'c', operator: '=', value: 3 },
       ]);
+      for (const step of [`or(__.has('b', 2), __.has('a', ${s}))`, `not(__.has('a', ${s}))`]) {
+        expect(parseGremlin(`.${step}.has('c', 3)`).rules).toEqual([
+          { field: 'c', operator: '=', value: 3 },
+        ]);
+      }
     }
   });
 
