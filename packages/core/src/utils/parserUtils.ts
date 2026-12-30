@@ -117,12 +117,18 @@ export const filterRulesByFields = (
         const kept = walk(r.rules);
         return kept.length > 0 || r.rules.length === 0 ? [{ ...r, rules: kept }] : [];
       }
-      return fieldIsValidUtil({
-        fieldName: r.field,
-        fieldsFlat,
-        operator: r.operator,
-        getValueSources,
-      })
+      // With `valueSource: 'field'`, every field in `value` must be valid
+      const subordinateFieldNames: (string | undefined)[] =
+        r.valueSource !== 'field' ? [undefined] : Array.isArray(r.value) ? r.value : [r.value];
+      return subordinateFieldNames.every(subordinateFieldName =>
+        fieldIsValidUtil({
+          fieldName: r.field,
+          fieldsFlat,
+          operator: r.operator,
+          subordinateFieldName,
+          getValueSources,
+        })
+      )
         ? [r]
         : [];
     });

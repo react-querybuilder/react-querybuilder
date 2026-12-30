@@ -1,5 +1,6 @@
 import { Parser as SparqlParser } from '@traqula/parser-sparql-1-2';
 import type {
+  DefaultOperatorName,
   DefaultRuleGroupType,
   DefaultRuleGroupTypeAny,
   DefaultRuleGroupTypeIC,
@@ -169,6 +170,12 @@ const termToLiteralValue = (term: TraqulaOperand): unknown => {
     : num;
 };
 
+/** Generates the value properties of a rule. Variables are fields; IRIs are values. */
+const termToRuleValue = (term: TraqulaOperand): Pick<DefaultRuleType, 'value' | 'valueSource'> => ({
+  value: termToLiteralValue(term),
+  ...(term.subType === 'variable' && { valueSource: 'field' }),
+});
+
 /**
  * Walks patterns, extracting only FILTER expressions (skipping BGP triples).
  * Returns `false` if any FILTER condition was omitted.
@@ -322,7 +329,8 @@ const visitFilter = (
     // Comparison operators
     if (op in flippedOperators) {
       const field = termToString(args[0]);
-      out.push({ field, operator: op, value: termToLiteralValue(args[1]) } as DefaultRuleType);
+      const operator = op as DefaultOperatorName;
+      out.push({ field, operator, ...termToRuleValue(args[1]) });
       return true;
     }
 
@@ -333,7 +341,10 @@ const visitFilter = (
         field: termToString(fieldTerm),
         operator: op === 'in' ? 'in' : 'notIn',
         value: list.map(item => termToLiteralValue(item)),
-      } as DefaultRuleType);
+        // Variables in mixed lists remain strings, which `formatQuery` exports as is
+        ...(list.length > 0 &&
+          list.every(item => item.subType === 'variable') && { valueSource: 'field' }),
+      });
       return true;
     }
 
@@ -347,14 +358,12 @@ const visitFilter = (
     // String functions
     if (op === 'contains' && args.length === 2) {
       const field = termToString(args[0]);
-      const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: 'contains', value } as DefaultRuleType);
+      out.push({ field, operator: 'contains', ...termToRuleValue(args[1]) });
       return true;
     }
     if (op === 'strstarts' && args.length === 2) {
       const field = termToString(args[0]);
-      const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: 'beginsWith', value } as DefaultRuleType);
+      out.push({ field, operator: 'beginsWith', ...termToRuleValue(args[1]) });
       return true;
     }
     // REGEX(?f, "pattern"[, "flags"])
@@ -382,8 +391,7 @@ const visitFilter = (
     }
     if (op === 'strends' && args.length === 2) {
       const field = termToString(args[0]);
-      const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: 'endsWith', value } as DefaultRuleType);
+      out.push({ field, operator: 'endsWith', ...termToRuleValue(args[1]) });
       return true;
     }
   }

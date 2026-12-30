@@ -1,5 +1,6 @@
 import { createToken, Lexer, CstParser, type CstNode, type IToken } from 'chevrotain';
 import type {
+  DefaultOperatorName,
   DefaultRuleGroupType,
   DefaultRuleGroupTypeAny,
   DefaultRuleGroupTypeIC,
@@ -390,7 +391,7 @@ class CypherCstParser extends CstParser {
     ]);
   });
 
-  /** A literal value */
+  /** A literal value or property reference */
   public literal = this.RULE('literal', () => {
     this.OR([
       { ALT: () => this.CONSUME(StringLiteral) },
@@ -398,7 +399,7 @@ class CypherCstParser extends CstParser {
       { ALT: () => this.CONSUME(NullLit) },
       { ALT: () => this.CONSUME(TrueLit) },
       { ALT: () => this.CONSUME(FalseLit) },
-      { ALT: () => this.CONSUME(Identifier) },
+      { ALT: () => this.SUBRULE(this.propertyRef) },
     ]);
   });
 
@@ -451,19 +452,6 @@ const tokenToValue = (token: IToken): unknown => {
   }
 };
 
-/** Extracts a literal value from a CST 'literal' node. */
-const extractLiteral = (literalNode: CstNode): unknown => {
-  const children = literalNode.children;
-  const token =
-    (children.StringLiteral as IToken[])?.[0] ??
-    (children.NumberLiteral as IToken[])?.[0] ??
-    (children.NullLit as IToken[])?.[0] ??
-    (children.TrueLit as IToken[])?.[0] ??
-    (children.FalseLit as IToken[])?.[0] ??
-    (children.Identifier as IToken[])?.[0];
-  return token ? tokenToValue(token) : '';
-};
-
 /** Builds a dotted property reference string from a propertyRef CST node. */
 const propNameImage = (node: CstNode): string =>
   (Object.values(node.children)[0] as IToken[])[0].image;
@@ -473,13 +461,37 @@ const extractPropertyRef = (node: CstNode): string =>
     .map(propNameImage)
     .join('.');
 
-/** Extracts list items from a listLiteral CST node. */
-const extractList = (node: CstNode): unknown[] => {
-  const items = (node.children.items as CstNode[] | undefined) ?? [];
-  return items.map(extractLiteral);
+/** Extracts the value (or property name) from a CST 'literal' node. */
+const extractLiteral = (literalNode: CstNode): unknown => {
+  const [child] = Object.values(literalNode.children)[0];
+  return 'children' in child ? extractPropertyRef(child) : tokenToValue(child);
 };
 
+/** Determines if a CST 'literal' node is a property reference (`NaN`/`Infinity` are numbers). */
+const isPropertyRef = (literalNode: CstNode): boolean =>
+  !!literalNode.children.propertyRef &&
+  !/^(?:NaN|Infinity)$/.test(`${extractLiteral(literalNode)}`);
+
 type RuleOrGroup = DefaultRuleType | DefaultRuleGroupType;
+
+/** Stands in for conditions that can't be represented (removed before returning) */
+const unsupportedRule: DefaultRuleType = { field: '', operator: '=', value: null };
+
+const hasUnsupportedRule = (r: RuleOrGroup): boolean =>
+  r === unsupportedRule || ('rules' in r && r.rules.some(hasUnsupportedRule));
+
+/** Combines `lo <= f` and `f <= hi` (formatQuery's between output). */
+const mergeBetween = (prev: RuleOrGroup | undefined, next: RuleOrGroup): DefaultRuleType | null => {
+  if (!prev || 'rules' in prev || 'rules' in next || next.operator !== '<=') return null;
+  if (next.valueSource === 'field') {
+    return prev.valueSource === 'field' && prev.operator === '<=' && prev.value === next.field
+      ? { ...next, operator: 'between', value: [prev.field, next.value] }
+      : null;
+  }
+  return reversedLTE.has(prev) && prev.field === next.field
+    ? { ...prev, operator: 'between', value: [prev.value, next.value] }
+    : null;
+};
 
 /** Visits an orExpression CST node. */
 const visitOrExpression = (node: CstNode): RuleOrGroup[] => {
@@ -511,23 +523,9 @@ const visitAndExpression = (node: CstNode): RuleOrGroup[] => {
   const rules: RuleOrGroup[] = [];
   for (const item of all) {
     const next = visitNotExpression(item);
-    const prev = rules.at(-1);
-    // `a <= f AND f <= b` (formatQuery's between output) → between
-    if (
-      next.length === 1 &&
-      prev &&
-      !('rules' in prev) &&
-      reversedLTE.has(prev) &&
-      !('rules' in next[0]) &&
-      !reversedLTE.has(next[0]) &&
-      next[0].operator === '<=' &&
-      next[0].field === prev.field
-    ) {
-      rules[rules.length - 1] = {
-        ...prev,
-        operator: 'between',
-        value: [prev.value, next[0].value],
-      };
+    const between = next.length === 1 ? mergeBetween(rules.at(-1), next[0]) : null;
+    if (between) {
+      rules[rules.length - 1] = between;
       continue;
     }
     rules.push(...next);
@@ -582,6 +580,20 @@ const flippedOps: Record<string, string> = {
   Greater: '<',
 };
 
+/** Operators that take a single value, by token name */
+const valueOperators = new Map<string, DefaultOperatorName>([
+  ['Equal', '='],
+  ['NotEqual', '!='],
+  ['Less', '<'],
+  ['Greater', '>'],
+  ['LessEqual', '<='],
+  ['GreaterEqual', '>='],
+  ['Contains', 'contains'],
+  ['StartsWith', 'beginsWith'],
+  ['EndsWith', 'endsWith'],
+  ['RegexMatch', 'matches'],
+]);
+
 /** Visits a condition CST node and returns a DefaultRuleType (no meta). */
 const visitCondition = (cond: CstNode): DefaultRuleType => {
   const rev = (cond.children.reversedCondition as CstNode[] | undefined)?.[0];
@@ -603,39 +615,36 @@ const visitCondition = (cond: CstNode): DefaultRuleType => {
     return { field, operator: 'notNull', value: null } as DefaultRuleType;
   }
 
-  if (node.children.In) {
-    const list = extractList((node.children.list as CstNode[])[0]);
-    return { field, operator: 'in', value: list } as DefaultRuleType;
-  }
-  if (node.children.NotIn) {
-    const list = extractList((node.children.list as CstNode[])[0]);
-    return { field, operator: 'notIn', value: list } as DefaultRuleType;
+  if (node.children.In || node.children.NotIn) {
+    const list = (node.children.list as CstNode[])[0];
+    const items = (list.children.items as CstNode[] | undefined) ?? [];
+    const operator = node.children.In ? 'in' : 'notIn';
+    const value = items.map(extractLiteral);
+    if (!items.some(isPropertyRef)) return { field, operator, value };
+    return items.every(isPropertyRef)
+      ? { field, operator, value, valueSource: 'field' }
+      : unsupportedRule;
   }
 
-  const valueNode = (node.children.value as CstNode[] | undefined)?.[0];
+  const valueNode = (node.children.value as CstNode[])[0];
+  const operator = Object.keys(node.children)
+    .map(name => valueOperators.get(name))
+    .find(Boolean)!;
+
+  if (isPropertyRef(valueNode)) {
+    return { field, operator, value: extractLiteral(valueNode), valueSource: 'field' };
+  }
 
   if (node.children.RegexMatch) {
     // Raw pattern w/ string escapes undone (backslashes are significant)
-    const strTok = (valueNode!.children.StringLiteral as IToken[] | undefined)?.[0];
+    const strTok = (valueNode.children.StringLiteral as IToken[] | undefined)?.[0];
     const value = strTok
       ? decodeStringEscapes(strTok.image.slice(1, -1), (_, ch) => ch)
-      : String(extractLiteral(valueNode!));
-    return { field, operator: 'matches', value } as DefaultRuleType;
+      : String(extractLiteral(valueNode));
+    return { field, operator, value };
   }
 
-  const value = valueNode ? extractLiteral(valueNode) : null;
-
-  if (node.children.Equal) return { field, operator: '=', value } as DefaultRuleType;
-  if (node.children.NotEqual) return { field, operator: '!=', value } as DefaultRuleType;
-  if (node.children.Less) return { field, operator: '<', value } as DefaultRuleType;
-  if (node.children.Greater) return { field, operator: '>', value } as DefaultRuleType;
-  if (node.children.LessEqual) return { field, operator: '<=', value } as DefaultRuleType;
-  if (node.children.GreaterEqual) return { field, operator: '>=', value } as DefaultRuleType;
-  if (node.children.Contains) return { field, operator: 'contains', value } as DefaultRuleType;
-  if (node.children.StartsWith) return { field, operator: 'beginsWith', value } as DefaultRuleType;
-  if (node.children.EndsWith) return { field, operator: 'endsWith', value } as DefaultRuleType;
-
-  return { field, operator: '=', value } as DefaultRuleType;
+  return { field, operator, value: extractLiteral(valueNode) };
 };
 
 /**
@@ -658,7 +667,9 @@ const resolveRegexRules = (rules: RuleOrGroup[], options: ParseCypherOptions): R
   rules.map(r => {
     if ('rules' in r) return { ...r, rules: resolveRegexRules(r.rules as RuleOrGroup[], options) };
     if (r.operator !== 'matches' && r.operator !== 'doesNotMatch') return r;
-    if (shouldParseRegex(options, r.field)) return { ...r, ...fromCypherRegex(`${r.value}`) };
+    if (shouldParseRegex(options, r.field)) {
+      return r.valueSource === 'field' ? r : { ...r, ...fromCypherRegex(`${r.value}`) };
+    }
     return { ...r, operator: r.operator === 'matches' ? 'contains' : 'doesNotContain' };
   });
 
@@ -752,9 +763,12 @@ export function parseCypher(
     }
   }
 
+  // Remaining groups are "or" or negated, so omitting part of one would change its meaning
+  const supportedRules = rules.filter(r => !hasUnsupportedRule(r));
+
   return {
     combinator: 'and',
-    rules: filterRulesByFields(resolveRegexRules(rules, options), options),
+    rules: filterRulesByFields(resolveRegexRules(supportedRules, options), options),
   };
 }
 

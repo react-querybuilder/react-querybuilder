@@ -232,7 +232,7 @@ describe('valueSource: "field"', () => {
       parseMongoDB({
         $or: [
           { $expr: { $eq: ['$f1', '$f2'] } },
-          { $expr: { $ne: ['$f1', '$f2'] } }, // ignored
+          { $expr: { $ne: ['$f1', '$f2'] } },
           { $expr: { $gt: ['$f1', '$f2'] } },
           { $expr: { $gte: ['$f1', '$f2'] } },
           { $expr: { $lt: ['$f1', '$f2'] } },
@@ -244,6 +244,7 @@ describe('valueSource: "field"', () => {
       combinator: 'or',
       rules: [
         { field: 'f1', operator: '=', value: 'f2', valueSource: 'field' },
+        { field: 'f1', operator: '!=', value: 'f2', valueSource: 'field' },
         { field: 'f1', operator: '>', value: 'f2', valueSource: 'field' },
         { field: 'f1', operator: '>=', value: 'f2', valueSource: 'field' },
         { field: 'f1', operator: '<', value: 'f2', valueSource: 'field' },
@@ -257,6 +258,101 @@ describe('valueSource: "field"', () => {
     expect(parseMongoDB({ $or: [{ $expr: { $in: ['$f1', ['$f2', '$f3']] } }] })).toEqual({
       combinator: 'or',
       rules: [{ field: 'f1', operator: 'in', value: 'f2,f3', valueSource: 'field' }],
+    });
+    const rule = { $expr: { $in: ['$f1', ['$f2', '$f3']] } };
+    const fields = ['f1', 'f2', 'f3'].map(name => ({ name, label: name }));
+    const getValueSources = (): ValueSources => ['value', 'field'];
+    for (const listsAsArrays of [true, false]) {
+      const opts = { fields, getValueSources, listsAsArrays };
+      expect(parseMongoDB(rule, opts).rules).toHaveLength(1);
+      expect(parseMongoDB(rule, { ...opts, fields: fields.slice(0, 2) }).rules).toEqual([]);
+    }
+  });
+
+  describe('without $expr (#1190)', () => {
+    const wrap = (...rules: DefaultRuleGroupType['rules']): DefaultRuleGroupType => ({
+      combinator: 'and',
+      rules: rules as DefaultRuleType[],
+    });
+    const f1 = { field: 'f1', valueSource: 'field' } as const;
+
+    it('round-trips comparisons and ranges', () => {
+      const rules: DefaultRuleType[] = [
+        ...(['=', '!=', '<', '<=', '>', '>='] as const).map(operator => ({
+          ...f1,
+          operator,
+          value: 'a.b',
+        })),
+        { ...f1, operator: 'between', value: ['f2', 'f3'] },
+        { ...f1, operator: 'notBetween', value: ['f2', 'f3'] },
+      ];
+      for (const query of [
+        ...rules.map(r => wrap(r)),
+        wrap(...rules),
+        { combinator: 'or', rules },
+        wrap({ combinator: 'or', not: true, rules }),
+      ] as DefaultRuleGroupType[]) {
+        const mongo = formatQuery(query, 'mongodb_query');
+        expect(parseMongoDB(mongo, { listsAsArrays: true })).toEqual(
+          query.rules.length === 1 && 'rules' in query.rules[0] ? wrap(...query.rules) : query
+        );
+      }
+      expect(parseMongoDB({ $gte: ['$f1', '$f2'], $lte: ['$f1', '$f3'], f4: 1 })).toEqual(
+        wrap(
+          { ...f1, operator: 'between', value: 'f2,f3' },
+          { field: 'f4', operator: '=', value: 1 }
+        )
+      );
+    });
+
+    it('combines ranges within $and/$or', () => {
+      expect(parseMongoDB({ $and: [{ $lte: ['$f1', '$f3'] }, { $gte: ['$f1', '$f2'] }] })).toEqual(
+        wrap({ ...f1, operator: 'between', value: 'f2,f3' })
+      );
+      expect(parseMongoDB({ $gte: ['$f1', '$f2'], $lte: ['$f4', '$f3'] })).toEqual(
+        wrap(
+          { ...f1, operator: '>=', value: 'f2' },
+          { field: 'f4', operator: '<=', value: 'f3', valueSource: 'field' }
+        )
+      );
+    });
+
+    it('validates fields', () => {
+      const fields = ['f1', 'f2'].map(name => ({ name, label: name }));
+      const query = {
+        $and: [
+          { $eq: ['$f1', '$f2'] },
+          { $eq: ['$f1', '$f3'] },
+          { $eq: ['$f3', '$f1'] },
+          { $eq: ['$f1', '$f1'] },
+          { $gte: ['$f1', '$f2'], $lte: ['$f1', '$f3'] },
+        ],
+      };
+      expect(parseMongoDB(query, { fields })).toEqual(wrap());
+      expect(parseMongoDB(query, { fields, getValueSources: () => ['value', 'field'] })).toEqual(
+        wrap({ ...f1, operator: '=', value: 'f2' }, { ...f1, operator: '>=', value: 'f2' })
+      );
+    });
+
+    it('ignores other operands', () => {
+      for (const operands of [
+        ['$f1', 1],
+        ['$f1', 'f2'],
+        ['$f1', '$$v'],
+        ['$f1', '$'],
+        ['$f1'],
+        ['$f1', '$f2', '$f3'],
+        '$f1',
+        null,
+      ]) {
+        expect(parseMongoDB({ $and: [{ $eq: operands }, { f: 1 }] })).toEqual(
+          wrap({ field: 'f', operator: '=', value: 1 })
+        );
+      }
+      expect(parseMongoDB({ $cmp: ['$f1', '$f2'] })).toEqual(wrap());
+      expect(parseMongoDB({ constructor: 1 }).rules).toEqual([
+        { field: 'constructor', operator: '=', value: 1 },
+      ]);
     });
   });
 });

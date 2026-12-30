@@ -98,10 +98,16 @@ describe('parseGremlin', () => {
       "__.out('knows')",
       "'b', 1",
       '1 + 2',
-      'limit',
       '[1, 2]',
       '1.2.3d',
-      'P.gt(limit)',
+      'P.gt(1 + limit)',
+      'limit()',
+      'NaN',
+      'Double.NaN',
+      'gt(Integer.MAX_VALUE)',
+      'regex(limit)',
+      'constructor(limit)',
+      'between(limit, 1)',
       'within(1, limit)',
     ]) {
       expect(parseGremlin(`.has('a', ${value}).has('c', 3)`).rules).toEqual([
@@ -298,7 +304,7 @@ describe('compound steps', () => {
       "not(__.has('a', 1).has('b', unknown(2)))",
       "or(__.has('a', 1), __.has('b', gt(1).and(lt(5))))",
       "or(__.has('a', 1), __.has('b', 1 + 2))",
-      "not(__.has('a', P.gt(limit)))",
+      "not(__.has('a', P.gt(1 + limit)))",
       "or(__.has('a', 1), __.identity().has('b', 2))",
       "not(__.has('a', 1).or().has('b', 2))",
       "not(__.has('a', 1).and().has('b', 2))",
@@ -436,5 +442,44 @@ describe('escape sequences', () => {
     const start = performance.now();
     parseGremlin(`.has('a',${'\n'.repeat(100_000)}x`);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe('comparisons between fields (#1190)', () => {
+  const f1 = { field: 'f1', valueSource: 'field' } as const;
+
+  it('round-trips rules', () => {
+    const query = {
+      combinator: 'or',
+      rules: [
+        ...[
+          ...['=', '!=', '<', '<=', '>', '>=', 'contains', 'beginsWith', 'endsWith'],
+          ...['doesNotContain', 'doesNotBeginWith', 'doesNotEndWith'],
+        ].map(operator => ({ ...f1, operator, value: 'f2' })),
+        { ...f1, operator: '=', value: 'n.f2' },
+        ...['in', 'notIn', 'between', 'notBetween'].map(operator => ({
+          ...f1,
+          operator,
+          value: ['f2', 'f3'],
+        })),
+      ],
+    };
+    expect(parseGremlin(formatQuery(query, 'gremlin'))).toEqual(query);
+  });
+
+  it('keeps literals as values', () => {
+    expect(
+      parseGremlin(".has('a', true).has('a', null).has('a', 'f2').has('a', Infinity)").rules
+    ).toEqual([true, null, 'f2', Infinity].map(value => ({ field: 'a', operator: '=', value })));
+  });
+
+  it('validates fields', () => {
+    const fields = ['f1', 'f2'].map(name => ({ name, label: name }));
+    const gremlin = ".has('f1', f2).has('f1', f3).has('f1', within(f2, f3)).has('f1', 1)";
+    const value = { field: 'f1', operator: '=', value: 1 };
+    expect(parseGremlin(gremlin, { fields }).rules).toEqual([value]);
+    expect(
+      parseGremlin(gremlin, { fields, getValueSources: () => ['value', 'field'] }).rules
+    ).toEqual([{ ...f1, operator: '=', value: 'f2' }, value]);
   });
 });
