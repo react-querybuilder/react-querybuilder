@@ -459,6 +459,24 @@ Output (JSON object):
 { "$and": [{ "firstName": "Steve" }, { "lastName": "Vai" }] }
 ```
 
+`bigint` values outside the safe range of the `number` type are kept as `bigint`s, which the MongoDB driver sends as 64-bit integers. Those within the safe range, or too large for a 64-bit integer, are converted to `number`.
+
+`JSON.stringify` throws an error if the query object contains a `bigint`. To write them as JSON numbers with all of their digits (as the "mongodb" format does), use `stringifyWithBigInts`:
+
+```ts
+import { formatQuery, stringifyWithBigInts } from 'react-querybuilder';
+
+const query = {
+  combinator: 'and',
+  rules: [{ field: 'id', operator: '=', value: 9007199254740993n }],
+};
+
+stringifyWithBigInts(formatQuery(query, 'mongodb_query'));
+// '{"id":9007199254740993}'
+```
+
+Note that `JSON.parse` rounds these numbers.
+
 ### Common Expression Language
 
 For [Common Expression Language (CEL)](https://cel.dev) output, use the "cel" format.

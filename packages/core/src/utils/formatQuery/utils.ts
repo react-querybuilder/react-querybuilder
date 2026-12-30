@@ -540,6 +540,28 @@ export const getSubqueryElementAlias = (subqueryDepth = 0): string =>
   subqueryDepth > 0 ? `${subqueryElementAliasBase}_${subqueryDepth}` : subqueryElementAliasBase;
 
 /**
+ * Equivalent to `JSON.stringify(value)`, except `bigint` values are written as JSON numbers with all
+ * of their digits instead of throwing an error.
+ *
+ * @group Export
+ */
+export const stringifyWithBigInts = (value: unknown): string => {
+  let hasBigInt = false;
+  const json = JSON.stringify(value, (_key, v: unknown) => {
+    if (typeof v !== 'bigint') return v;
+    hasBigInt = true;
+    return 0;
+  });
+  if (!hasBigInt) return json;
+  // Mark bigints w/ a prefix that doesn't occur elsewhere, then unquote them
+  let marker = '#';
+  while (json.includes(marker)) marker += '#';
+  return JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === 'bigint' ? `${marker}${v}` : v
+  ).replaceAll(new RegExp(`"${marker}(-?\\d+)"`, 'g'), '$1');
+};
+
+/**
  * "Replacer" method for JSON.stringify's second argument. Converts `bigint` values to
  * objects with a `$bigint` property having a value of a string representation of
  * the actual `bigint`-type value.

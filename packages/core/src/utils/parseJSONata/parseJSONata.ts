@@ -44,6 +44,7 @@ import {
   isJSONataValidValue,
   negatedLikeOperators,
   normalizeOperator,
+  restoreJSONataBigInts,
 } from './utils';
 
 /**
@@ -455,6 +456,7 @@ function parseJSONata(
     return prepare(emptyQuery);
   }
   const jsonataAST = jsonataExpr.ast() as JSONataExprNode;
+  if (options.bigIntOnOverflow) restoreJSONataBigInts(jsonataAST, jsonataInput);
 
   const result = parseJSONataAST(jsonataAST);
   if (result) {

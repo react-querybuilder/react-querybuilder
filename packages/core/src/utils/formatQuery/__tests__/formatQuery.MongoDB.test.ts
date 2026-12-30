@@ -18,7 +18,7 @@ import {
   queryWithMatchModes,
   testQueryDQ,
 } from '../formatQueryTestUtils';
-import { defaultMongoDBValueProcessor } from '../index';
+import { defaultMongoDBValueProcessor, stringifyWithBigInts } from '../index';
 
 // `$regexMatch` w/ non-string input guard (`avoidFieldsAsKeys`)
 const guardedRegexMatch = (f: string, regex: unknown, neg = false) => {
@@ -797,5 +797,96 @@ it('handles matches/doesNotMatch', () => {
   );
   expect(formatQuery(q, 'mongodb')).toBe(
     '{"$and":[{"f":{"$regex":"^a.b","$options":"ix"}},{"f":{"$not":{"$regex":"x+"}}},{"$where":"this.f.includes(this.g)"}]}'
+  );
+});
+
+describe('bigints', () => {
+  const big = 9007199254740993n;
+  const eq = (value: unknown): RuleGroupType => ({
+    combinator: 'and',
+    rules: [{ field: 'f', operator: '=', value }],
+  });
+
+  it('keeps integers that only fit in int64 as bigints', () => {
+    const maxInt64 = 2n ** 63n - 1n;
+    for (const value of [big, -big, 9007199254740992n, maxInt64, -maxInt64 - 1n]) {
+      expect(formatQuery(eq(value), 'mongodb_query')).toEqual({ f: value });
+      expect(formatQuery(eq(value), 'mongodb')).toBe(`{"f":${value}}`);
+    }
+  });
+
+  it('converts safe integers and integers outside the int64 range to numbers', () => {
+    for (const value of [0n, -7n, 9007199254740991n, 2n ** 63n, -(2n ** 63n) - 1n]) {
+      expect(formatQuery(eq(value), 'mongodb_query')).toEqual({ f: Number(value) });
+      expect(formatQuery(eq(value), 'mongodb')).toBe(`{"f":${Number(value)}}`);
+    }
+  });
+
+  it('handles all value operators', () => {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        { field: 'a', operator: '>', value: big },
+        { field: 'b', operator: 'in', value: [1n, big, '2'] },
+        { field: 'c', operator: 'notIn', value: [-big] },
+        { field: 'd', operator: 'between', value: [big, 1] },
+        { field: 'e', operator: 'notBetween', value: [big, -big] },
+      ],
+    };
+    expect(formatQuery(query, 'mongodb_query')).toEqual({
+      $and: [
+        { a: { $gt: big } },
+        { b: { $in: [1, big, '2'] } },
+        { c: { $nin: [-big] } },
+        { d: { $gte: 1, $lte: big } },
+        { $or: [{ e: { $lt: -big } }, { e: { $gt: big } }] },
+      ],
+    });
+    expect(formatQuery(query, 'mongodb')).toBe(
+      `{"$and":[{"a":{"$gt":${big}}},{"b":{"$in":[1,${big},"2"]}},{"c":{"$nin":[-${big}]}},{"d":{"$gte":1,"$lte":${big}}},{"$or":[{"e":{"$lt":-${big}}},{"e":{"$gt":${big}}}]}]}`
+    );
+    expect(
+      formatQuery(
+        { combinator: 'and', rules: [{ field: 'd', operator: 'between', value: [big, 1] }] },
+        { format: 'mongodb_query', preserveValueOrder: true }
+      )
+    ).toEqual({ d: { $gte: big, $lte: 1 } });
+  });
+
+  it('handles match modes', () => {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [{ field: 'f', operator: '=', match: { mode: 'all' }, value: eq(big) }],
+    };
+    const result = formatQuery(query, 'mongodb_query');
+    expect(result.$expr.$eq[0].$size.$ifNull[0].$filter.cond).toEqual({
+      $and: [{ $eq: ['$$item.f', big] }],
+    });
+    expect(formatQuery(query, 'mongodb')).toContain(`{"$eq":["$$item.f",${big}]}`);
+  });
+});
+
+it('stringifyWithBigInts matches JSON.stringify other than bigints', () => {
+  const value = {
+    a: [1, 'x"\n', null, undefined, () => 1, { b: true, c: undefined, d: () => 1 }],
+    'k"': new Date(0),
+    n: Number.NaN,
+    o: { toJSON: () => 'custom' },
+    e: [{}, []],
+    // oxlint-disable-next-line no-sparse-arrays
+    s: [1, , 2],
+    j: { toJSON: (key: string) => `key:${key}` },
+  };
+  expect(stringifyWithBigInts(value)).toBe(JSON.stringify(value));
+  expect(stringifyWithBigInts({ a: [9007199254740993n, { b: -1n }] })).toBe(
+    '{"a":[9007199254740993,{"b":-1}]}'
+  );
+  // Strings resembling the internal marker
+  expect(stringifyWithBigInts({ '#1': ['#1', '##2', 3n] })).toBe('{"#1":["#1","##2",3]}');
+  class C {
+    x = 2n ** 60n;
+  }
+  expect(stringifyWithBigInts([new C(), { toJSON: () => ({ a: 1n }) }])).toBe(
+    '[{"x":1152921504606846976},{"a":1}]'
   );
 });

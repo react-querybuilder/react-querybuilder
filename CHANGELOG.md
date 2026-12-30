@@ -16,9 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
 - [#1174] `useReusedValue` hook, which returns the previous value, in whole or in part, when it is equivalent to the new one.
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
+- [#1189] `parseCEL`, `parseSpEL`, `parseJSONata`, `parseCypher`/`parseGQL`, and `parseGremlin` support the `bigIntOnOverflow` option. When `true`, integers outside the safe range of the `number` type are imported as `bigint`s. They are still rounded by default.
+- [#1189] `stringifyWithBigInts`, which is like `JSON.stringify` but writes `bigint` values as JSON numbers with all of their digits.
 
 ### Fixed
 
+- [#1189] `formatQuery` with the "mongodb_query" format no longer rounds `bigint` values outside the safe range of the `number` type. They remain `bigint`s in the generated object (unless they don't fit in a 64-bit integer), so use `stringifyWithBigInts` instead of `JSON.stringify` if the object might contain them. The "mongodb" format writes these values with all of their digits.
+- [#1189] `parseMongoDB` no longer ignores `bigint` values.
 - [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
@@ -2850,6 +2854,7 @@ _TL;DR: These are probably not breaking changes._
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
+[#1189]: https://github.com/react-querybuilder/react-querybuilder/issues/1189
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213

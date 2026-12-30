@@ -62,7 +62,29 @@ export const isJSONataBlock = (expr: Any): expr is JSONataBlock =>
 export const isJSONataString = (expr: Any): expr is JSONataString =>
   isJSONataExprNode(expr) && expr.type === 'string' && typeof expr.value === 'string';
 export const isJSONataNumber = (expr: Any): expr is JSONataNumber =>
-  isJSONataExprNode(expr) && expr.type === 'number' && typeof expr.value === 'number';
+  isJSONataExprNode(expr) &&
+  expr.type === 'number' &&
+  (typeof expr.value === 'number' || typeof expr.value === 'bigint');
+
+/** Replaces unsafe integers (already rounded by `jsonata`) with `bigint`s from the source. */
+export const restoreJSONataBigInts = (expr: Any, source: string): void => {
+  if (Array.isArray(expr)) {
+    for (const e of expr) restoreJSONataBigInts(e, source);
+  } else if (isJSONataNumber(expr)) {
+    const num = expr.value as number;
+    if (!Number.isInteger(num) || Number.isSafeInteger(num)) return;
+    // `position` is the end of the literal; sign is a separate token
+    let start = expr.position!;
+    while (/\d/.test(source.charAt(start - 1))) start--;
+    const digits = source.slice(start, expr.position);
+    // Digits of a fraction or exponent don't match the value
+    if (Number(digits) === Math.abs(num)) expr.value = num < 0 ? -BigInt(digits) : BigInt(digits);
+  } else if (isJSONataExprNode(expr)) {
+    for (const key of ['lhs', 'rhs', 'arguments', 'expressions'] as const) {
+      restoreJSONataBigInts(expr[key], source);
+    }
+  }
+};
 export const isJSONataBoolean = (expr: Any): expr is JSONataBoolean =>
   isJSONataExprNode(expr) && expr.type === 'value' && typeof expr.value === 'boolean';
 export const isJSONataNull = (expr: Any): expr is JSONataNull =>
@@ -205,7 +227,11 @@ const isPlainNode = (expr: Any): boolean => Object.keys(expr).every(k => plainNo
 export const foldJSONataNonFinite = (expr: Any): Any => {
   if (isJSONataBlock(expr) && expr.expressions.length === 1 && isPlainNode(expr)) {
     const inner = foldJSONataNonFinite(expr.expressions[0]);
-    return isJSONataNumber(inner) && !Number.isFinite(inner.value) ? inner : expr;
+    return isJSONataNumber(inner) &&
+      typeof inner.value === 'number' &&
+      !Number.isFinite(inner.value)
+      ? inner
+      : expr;
   }
   if (isJSONataBinaryNode(expr) && (expr.value as string) === '/') {
     const { lhs, rhs } = expr as Any;
@@ -215,9 +241,9 @@ export const foldJSONataNonFinite = (expr: Any): Any => {
       isPlainNode(lhs) &&
       isPlainNode(rhs) &&
       rhs.value === 0 &&
-      [-1, 0, 1].includes(lhs.value)
+      [-1, 0, 1].includes(lhs.value as number)
     ) {
-      return { ...lhs, value: lhs.value / rhs.value };
+      return { ...lhs, value: (lhs.value as number) / rhs.value };
     }
   }
   return expr;

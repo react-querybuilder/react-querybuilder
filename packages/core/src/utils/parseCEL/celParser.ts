@@ -34,16 +34,16 @@ case 3: case 4:
 this.$ = { type: 'BytesLiteral', value: $$[$0] };
 break;
 case 5:
-this.$ = { type: 'IntegerLiteral', value: parseInt($$[$0], /x/.test($$[$0]) ? 16 : 10) };
+this.$ = { type: 'IntegerLiteral', value: (yy.parseInteger || parseInt)($$[$0]) };
 break;
 case 6:
-this.$ = { type: 'UnsignedIntegerLiteral', value: parseInt($$[$0].replace(/u$/i, ''), /^0x/.test($$[$0]) ? 16 : 10) };
+this.$ = { type: 'UnsignedIntegerLiteral', value: (yy.parseInteger || parseInt)($$[$0].replace(/u$/i, '')) };
 break;
 case 7:
 this.$ = { type: 'FloatLiteral', value: parseFloat($$[$0]) };
 break;
 case 8:
-this.$ = { type: 'IntegerLiteral', value: -parseInt($$[$0], /x/.test($$[$0]) ? 16 : 10) };
+this.$ = { type: 'IntegerLiteral', value: -(yy.parseInteger || parseInt)($$[$0]) };
 break;
 case 9:
 this.$ = { type: 'FloatLiteral', value: -parseFloat($$[$0]) };
