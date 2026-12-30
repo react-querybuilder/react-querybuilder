@@ -192,8 +192,8 @@ const tokenizeGremlinSteps = (gremlin: string): string[] => {
 /** Decodes escape sequences. Unknown ones lose their backslash; line continuations are removed. */
 const unescape = (s: string) => decodeStringEscapes(s, (_, ch) => (/[\r\n]/.test(ch) ? '' : ch));
 
-/** Splits on `sep` outside parens and quoted strings (quote/escape-aware); trims, drops empties. */
-const splitTopLevel = (str: string, sep: string): string[] => {
+/** Splits on `sep` outside parens and quoted strings (quote/escape-aware); trims, drops empties unless `keepEmpty`. */
+const splitTopLevel = (str: string, sep: string, keepEmpty = false): string[] => {
   const parts: string[] = [];
   let depth = 0;
   let quote = '';
@@ -211,13 +211,13 @@ const splitTopLevel = (str: string, sep: string): string[] => {
     else if (ch === '(') depth++;
     else if (ch === ')') depth--;
     else if (ch === sep && depth === 0) {
-      if (current.trim()) parts.push(current.trim());
+      if (keepEmpty || current.trim()) parts.push(current.trim());
       current = '';
       continue;
     }
     current += ch;
   }
-  if (current.trim()) parts.push(current.trim());
+  if (keepEmpty || current.trim()) parts.push(current.trim());
 
   return parts;
 };
@@ -253,9 +253,9 @@ const parseGremlinPredicate = (
   const predicateMatch = rawValue.match(/^(?:(?:P|TextP)\.)?(\w+)\(([\s\S]+)\)$/);
   if (predicateMatch) {
     const [, predName, args] = predicateMatch;
-    const rawArgs = splitTopLevel(args, ',');
+    const rawArgs = splitTopLevel(args, ',', true);
     // Composed predicates, traversals, function calls, etc. can't be represented
-    if (rawArgs.length === 0 || !rawArgs.every(isGremlinLiteral)) return null;
+    if (!rawArgs.every(isGremlinLiteral)) return null;
     const parsedArgs = rawArgs.map(parseGremlinLiteral);
 
     switch (predName) {
@@ -274,16 +274,18 @@ const parseGremlinPredicate = (
       case 'without':
         return { field: prop, operator: 'notIn', value: parsedArgs } as DefaultRuleType;
       case 'between':
+        if (parsedArgs.length !== 2) return null;
         return {
           field: prop,
           operator: 'between',
-          value: parsedArgs.slice(0, 2),
+          value: parsedArgs,
         } as DefaultRuleType;
       case 'outside':
+        if (parsedArgs.length !== 2) return null;
         return {
           field: prop,
           operator: 'notBetween',
-          value: parsedArgs.slice(0, 2),
+          value: parsedArgs,
         } as DefaultRuleType;
       case 'containing':
         return { field: prop, operator: 'contains', value: parsedArgs[0] } as DefaultRuleType;

@@ -394,6 +394,24 @@ describe('escape sequences', () => {
     }
   });
 
+  it('ignores predicates with missing arguments', () => {
+    for (const s of [
+      'between(1, )',
+      'between(, 2)',
+      'between(1)',
+      'between(1, 2, 3)',
+      'outside(1, )',
+      'outside(1)',
+      'within(1, , 2)',
+      'within(1, 2,)',
+      'gt(1, )',
+    ]) {
+      expect(parseGremlin(`.has('a', ${s}).has('c', 3)`).rules).toEqual([
+        { field: 'c', operator: '=', value: 3 },
+      ]);
+    }
+  });
+
   it('removes line continuations', () => {
     expect(value("'a\\\nb\\\r\nc\\\rd'")).toBe('abcd');
   });
