@@ -164,6 +164,7 @@ Thanks goes to these wonderful people ([emoji key](https://allcontributors.org/d
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/hekystyle"><img src="https://avatars.githubusercontent.com/u/24366574?v=4&size=100" width="100px" height="100px" alt="Tomas Heky Hekrla"/><br /><sub><b>Tomas Heky Hekrla</b></sub></a><br /><a href="https://github.com/react-querybuilder/react-querybuilder/commits?author=hekystyle" title="Code">💻</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/ardazeybek-dev"><img src="https://avatars.githubusercontent.com/u/179981861?v=4&size=100" width="100px" height="100px" alt="Arda Zeybek"/><br /><sub><b>Arda Zeybek</b></sub></a><br /><a href="https://github.com/react-querybuilder/react-querybuilder/commits?author=ardazeybek-dev" title="Code">💻</a> <a href="https://github.com/react-querybuilder/react-querybuilder/commits?author=ardazeybek-dev" title="Tests">⚠️</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://chiliec.github.io/"><img src="https://avatars.githubusercontent.com/u/982358?v=4&size=100" width="100px" height="100px" alt="Vladimir Babin"/><br /><sub><b>Vladimir Babin</b></sub></a><br /><a href="https://github.com/react-querybuilder/react-querybuilder/commits?author=chiliec" title="Code">💻</a> <a href="https://github.com/react-querybuilder/react-querybuilder/commits?author=chiliec" title="Tests">⚠️</a></td>
     </tr>
   </tbody>
 </table>
@@ -177,7 +178,7 @@ This project follows the [all-contributors](https://github.com/all-contributors/
 
 <!-- prettier-ignore-start -->
 <!-- ALL-CONTRIBUTORS-BADGE:START - Do not remove or modify this section -->
-[badge-all-contributors]: https://img.shields.io/badge/all_contributors-51-orange.svg
+[badge-all-contributors]: https://img.shields.io/badge/all_contributors-52-orange.svg
 <!-- ALL-CONTRIBUTORS-BADGE:END -->
 <!-- prettier-ignore-end -->
 

@@ -502,6 +502,16 @@
         "code",
         "test"
       ]
+    },
+    {
+      "login": "chiliec",
+      "name": "Vladimir Babin",
+      "avatar_url": "https://avatars.githubusercontent.com/u/982358?v=4",
+      "profile": "https://chiliec.github.io/",
+      "contributions": [
+        "code",
+        "test"
+      ]
     }
   ],
   "contributorsPerLine": 7,
