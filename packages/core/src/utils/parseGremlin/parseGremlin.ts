@@ -255,58 +255,19 @@ const parseGremlinPredicate = (
     const [, predName, args] = predicateMatch;
     const rawArgs = splitTopLevel(args, ',', true);
     // Composed predicates, traversals, function calls, etc. can't be represented
-    if (!rawArgs.every(isGremlinLiteral)) return null;
+    const isField = rawArgs.every(isGremlinFieldRef);
+    // Field names and literals can't be mixed in one rule
+    if (!isField && !rawArgs.every(isGremlinLiteral)) return null;
     // within()/without() are variadic; between()/outside() take two args, all others take one
     const arity = /^(?:between|outside)$/.test(predName) ? 2 : 1;
     if (!/^with(?:in|out)$/.test(predName) && rawArgs.length !== arity) return null;
-    const parsedArgs = rawArgs.map(parseGremlinLiteral);
+    const parsedArgs = isField ? rawArgs : rawArgs.map(parseGremlinLiteral);
+    const rule = parseGremlinArgs(prop, predName, parsedArgs);
+    return rule && isField ? { ...rule, valueSource: 'field' } : rule;
+  }
 
-    switch (predName) {
-      case 'gt':
-        return { field: prop, operator: '>', value: parsedArgs[0] } as DefaultRuleType;
-      case 'lt':
-        return { field: prop, operator: '<', value: parsedArgs[0] } as DefaultRuleType;
-      case 'gte':
-        return { field: prop, operator: '>=', value: parsedArgs[0] } as DefaultRuleType;
-      case 'lte':
-        return { field: prop, operator: '<=', value: parsedArgs[0] } as DefaultRuleType;
-      case 'neq':
-        return { field: prop, operator: '!=', value: parsedArgs[0] } as DefaultRuleType;
-      case 'within':
-        return { field: prop, operator: 'in', value: parsedArgs } as DefaultRuleType;
-      case 'without':
-        return { field: prop, operator: 'notIn', value: parsedArgs } as DefaultRuleType;
-      case 'between':
-        return {
-          field: prop,
-          operator: 'between',
-          value: parsedArgs,
-        } as DefaultRuleType;
-      case 'outside':
-        return {
-          field: prop,
-          operator: 'notBetween',
-          value: parsedArgs,
-        } as DefaultRuleType;
-      case 'containing':
-        return { field: prop, operator: 'contains', value: parsedArgs[0] } as DefaultRuleType;
-      case 'notContaining':
-        return { field: prop, operator: 'doesNotContain', value: parsedArgs[0] } as DefaultRuleType;
-      case 'startingWith':
-        return { field: prop, operator: 'beginsWith', value: parsedArgs[0] } as DefaultRuleType;
-      case 'notStartingWith':
-        return {
-          field: prop,
-          operator: 'doesNotBeginWith',
-          value: parsedArgs[0],
-        } as DefaultRuleType;
-      case 'endingWith':
-        return { field: prop, operator: 'endsWith', value: parsedArgs[0] } as DefaultRuleType;
-      case 'notEndingWith':
-        return { field: prop, operator: 'doesNotEndWith', value: parsedArgs[0] } as DefaultRuleType;
-      default:
-        return null;
-    }
+  if (isGremlinFieldRef(rawValue)) {
+    return { field: prop, operator: '=', value: rawValue, valueSource: 'field' } as DefaultRuleType;
   }
 
   if (!isGremlinLiteral(rawValue)) return null;
@@ -314,6 +275,65 @@ const parseGremlinPredicate = (
   // Plain value — equality
   return { field: prop, operator: '=', value: parseGremlinLiteral(rawValue) } as DefaultRuleType;
 };
+
+/** Builds the rule for a predicate function and its parsed arguments. */
+const parseGremlinArgs = (
+  prop: string,
+  predName: string,
+  parsedArgs: unknown[]
+): DefaultRuleType | null => {
+  switch (predName) {
+    case 'gt':
+      return { field: prop, operator: '>', value: parsedArgs[0] } as DefaultRuleType;
+    case 'lt':
+      return { field: prop, operator: '<', value: parsedArgs[0] } as DefaultRuleType;
+    case 'gte':
+      return { field: prop, operator: '>=', value: parsedArgs[0] } as DefaultRuleType;
+    case 'lte':
+      return { field: prop, operator: '<=', value: parsedArgs[0] } as DefaultRuleType;
+    case 'neq':
+      return { field: prop, operator: '!=', value: parsedArgs[0] } as DefaultRuleType;
+    case 'within':
+      return { field: prop, operator: 'in', value: parsedArgs } as DefaultRuleType;
+    case 'without':
+      return { field: prop, operator: 'notIn', value: parsedArgs } as DefaultRuleType;
+    case 'between':
+      return {
+        field: prop,
+        operator: 'between',
+        value: parsedArgs,
+      } as DefaultRuleType;
+    case 'outside':
+      return {
+        field: prop,
+        operator: 'notBetween',
+        value: parsedArgs,
+      } as DefaultRuleType;
+    case 'containing':
+      return { field: prop, operator: 'contains', value: parsedArgs[0] } as DefaultRuleType;
+    case 'notContaining':
+      return { field: prop, operator: 'doesNotContain', value: parsedArgs[0] } as DefaultRuleType;
+    case 'startingWith':
+      return { field: prop, operator: 'beginsWith', value: parsedArgs[0] } as DefaultRuleType;
+    case 'notStartingWith':
+      return {
+        field: prop,
+        operator: 'doesNotBeginWith',
+        value: parsedArgs[0],
+      } as DefaultRuleType;
+    case 'endingWith':
+      return { field: prop, operator: 'endsWith', value: parsedArgs[0] } as DefaultRuleType;
+    case 'notEndingWith':
+      return { field: prop, operator: 'doesNotEndWith', value: parsedArgs[0] } as DefaultRuleType;
+    default:
+      return null;
+  }
+};
+
+/** Tests for a bare property name, as `formatQuery` writes `valueSource: "field"` values. */
+const isGremlinFieldRef = (raw: string) =>
+  /^[a-zA-Z_]\w*(?:\.[a-zA-Z_]\w*)*$/.test(raw) &&
+  !/^(?:true|false|null|NaN|Infinity|__)$/.test(raw);
 
 /** Parses a number w/ optional type suffix (e.g. `30L`, `1.5d`); `NaN` if invalid. */
 const parseGremlinNumber = (raw: string) =>

@@ -103,6 +103,13 @@ export interface ParseMongoDbOptions extends ParserCommonOptions {
   ) => ExpressionNode | null;
 }
 
+/** Reads `["$field", "$other"]`, the operands of a field-to-field comparison. */
+const fieldPair = (v: unknown): [string, string] | null => {
+  if (!Array.isArray(v) || v.length !== 2) return null;
+  const [l, r] = v.map(operand => mongoDbFieldRef(operand));
+  return l && r && !l.startsWith('$') && !r.startsWith('$') ? [l, r] : null;
+};
+
 const emptyRuleGroup: DefaultRuleGroupType = { combinator: 'and', rules: [] };
 
 // `{}`, `{$expr:true}` (formatter's empty-group output), or `$and` of only those
@@ -364,6 +371,22 @@ function parseMongoDB(
     return false;
   }
 
+  /** `between`/`notBetween` with field bounds, from two comparisons on the same field. */
+  function processFieldBounds(
+    operator: 'between' | 'notBetween',
+    lower: unknown,
+    upper: unknown
+  ): DefaultRuleType | false | undefined {
+    const from = fieldPair(lower);
+    const to = fieldPair(upper);
+    if (!from || !to || from[0] !== to[0]) return undefined;
+    const field = from[0];
+    const bounds = [from[1], to[1]];
+    if (!bounds.every(b => fieldIsValid(field, operator, b))) return false;
+    const value = listsAsArrays ? bounds : joinWith(bounds, ',');
+    return { field, operator, value, valueSource: 'field' };
+  }
+
   function processMongoDbQueryObjectKey(
     key: string,
     // oxlint-disable-next-line typescript/no-explicit-any
@@ -416,6 +439,11 @@ function parseMongoDB(
     } else if (key === '$or') {
       if (!Array.isArray(keyValue) || keyValue.length === 0 || !keyValue.every(v => isPojo(v))) {
         return false;
+      }
+
+      if (keyValue.length === 2 && keyValue.every(kv => objectKeys(kv).length === 1)) {
+        const rule = processFieldBounds('notBetween', keyValue[0].$lt, keyValue[1].$gt);
+        if (rule !== undefined) return rule;
       }
 
       // Check if this should result in "notBetween"
@@ -527,6 +555,13 @@ function parseMongoDB(
         }
         return processMongoDbQueryBooleanOperator(field, op, keyValue[op][1]);
       }
+    } else if (key in mongoDbExprComparisonMap && fieldPair(keyValue)) {
+      // `formatQuery` writes field comparisons without an `$expr` wrapper
+      const [name, other] = fieldPair(keyValue)!;
+      const operator = mongoDbExprComparisonMap[key];
+      return fieldIsValid(name, operator, other)
+        ? { field: name, operator, value: other, valueSource: 'field' }
+        : false;
     } else if (/^[^$]/.test(key)) {
       field = key;
 
@@ -620,6 +655,13 @@ function parseMongoDB(
     // oxlint-disable-next-line typescript/no-explicit-any
     mongoDbQueryObject: Record<string, any>
   ): DefaultRuleGroupType | DefaultRuleType | false {
+    // `{ $gte: ["$f", "$a"], $lte: ["$f", "$b"] }` → between
+    if (objectKeys(mongoDbQueryObject).length === 2) {
+      const { $gte, $lte } = mongoDbQueryObject;
+      const rule = processFieldBounds('between', $gte, $lte);
+      if (rule !== undefined) return rule;
+    }
+
     const rules = objectKeys(mongoDbQueryObject)
       .map(k => processMongoDbQueryObjectKey(k, mongoDbQueryObject[k]))
       .filter(Boolean) as DefaultRuleGroupType[];

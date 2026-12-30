@@ -98,10 +98,8 @@ describe('parseGremlin', () => {
       "__.out('knows')",
       "'b', 1",
       '1 + 2',
-      'limit',
       '[1, 2]',
       '1.2.3d',
-      'P.gt(limit)',
       'within(1, limit)',
     ]) {
       expect(parseGremlin(`.has('a', ${value}).has('c', 3)`).rules).toEqual([
@@ -298,7 +296,7 @@ describe('compound steps', () => {
       "not(__.has('a', 1).has('b', unknown(2)))",
       "or(__.has('a', 1), __.has('b', gt(1).and(lt(5))))",
       "or(__.has('a', 1), __.has('b', 1 + 2))",
-      "not(__.has('a', P.gt(limit)))",
+      "not(__.has('a', P.gt(1 + 2)))",
       "or(__.has('a', 1), __.identity().has('b', 2))",
       "not(__.has('a', 1).or().has('b', 2))",
       "not(__.has('a', 1).and().has('b', 2))",
@@ -436,5 +434,33 @@ describe('escape sequences', () => {
     const start = performance.now();
     parseGremlin(`.has('a',${'\n'.repeat(100_000)}x`);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe('field comparisons', () => {
+  const rules = (input: string) => parseGremlin(input).rules;
+
+  it('reads bare names as fields', () => {
+    expect(rules(".has('f1', f2).has('f1', gt(a.f2)).has('f1', between(f2, f3))")).toEqual([
+      { field: 'f1', operator: '=', value: 'f2', valueSource: 'field' },
+      { field: 'f1', operator: '>', value: 'a.f2', valueSource: 'field' },
+      { field: 'f1', operator: 'between', value: ['f2', 'f3'], valueSource: 'field' },
+    ]);
+  });
+
+  it('round-trips field lists and string matches', () => {
+    for (const [operator, value] of [
+      ['in', ['f2', 'f3']],
+      ['contains', 'f2'],
+    ] as const) {
+      const rule = { field: 'f1', operator, value, valueSource: 'field' as const };
+      const gremlin = formatQuery({ combinator: 'and', rules: [rule] }, 'gremlin');
+      expect(rules(gremlin)).toEqual([rule]);
+    }
+  });
+
+  it('ignores mixed arguments and anonymous traversals', () => {
+    expect(rules(".has('f1', within(f2, 'a'))")).toEqual([]);
+    expect(rules(".has('f1', __)")).toEqual([]);
   });
 });

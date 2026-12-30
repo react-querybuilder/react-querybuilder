@@ -391,7 +391,7 @@ class CypherCstParser extends CstParser {
       { ALT: () => this.CONSUME(NullLit) },
       { ALT: () => this.CONSUME(TrueLit) },
       { ALT: () => this.CONSUME(FalseLit) },
-      { ALT: () => this.CONSUME(Identifier) },
+      { ALT: () => this.SUBRULE(this.propertyRef) },
     ]);
   });
 
@@ -452,10 +452,13 @@ const extractLiteral = (literalNode: CstNode): unknown => {
     (children.NumberLiteral as IToken[])?.[0] ??
     (children.NullLit as IToken[])?.[0] ??
     (children.TrueLit as IToken[])?.[0] ??
-    (children.FalseLit as IToken[])?.[0] ??
-    (children.Identifier as IToken[])?.[0];
-  return token ? tokenToValue(token) : '';
+    (children.FalseLit as IToken[])?.[0];
+  if (token) return tokenToValue(token);
+  return isFieldRef(literalNode) ? extractPropertyRef((children.propertyRef as CstNode[])[0]) : '';
 };
+
+/** A bare or dotted name in value position refers to a variable or property. */
+const isFieldRef = (literalNode: CstNode): boolean => !!literalNode.children.propertyRef;
 
 /** Builds a dotted property reference string from a propertyRef CST node. */
 const propNameImage = (node: CstNode): string =>
@@ -467,9 +470,10 @@ const extractPropertyRef = (node: CstNode): string =>
     .join('.');
 
 /** Extracts list items from a listLiteral CST node. */
-const extractList = (node: CstNode): unknown[] => {
+const extractList = (node: CstNode): { value: unknown[]; valueSource?: 'field' } => {
   const items = (node.children.items as CstNode[] | undefined) ?? [];
-  return items.map(extractLiteral);
+  const value = items.map(extractLiteral);
+  return items.length > 0 && items.every(isFieldRef) ? { value, valueSource: 'field' } : { value };
 };
 
 type RuleOrGroup = DefaultRuleType | DefaultRuleGroupType;
@@ -514,12 +518,33 @@ const visitAndExpression = (node: CstNode): RuleOrGroup[] => {
       !('rules' in next[0]) &&
       !reversedLTE.has(next[0]) &&
       next[0].operator === '<=' &&
-      next[0].field === prev.field
+      next[0].field === prev.field &&
+      !next[0].valueSource
     ) {
       rules[rules.length - 1] = {
         ...prev,
         operator: 'between',
         value: [prev.value, next[0].value],
+      };
+      continue;
+    }
+    // `a <= f AND f <= b` where all three are fields → between
+    if (
+      next.length === 1 &&
+      prev &&
+      !('rules' in prev) &&
+      !('rules' in next[0]) &&
+      prev.operator === '<=' &&
+      prev.valueSource === 'field' &&
+      next[0].operator === '<=' &&
+      next[0].valueSource === 'field' &&
+      next[0].field === prev.value
+    ) {
+      rules[rules.length - 1] = {
+        field: next[0].field,
+        operator: 'between',
+        value: [prev.field, next[0].value],
+        valueSource: 'field',
       };
       continue;
     }
@@ -596,13 +621,10 @@ const visitCondition = (cond: CstNode): DefaultRuleType => {
     return { field, operator: 'notNull', value: null } as DefaultRuleType;
   }
 
-  if (node.children.In) {
+  if (node.children.In || node.children.NotIn) {
     const list = extractList((node.children.list as CstNode[])[0]);
-    return { field, operator: 'in', value: list } as DefaultRuleType;
-  }
-  if (node.children.NotIn) {
-    const list = extractList((node.children.list as CstNode[])[0]);
-    return { field, operator: 'notIn', value: list } as DefaultRuleType;
+    const operator = node.children.In ? 'in' : 'notIn';
+    return { field, operator, ...list } as DefaultRuleType;
   }
 
   const valueNode = (node.children.value as CstNode[] | undefined)?.[0];
@@ -617,18 +639,26 @@ const visitCondition = (cond: CstNode): DefaultRuleType => {
   }
 
   const value = valueNode ? extractLiteral(valueNode) : null;
+  const valueSource = valueNode && isFieldRef(valueNode) ? ('field' as const) : undefined;
+  const operator = node.children.NotEqual
+    ? '!='
+    : node.children.Less
+      ? '<'
+      : node.children.Greater
+        ? '>'
+        : node.children.LessEqual
+          ? '<='
+          : node.children.GreaterEqual
+            ? '>='
+            : node.children.Contains
+              ? 'contains'
+              : node.children.StartsWith
+                ? 'beginsWith'
+                : node.children.EndsWith
+                  ? 'endsWith'
+                  : '=';
 
-  if (node.children.Equal) return { field, operator: '=', value } as DefaultRuleType;
-  if (node.children.NotEqual) return { field, operator: '!=', value } as DefaultRuleType;
-  if (node.children.Less) return { field, operator: '<', value } as DefaultRuleType;
-  if (node.children.Greater) return { field, operator: '>', value } as DefaultRuleType;
-  if (node.children.LessEqual) return { field, operator: '<=', value } as DefaultRuleType;
-  if (node.children.GreaterEqual) return { field, operator: '>=', value } as DefaultRuleType;
-  if (node.children.Contains) return { field, operator: 'contains', value } as DefaultRuleType;
-  if (node.children.StartsWith) return { field, operator: 'beginsWith', value } as DefaultRuleType;
-  if (node.children.EndsWith) return { field, operator: 'endsWith', value } as DefaultRuleType;
-
-  return { field, operator: '=', value } as DefaultRuleType;
+  return { field, operator, value, ...(valueSource && { valueSource }) } as DefaultRuleType;
 };
 
 /**

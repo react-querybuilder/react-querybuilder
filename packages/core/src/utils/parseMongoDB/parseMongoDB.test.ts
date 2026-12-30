@@ -653,3 +653,34 @@ it('decodes line terminators in string-match patterns', () => {
     { field: 'f', operator: 'endsWith', value: 'a\nb' },
   ]);
 });
+
+describe('field comparisons without $expr', () => {
+  it('round-trips formatQuery output', () => {
+    for (const operator of ['=', '!=', '<', '<=', '>', '>=', 'between', 'notBetween']) {
+      const value = operator.endsWith('etween') ? 'f2,f3' : 'f2';
+      const rule = { field: 'f1', operator, value, valueSource: 'field' as const };
+      const mongo = formatQuery({ combinator: 'and', rules: [rule] }, 'mongodb_query');
+      expect(parseMongoDB(mongo).rules).toEqual([rule]);
+    }
+  });
+
+  it('returns arrays with listsAsArrays', () => {
+    expect(
+      parseMongoDB({ $gte: ['$f1', '$f2'], $lte: ['$f1', '$f3'] }, { listsAsArrays: true }).rules
+    ).toEqual([{ field: 'f1', operator: 'between', value: ['f2', 'f3'], valueSource: 'field' }]);
+  });
+
+  it('keeps bounds on different fields apart', () => {
+    expect(parseMongoDB({ $gte: ['$f1', '$f2'], $lte: ['$f4', '$f3'] }).rules).toHaveLength(2);
+  });
+
+  it('ignores literals, variables and disallowed fields', () => {
+    expect(parseMongoDB({ $eq: ['$f1', 1] }).rules).toEqual([]);
+    expect(parseMongoDB({ $eq: ['$$ROOT', '$f1'] }).rules).toEqual([]);
+    const fields = [{ name: 'f1', label: 'f1', valueSources: ['value', 'field'] as ValueSources }];
+    expect(parseMongoDB({ $eq: ['$f1', '$nope'] }, { fields }).rules).toEqual([]);
+    expect(parseMongoDB({ $gte: ['$f1', '$a'], $lte: ['$f1', '$b'] }, { fields }).rules).toEqual(
+      []
+    );
+  });
+});

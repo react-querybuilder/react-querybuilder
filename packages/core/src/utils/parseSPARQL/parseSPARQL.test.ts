@@ -287,7 +287,13 @@ describe('parseSPARQL', () => {
     const query: RuleGroupType = {
       combinator: 'and',
       rules: [
-        ...value.map(v => ({ field: '?a', operator: '=', value: v })),
+        ...value.map(v => ({
+          field: '?a',
+          operator: '=',
+          value: v,
+          // A bare variable is a field reference
+          ...(v === '?b' && { valueSource: 'field' as const }),
+        })),
         { field: '?a', operator: 'in', value },
         { field: '<http://x/y>', operator: 'notIn', value },
       ],
@@ -479,6 +485,31 @@ describe('regex', () => {
     expect(parseSPARQL('REGEX(?f, "a.c", "x") && !REGEX(?g, "b")').rules).toEqual([
       { field: '?f', operator: 'contains', value: 'a.c' },
       { field: '?g', operator: 'doesNotContain', value: 'b' },
+    ]);
+  });
+});
+
+describe('field comparisons', () => {
+  const rules = (input: string) => parseSPARQL(input).rules;
+
+  it('marks variables in value position as fields', () => {
+    expect(rules('?f1 = ?f2 && ?f1 IN (?f2, ?f3) && CONTAINS(?f1, ?f2)')).toEqual([
+      { field: '?f1', operator: '=', value: '?f2', valueSource: 'field' },
+      { field: '?f1', operator: 'in', value: ['?f2', '?f3'], valueSource: 'field' },
+      { field: '?f1', operator: 'contains', value: '?f2', valueSource: 'field' },
+    ]);
+  });
+
+  it('treats IRIs as constants on either side', () => {
+    expect(rules('?f1 = <urn:a> && <urn:a> = ?f1')).toEqual([
+      { field: '?f1', operator: '=', value: '<urn:a>' },
+      { field: '?f1', operator: '=', value: '<urn:a>' },
+    ]);
+  });
+
+  it('leaves lists that mix variables and constants as values', () => {
+    expect(rules('?f1 IN (?f2, "a")')).toEqual([
+      { field: '?f1', operator: 'in', value: ['?f2', 'a'] },
     ]);
   });
 });

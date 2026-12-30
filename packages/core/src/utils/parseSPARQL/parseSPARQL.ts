@@ -137,6 +137,13 @@ type TraqulaOperand = TraqulaTerm | TraqulaExpression;
 const isFieldTerm = (term: TraqulaOperand): boolean =>
   term.type === 'term' && (term.subType === 'variable' || term.subType === 'namedNode');
 
+/** Only variables are field references on the value side; IRIs there are constants. */
+const isVariable = (term: TraqulaOperand): boolean => term.subType === 'variable';
+
+/** `valueSource` for a rule whose value comes from these terms. */
+const fieldSource = (...terms: TraqulaOperand[]): { valueSource?: 'field' } =>
+  terms.length > 0 && terms.every(isVariable) ? { valueSource: 'field' } : {};
+
 /** Serializes a variable or IRI term as it would appear in a query. */
 const termToString = (term: TraqulaOperand): string => {
   if (term.subType === 'variable') return `?${term.value}`;
@@ -308,8 +315,12 @@ const visitFilter = (
       }
     }
 
-    // Literal-on-left comparison (`20 < ?age` → `?age > 20`)
-    if (op in flippedOperators && args[0].subType === 'literal' && isFieldTerm(args[1])) {
+    // Constant-on-left comparison (`20 < ?age` → `?age > 20`)
+    if (
+      op in flippedOperators &&
+      (args[0].subType === 'literal' || (args[0].subType === 'namedNode' && isVariable(args[1]))) &&
+      isFieldTerm(args[1])
+    ) {
       const flipped = { ...expr, operator: flippedOperators[op], args: [args[1], args[0]] };
       return visitFilter(flipped, out);
     }
@@ -322,7 +333,12 @@ const visitFilter = (
     // Comparison operators
     if (op in flippedOperators) {
       const field = termToString(args[0]);
-      out.push({ field, operator: op, value: termToLiteralValue(args[1]) } as DefaultRuleType);
+      out.push({
+        field,
+        operator: op,
+        value: termToLiteralValue(args[1]),
+        ...fieldSource(args[1]),
+      } as DefaultRuleType);
       return true;
     }
 
@@ -333,6 +349,7 @@ const visitFilter = (
         field: termToString(fieldTerm),
         operator: op === 'in' ? 'in' : 'notIn',
         value: list.map(item => termToLiteralValue(item)),
+        ...fieldSource(...list),
       } as DefaultRuleType);
       return true;
     }
@@ -348,13 +365,15 @@ const visitFilter = (
     if (op === 'contains' && args.length === 2) {
       const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: 'contains', value } as DefaultRuleType);
+      const source = fieldSource(args[1]);
+      out.push({ field, operator: 'contains', value, ...source } as DefaultRuleType);
       return true;
     }
     if (op === 'strstarts' && args.length === 2) {
       const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: 'beginsWith', value } as DefaultRuleType);
+      const source = fieldSource(args[1]);
+      out.push({ field, operator: 'beginsWith', value, ...source } as DefaultRuleType);
       return true;
     }
     // REGEX(?f, "pattern"[, "flags"])
@@ -383,7 +402,8 @@ const visitFilter = (
     if (op === 'strends' && args.length === 2) {
       const field = termToString(args[0]);
       const value = termToLiteralValue(args[1]);
-      out.push({ field, operator: 'endsWith', value } as DefaultRuleType);
+      const source = fieldSource(args[1]);
+      out.push({ field, operator: 'endsWith', value, ...source } as DefaultRuleType);
       return true;
     }
   }

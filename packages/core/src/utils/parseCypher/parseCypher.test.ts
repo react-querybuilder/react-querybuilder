@@ -1,4 +1,4 @@
-import type { DefaultRuleGroupType, DefaultRuleType } from '../../types';
+import type { DefaultRuleGroupType, DefaultRuleType, ValueSources } from '../../types';
 import { formatQuery } from '../formatQuery';
 import { parseCypher, parseGQL } from './parseCypher';
 
@@ -371,4 +371,49 @@ it('decodes escape sequences in patterns', () => {
   expect(parseCypher(String.raw`f =~ 'a\nb\\d\q'`).rules).toEqual([
     { field: 'f', operator: 'contains', value: 'a\nb\\dq' },
   ]);
+});
+
+describe('field comparisons', () => {
+  const rules = (input: string) => parseCypher(input).rules;
+
+  it('reads a name in value position as a field', () => {
+    expect(rules('f1 = f2 AND a.x <> a.y AND f1 CONTAINS f2')).toEqual([
+      { field: 'f1', operator: '=', value: 'f2', valueSource: 'field' },
+      { field: 'a.x', operator: '!=', value: 'a.y', valueSource: 'field' },
+      { field: 'f1', operator: 'contains', value: 'f2', valueSource: 'field' },
+    ]);
+  });
+
+  it('reads lists of names as fields, but not mixed lists', () => {
+    expect(rules("f1 IN [f2, f3] AND NOT f1 IN [f2] AND f1 IN [f2, 'a']")).toEqual([
+      { field: 'f1', operator: 'in', value: ['f2', 'f3'], valueSource: 'field' },
+      { field: 'f1', operator: 'notIn', value: ['f2'], valueSource: 'field' },
+      { field: 'f1', operator: 'in', value: ['f2', 'a'] },
+    ]);
+  });
+
+  it('round-trips between and notBetween', () => {
+    for (const operator of ['between', 'notBetween']) {
+      const rule = { field: 'f1', operator, value: ['f2', 'f3'], valueSource: 'field' as const };
+      const cypher = formatQuery({ combinator: 'and', rules: [rule] }, 'cypher');
+      expect(rules(cypher)).toEqual([rule]);
+    }
+  });
+
+  it('keeps mixed field and literal bounds as two rules', () => {
+    expect(rules('f2 <= f1 AND f1 <= 5')).toHaveLength(2);
+    expect(rules('1 <= f1 AND f1 <= f3')).toHaveLength(2);
+  });
+
+  it('drops comparisons with fields that are not allowed', () => {
+    const fields = [
+      { name: 'f1', label: 'f1', valueSources: ['value', 'field'] as ValueSources },
+      { name: 'f2', label: 'f2' },
+    ];
+    expect(parseCypher('f1 = f2', { fields }).rules).toHaveLength(1);
+    expect(parseCypher('f1 = nope', { fields }).rules).toEqual([]);
+    expect(parseCypher('f1 IN [f2, nope]', { fields }).rules).toEqual([]);
+    expect(parseCypher('f2 = f1', { fields }).rules).toEqual([]);
+    expect(parseCypher('(f1 = x OR f1 = y) AND f1 = f2', { fields }).rules).toHaveLength(1);
+  });
 });

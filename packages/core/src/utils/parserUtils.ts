@@ -8,6 +8,7 @@ import type {
   ValueSources,
 } from '../types';
 import type { ParserCommonOptions } from '../types/import';
+import { toArray } from './arrayUtils';
 import { filterFieldsByComparator } from './filterFieldsByComparator';
 import { getValueSourcesUtil } from './getValueSourcesUtil';
 import { isRuleGroup } from './isRuleGroup';
@@ -117,14 +118,20 @@ export const filterRulesByFields = (
         const kept = walk(r.rules);
         return kept.length > 0 ? [{ ...r, rules: kept }] : [];
       }
-      return fieldIsValidUtil({
+      const params = {
         fieldName: r.field,
         fieldsFlat,
         operator: r.operator,
         getValueSources,
-      })
-        ? [r]
-        : [];
+      };
+      // Field comparisons also need every referenced field to be allowed
+      const valid =
+        r.valueSource === 'field'
+          ? toArray(r.value).every(v =>
+              fieldIsValidUtil({ ...params, subordinateFieldName: `${v}` })
+            )
+          : fieldIsValidUtil(params);
+      return valid ? [r] : [];
     });
   return walk(rules);
 };

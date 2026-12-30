@@ -73,8 +73,10 @@ const normalizeRule = (rule: RuleType, eq: Equivalences): RuleOrGroup => {
   const r: RuleType = { ...rule };
   if (eq.variablePrefix) {
     r.field = r.field.replace(/^\?/, '');
-    if (r.valueSource === 'field' && typeof r.value === 'string')
-      r.value = r.value.replace(/^\?/, '');
+    if (r.valueSource === 'field') {
+      const strip = (v: unknown) => (typeof v === 'string' ? v.replace(/^\?/, '') : v);
+      r.value = Array.isArray(r.value) ? r.value.map(strip) : strip(r.value);
+    }
   }
   if (eq.regexSource && /^(?:matches|doesNotMatch)$/.test(r.operator)) {
     r.value = new RegExp(r.value).source;
@@ -273,7 +275,6 @@ const cypherLossy: LossyEntry[] = [
     'Non-finite numbers are exported as identifiers, which the parser imports as strings or rejects',
     cases([...comparisons, 'contains'], nonFinite),
   ],
-  ['The parser does not set `valueSource` for identifiers', fieldComparisons],
   [
     'The parser rejects the `(1 = 1)` that replaces an empty group, and with it the whole query',
     ['empty nested group', 'empty negated nested group'],
@@ -322,7 +323,10 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     ['Comparison with `null` is a null check', cases(['=', '!='], ['null'])],
     ['`undefined` is ignored by the parser', ['= undefined']],
     ['bigints are exported as numbers', roundedBigints[1]],
-    ['The parser does not support field comparisons', fieldComparisons],
+    [
+      'The parser does not support `$where`, used for string-match and list field comparisons',
+      fieldComparisons.filter(n => !/^(?:=|!=|<|between|notBetween) /.test(n)),
+    ],
     ['Match modes are imported as dotted fields or not at all', matchModes],
     [
       'Patterns without regex syntax are exported the same as "contains"',
@@ -415,7 +419,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
       '`null` and `undefined` are exported as empty strings',
       cases([...comparisons, 'contains'], nullish),
     ],
-    ['The parser does not set `valueSource` for variables', fieldComparisons],
   ],
   gremlin: [
     skippedLists,
@@ -427,7 +430,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     ['`undefined` is exported as `null`', cases([...comparisons, 'contains'], ['undefined'])],
     ['The parser rounds integers outside the safe range', ['contains unsafe bigint']],
     ['The parser ignores `NaN`', cases([...comparisons, 'contains'], ['NaN'])],
-    ['The parser does not support field comparisons', fieldComparisons],
   ],
 };
 
