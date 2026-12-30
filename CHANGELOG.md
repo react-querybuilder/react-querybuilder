@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
+- [#1185] `parseGremlin` fixes:
+  - `\n`, `\r`, `\t`, `\b`, `\f`, and `\uXXXX` are decoded. Previously only the backslash was removed (e.g. `\n` became `n`). Line continuations (a backslash before a line break) are removed, and other unknown escape sequences still lose their backslash.
+  - Strings containing unescaped line terminators no longer cause the rule to be ignored.
+- [#1185] `parseCypher`/`parseGQL` decode the same escape sequences in `=~` patterns.
+- [#1185] `parseJSONata`, `parseSpEL`, and `parseMongoDB` decode line terminators in patterns imported as `beginsWith`, `endsWith`, and similar operators. Previously they were imported as escape sequences (e.g. a backslash followed by `n`).
+- [#1185] `@react-querybuilder/expr`: string values within expressions are always escaped. Previously, quotes were not escaped in rules with `valueSource` "expression" or "parameter" for several formats, including "sql", "sequelize", "cel", "spel", "cypher", "gql", "sparql", "jsonata", and "natural_language", so a value could break out of its string literal. The "cel" and "sparql" formats also escape newlines.
+- [#1185] `@react-querybuilder/datetime`: values of `olderThanDuration` and `withinDuration` rules are escaped in the "sparql", "cypher", and "gql" formats. Previously a value could break out of its string literal.
+- [#1185] `formatQuery` escapes array values that are exported as a single string, such as `value: ["it's"]` with the "=" operator, in the "sql", "cel", "spel", "cypher", "gql", "gremlin", "jsonata", and "natural_language" formats. Previously a value could break out of its string literal.
+- [#1185] `formatQuery` escapes parameter names (`valueSource: "parameter"`) in formats that export them as string literals: "cypher", "gql", "gremlin", "sparql", "jsonata", and "natural_language".
 - [#1184] `@react-querybuilder/dnd` fixes:
   - With `updateWhileDragging`, moving over several targets in one drag no longer drops the item in the wrong place, and returning it to its original position restores the original query.
   - With `updateWhileDragging`, dragging no longer affects other query builders within the same `QueryBuilderDnD`. Dropping on a different query builder cancels the drag.
@@ -2836,6 +2846,7 @@ _TL;DR: These are probably not breaking changes._
 [#1181]: https://github.com/react-querybuilder/react-querybuilder/pull/1181
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
+[#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
 
 <!-- #endregion -->
 

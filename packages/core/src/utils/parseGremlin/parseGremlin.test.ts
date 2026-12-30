@@ -352,3 +352,55 @@ describe('compound steps', () => {
     }
   });
 });
+
+describe('escape sequences', () => {
+  const value = (literal: string) =>
+    (parseGremlin(`.has('f', ${literal})`).rules[0] as DefaultRuleType)?.value;
+
+  it('decodes escape sequences', () => {
+    expect(value(String.raw`'a\nb\rc\td\be\ff'`)).toBe('a\nb\rc\td\be\ff');
+    expect(value(String.raw`"a\nb"`)).toBe('a\nb');
+    expect(value(String.raw`'\u00e9\uD83D\uDE00'`)).toBe('é😀');
+    expect(value(String.raw`'a\\nb'`)).toBe(String.raw`a\nb`);
+    expect(value(String.raw`'a\\\nb'`)).toBe('a\\\nb');
+    expect(value(String.raw`'\'\"\\'`)).toBe(`'"\\`);
+  });
+
+  it('drops the backslash from unknown escape sequences', () => {
+    expect(value(String.raw`'a\qb\u12'`)).toBe('aqbu12');
+  });
+
+  it('decodes escape sequences in property names and patterns', () => {
+    const steps = String.raw`.has('a\nb').hasNot('c\nd').has('e\nf', regex('g\nh\\d'))`;
+    expect(parseGremlin(steps, { parseRegex: true }).rules).toEqual([
+      { field: 'a\nb', operator: 'notNull', value: null },
+      { field: 'c\nd', operator: 'null', value: null },
+      { field: 'e\nf', operator: 'matches', value: 'g\nh\\d' },
+    ]);
+  });
+
+  it('accepts raw line terminators', () => {
+    for (const c of ['\n', '\r', '\r\n', '\u2028', '\u2029', '\\\\\n']) {
+      const expected = `a${c.replace('\\\\', '\\')}b`;
+      expect(value(`'a${c}b'`)).toBe(expected);
+      expect(value(`neq('a${c}b')`)).toBe(expected);
+      expect(value(`regex('a${c}b')`)).toBe(expected);
+    }
+  });
+
+  it('ignores steps with blank arguments', () => {
+    for (const s of [' ', '\n', 'gt( )', 'gt(\n)', 'within(\n)']) {
+      expect(parseGremlin(`.has('a',${s})`).rules).toEqual([]);
+    }
+  });
+
+  it('removes line continuations', () => {
+    expect(value("'a\\\nb\\\r\nc\\\rd'")).toBe('abcd');
+  });
+
+  it('parses unclosed steps in linear time', () => {
+    const start = performance.now();
+    parseGremlin(`.has('a',${'\n'.repeat(100_000)}x`);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+});

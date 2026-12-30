@@ -309,3 +309,24 @@ it('drops invalid IC rules w/ their preceding combinator before grouping', () =>
     `.or(__.has('a', 'x'), __.and(__.has('b', 'y'), __.has('c', 'z')))`
   );
 });
+
+it('escapes newlines in string literals', () => {
+  const fq = (operator: string, value: unknown, field = 'f') =>
+    formatQuery({ combinator: 'and', rules: [{ field, operator, value }] }, 'gremlin');
+  expect(fq('=', 'a\nb\rc\r\nd')).toBe(String.raw`.has('f', 'a\nb\rc\r\nd')`);
+  expect(fq('contains', 'a\nb')).toBe(String.raw`.has('f', containing('a\nb'))`);
+  expect(fq('in', ['a\nb', 'c'])).toBe(String.raw`.has('f', within('a\nb', 'c'))`);
+  expect(fq('matches', 'a\nb')).toBe(String.raw`.has('f', regex('a\nb'))`);
+  expect(fq('=', 'x', "f\n'g")).toBe(String.raw`.has('f\n\'g', 'x')`);
+  // Backslash + n stays distinct
+  expect(fq('=', String.raw`a\nb`)).toBe(String.raw`.has('f', 'a\\nb')`);
+});
+
+it('escapes newlines regardless of escapeQuotes', () => {
+  expect(
+    defaultRuleProcessorGremlin(
+      { field: 'f', operator: '=', value: "a\n'b" },
+      { escapeQuotes: false }
+    )
+  ).toBe(String.raw`.has('f', 'a\n'b')`);
+});

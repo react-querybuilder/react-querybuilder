@@ -604,3 +604,24 @@ it('round-trips formatQuery "jsonata" matches output', () => {
     }
   }
 });
+
+it('decodes line terminators in string-match patterns', () => {
+  for (const operator of [
+    'beginsWith',
+    'endsWith',
+    'doesNotBeginWith',
+    'doesNotEndWith',
+  ] as const) {
+    for (const value of ['a\nb', 'a\rb', 'a\r\nb', 'a\u2028b', 'a\u2029b', String.raw`a\nb`]) {
+      const query = wrapRule({ field: 'f1', operator, value });
+      expect(parseJSONata(formatQuery(query, 'jsonata'))).toEqual(query);
+    }
+  }
+  expect(parseJSONata(String.raw`$contains(f1, /^a\nb/)`)).toEqual(
+    wrapRule({ field: 'f1', operator: 'beginsWith', value: 'a\nb' })
+  );
+  // Actual regex syntax is kept as is
+  expect(parseJSONata(String.raw`$contains(f1, /^a\n\d/)`)).toEqual(
+    wrapRule({ field: 'f1', operator: 'beginsWith', value: String.raw`a\n\d` })
+  );
+});

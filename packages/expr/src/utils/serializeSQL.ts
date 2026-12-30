@@ -30,7 +30,8 @@ export const serializeSQL = (
     const parseNumbers = isNumericLeaf(node) || options.parseNumbers;
     return defaultValueProcessorByRule(
       { field: '', operator: '=', value: node.value },
-      { ...options, parseNumbers }
+      // `escapeQuotes` is `false` for rules with `valueSource: "expression"`
+      { ...options, parseNumbers, escapeQuotes: true }
     );
   }
   const serializer = serializers[node.fn];

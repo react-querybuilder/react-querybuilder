@@ -683,3 +683,12 @@ it('rejects matches on invalid field', () => {
     parseSpEL(`f matches '.*(?:a).*'`, { parseRegex: true, fields: [{ name: 'g', label: 'G' }] })
   ).toEqual({ combinator: 'and', rules: [] });
 });
+
+it('decodes line terminators in string-match patterns', () => {
+  expect(parseSpEL(String.raw`f matches '^a\nb.*'`).rules).toEqual([
+    { field: 'f', operator: 'beginsWith', value: 'a\nb' },
+  ]);
+  expect(parseSpEL(String.raw`f matches '^a\\nb.*'`).rules).toEqual([
+    { field: 'f', operator: 'beginsWith', value: String.raw`a\nb` },
+  ]);
+});

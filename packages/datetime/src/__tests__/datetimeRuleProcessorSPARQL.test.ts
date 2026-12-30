@@ -119,3 +119,16 @@ describe('parameter value source', () => {
     ).toEqual(formatQuery(query, { format: 'sparql', fields }));
   });
 });
+
+test('escapes durations', () => {
+  const apiFns = dateLibraryFunctions.find(([name]) => name === 'date-fns')![1];
+  const fq = (operator: string) =>
+    formatQuery(
+      { combinator: 'and', rules: [{ field: 'birthdate', operator, value: 'P1D"\\\n\r' }] },
+      { format: 'sparql', fields, ruleProcessor: getDatetimeRuleProcessorSPARQL(apiFns) }
+    );
+  expect(fq('olderThanDuration')).toBe(
+    String.raw`NOW() - ?birthdate > "P1D\"\\\n\r"^^xsd:duration`
+  );
+  expect(fq('withinDuration')).toBe(String.raw`NOW() - ?birthdate <= "P1D\"\\\n\r"^^xsd:duration`);
+});

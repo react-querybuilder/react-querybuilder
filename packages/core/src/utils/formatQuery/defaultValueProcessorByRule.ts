@@ -19,8 +19,8 @@ const escapeStringValueQuotes = (
   escapeQuotes?: boolean,
   preset?: string
 ) =>
-  escapeQuotes && typeof v === 'string'
-    ? (preset === 'mysql' ? v.replaceAll('\\', '\\\\') : v).replaceAll(
+  escapeQuotes
+    ? (preset === 'mysql' ? `${v}`.replaceAll('\\', '\\\\') : `${v}`).replaceAll(
         `${quoteChar}`,
         `${quoteChar}${quoteChar}`
       )
@@ -111,8 +111,8 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
   // again for string literal if `escapeQuotes`. `escapeLikeWildcards` also escapes `%`/`_` (+ `[` for MSSQL).
   const escapeLikeValue = (v: unknown) =>
     escapeValue(
-      typeof v === 'string' && (escapeLikeWildcards || preset === 'mysql')
-        ? v.replaceAll(
+      escapeLikeWildcards || preset === 'mysql'
+        ? `${v}`.replaceAll(
             escapeLikeWildcards ? (preset === 'mssql' ? /[\\%_[]/g : /[\\%_]/g) : /\\/g,
             '\\$&'
           )

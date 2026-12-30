@@ -220,3 +220,13 @@ it('RAG snapshot', () => {
     'tenant == "acme" and doc_type in ["pdf", "html"] and (published >= 1704067200000 and published <= 1735603200000) and (lang == "en" or score >= 0.5)'
   );
 });
+
+it('escapes newlines in string literals', () => {
+  expect(one({ field: 'f', operator: '=', value: 'a\nb\rc' })).toBe(String.raw`f == "a\nb\rc"`);
+  expect(one({ field: 'f', operator: 'contains', value: 'a\nb' })).toBe(
+    String.raw`f like "%a\nb%"`
+  );
+  expect(one({ field: 'f', operator: '=', value: String.raw`a\nb` })).toBe(
+    String.raw`f == "a\\nb"`
+  );
+});

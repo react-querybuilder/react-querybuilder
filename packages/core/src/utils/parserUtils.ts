@@ -80,6 +80,24 @@ export function fieldIsValidUtil(params: {
   return valid;
 }
 
+const stringEscapes = new Map(
+  Object.entries({ b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', "'": "'", '"': '"', '\\': '\\' })
+);
+
+/**
+ * Decodes the body of a string literal (`\n`, `\'`, `\uXXXX`, etc.) in a single pass. Unknown
+ * escapes are passed to `onUnknown`, which keeps them as is by default.
+ */
+export const decodeStringEscapes = (
+  s: string,
+  onUnknown: (escape: string, ch: string) => string = escape => escape
+): string =>
+  s.replaceAll(/\\(?:u([\dA-Fa-f]{4})|(\r\n|[\S\s]))/g, (m, hex: string | undefined, ch: string) =>
+    hex
+      ? String.fromCodePoint(Number.parseInt(hex, 16))
+      : (stringEscapes.get(ch) ?? onUnknown(m, ch))
+  );
+
 type RuleOrGroupNoIC = DefaultRuleType | DefaultRuleGroupType;
 
 /**

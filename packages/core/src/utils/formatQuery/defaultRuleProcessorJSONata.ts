@@ -19,7 +19,7 @@ const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('does
 
 // Backslashes escaped first so they can't consume the following quote/char
 const quote = (v: unknown, escapeQuotes?: boolean) =>
-  `"${typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll('\\', '\\\\').replaceAll(`"`, `\\"`)}"`;
+  `"${escapeQuotes ? `${v}`.replaceAll('\\', '\\\\').replaceAll(`"`, `\\"`) : v}"`;
 
 const negate = (clause: string, neg: boolean) => (neg ? `$not(${clause})` : clause);
 

@@ -7,7 +7,7 @@ import type {
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
 import { isValidRegex } from '../formatQuery/utils';
-import { filterRulesByFields, shouldParseRegex } from '../parserUtils';
+import { decodeStringEscapes, filterRulesByFields, shouldParseRegex } from '../parserUtils';
 
 // ─── Lexer Tokens ────────────────────────────────────────────────────────────
 
@@ -425,29 +425,12 @@ let parserInstance: CypherCstParser | undefined;
 
 // ─── CST Visitor (CST → RuleGroupType) ──────────────────────────────────────
 
-const cypherEscapes: Record<string, string> = {
-  b: '\b',
-  f: '\f',
-  n: '\n',
-  r: '\r',
-  t: '\t',
-  "'": "'",
-  '"': '"',
-  '\\': '\\',
-};
-
-/** Unescapes a Cypher string literal body (`\\`, `\'`, `\n`, `\uXXXX`, etc.); unknown escapes are kept as-is. */
-const unescapeCypherString = (s: string): string =>
-  s.replaceAll(/\\(?:u([\dA-Fa-f]{4})|([\S\s]))/g, (m, hex: string | undefined, ch: string) =>
-    hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : (cypherEscapes[ch] ?? m)
-  );
-
 /** Resolves a literal token to a JS value. */
 const tokenToValue = (token: IToken): unknown => {
   const img = token.image;
   switch (token.tokenType) {
     case StringLiteral:
-      return unescapeCypherString(img.slice(1, -1));
+      return decodeStringEscapes(img.slice(1, -1));
     case NumberLiteral:
       return Number(img);
     case NullLit:
@@ -628,7 +611,7 @@ const visitCondition = (cond: CstNode): DefaultRuleType => {
     // Raw pattern w/ string escapes undone (backslashes are significant)
     const strTok = (valueNode!.children.StringLiteral as IToken[] | undefined)?.[0];
     const value = strTok
-      ? strTok.image.slice(1, -1).replaceAll(/\\(.)/g, '$1')
+      ? decodeStringEscapes(strTok.image.slice(1, -1), (_, ch) => ch)
       : String(extractLiteral(valueNode!));
     return { field, operator: 'matches', value } as DefaultRuleType;
   }

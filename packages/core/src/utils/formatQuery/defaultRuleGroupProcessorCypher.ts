@@ -89,7 +89,8 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
       const processedRule = ruleProcessor(rule, {
         ...options,
         parseNumbers: getParseNumberBoolean(fieldData?.inputType),
-        escapeQuotes: (rule.valueSource ?? 'value') === 'value',
+        // Parameter names are exported as string literals
+        escapeQuotes: rule.valueSource !== 'field',
         fieldData,
       });
 
