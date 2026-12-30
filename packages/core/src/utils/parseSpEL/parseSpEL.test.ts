@@ -245,6 +245,14 @@ it('handles "between" operators', () => {
   expect(parseSpEL('f1 between {f2,f4}', { listsAsArrays: true })).toEqual(
     wrapRule({ field: 'f1', operator: 'between', value: ['f2', 'f4'], valueSource: 'field' })
   );
+  // Wrong number of operands
+  expectParseSpEL(
+    'f1 between {12,14,16} and f2 == 1',
+    wrapRule({ field: 'f2', operator: '=', value: 1 })
+  );
+  expect(parseSpEL('f1 between {12,14,16} and f2 == 1', { independentCombinators: true })).toEqual({
+    rules: [],
+  });
 });
 
 it('handles negative numbers', () => {
@@ -665,6 +673,12 @@ it('ignores things', () => {
     'f1 in ["Test",f2]',
     'f1 in {["f2"]: "v2", "f3": "v3"}',
     'f1 between {f2,14}',
+    'f1 between {}',
+    'f1 between {12}',
+    'f1 between {12,14,16}',
+    'f1 between {f2}',
+    'f1 between {f2,f3,f4}',
+    '!(f1 between {12,14,16})',
   ];
 
   for (const pr of expressionsToIgnore) {
