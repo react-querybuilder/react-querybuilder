@@ -5,6 +5,7 @@ import type {
   OptionGroup,
   RQBJsonLogic,
   RuleGroupType,
+  RuleGroupTypeIC,
   RuleType,
   ValueSources,
 } from '../../types';
@@ -256,10 +257,10 @@ describe('valueSource: "field"', () => {
       rules: [
         { field: 'f1', operator: 'beginsWith', value: 'f2', valueSource: 'field' },
         { field: 'f1', operator: 'endsWith', value: 'f2', valueSource: 'field' },
-        { field: 'f1', operator: 'contains', value: 'f2', valueSource: 'field' },
+        { field: 'f2', operator: 'contains', value: 'f1', valueSource: 'field' },
         { field: 'f1', operator: 'doesNotBeginWith', value: 'f2', valueSource: 'field' },
         { field: 'f1', operator: 'doesNotEndWith', value: 'f2', valueSource: 'field' },
-        { field: 'f1', operator: 'doesNotContain', value: 'f2', valueSource: 'field' },
+        { field: 'f2', operator: 'doesNotContain', value: 'f1', valueSource: 'field' },
       ],
     });
   });
@@ -436,6 +437,331 @@ it.each([
     );
   }
 );
+
+it('validates the second operand as the field for `in` with two fields', () => {
+  const fields: FullField[] = [
+    { name: 'f1', label: 'Field 1', valueSources: ['value'] as ValueSources },
+    { name: 'f2', label: 'Field 2', valueSources: ['field'] as ValueSources },
+  ].map(o => toFullOption(o));
+  expect(parseJsonLogic({ in: [{ var: 'f1' }, { var: 'f2' }] }, { fields })).toEqual({
+    combinator: 'and',
+    rules: [{ field: 'f2', operator: 'contains', value: 'f1', valueSource: 'field' }],
+  });
+  expect(parseJsonLogic({ in: [{ var: 'f2' }, { var: 'f1' }] }, { fields })).toEqual(
+    emptyRuleGroup
+  );
+});
+
+it('returns a group for an outermost double negation', () => {
+  expect(parseJsonLogic({ '!!': { '==': [{ var: 'f1' }, 1] } })).toEqual({
+    combinator: 'and',
+    rules: [{ field: 'f1', operator: '=', value: 1 }],
+  });
+});
+
+describe('negation of negated groups', () => {
+  const rule = { field: 'f1', operator: '=', value: 1 };
+  const eq: RQBJsonLogic = { '==': [{ var: 'f1' }, 1] };
+
+  it.each([
+    ['rule', eq, { combinator: 'and', rules: [rule] }],
+    ['"and" group', { and: [eq, eq] }, { combinator: 'and', rules: [rule, rule] }],
+    ['"or" group', { or: [eq, eq] }, { combinator: 'or', rules: [rule, rule] }],
+    [
+      'exclusive range',
+      { '<': [1, { var: 'f1' }, 5] },
+      {
+        combinator: 'and',
+        rules: [
+          { field: 'f1', operator: '>', value: 1 },
+          { field: 'f1', operator: '<', value: 5 },
+        ],
+      },
+    ],
+  ] as [string, RQBJsonLogic, DefaultRuleGroupType][])(
+    'preserves both negations (%s)',
+    (_, logic, group) => {
+      const once = { ...group, not: true };
+      const twice = { combinator: 'and', rules: [once], not: true };
+      expect(parseJsonLogic({ '!': logic })).toEqual(once);
+      expect(parseJsonLogic({ '!': { '!': logic } })).toEqual(twice);
+      expect(parseJsonLogic({ '!': { '!': { '!': logic } } })).toEqual({
+        combinator: 'and',
+        rules: [twice],
+        not: true,
+      });
+    }
+  );
+
+  it('preserves negation of groups from custom operations', () => {
+    const logic = { '!': { custom: [] } } as unknown as RQBJsonLogic;
+    const group = { combinator: 'and', rules: [rule], not: true };
+    expect(parseJsonLogic(logic, { jsonLogicOperations: { custom: () => group } })).toEqual({
+      combinator: 'and',
+      rules: [group],
+      not: true,
+    });
+    const groupIC: RuleGroupTypeIC = { rules: [rule], not: true };
+    expect(
+      parseJsonLogic(logic, {
+        jsonLogicOperations: { custom: () => groupIC },
+        independentCombinators: true,
+      })
+    ).toEqual({ rules: [groupIC], not: true });
+    expect(parseJsonLogic(logic, { jsonLogicOperations: { custom: () => groupIC } })).toEqual({
+      combinator: 'and',
+      rules: [group],
+      not: true,
+    });
+  });
+
+  it('converts custom groups with independent combinators', () => {
+    const custom = (): RuleGroupTypeIC => ({ rules: [rule, 'or', rule] });
+    const options = { jsonLogicOperations: { custom } };
+    const logic = { custom: [] } as unknown as RQBJsonLogic;
+    const group = { combinator: 'or', rules: [rule, rule] };
+    expect(parseJsonLogic(logic, options)).toEqual(group);
+    expect(parseJsonLogic({ and: [logic] }, options)).toEqual({
+      combinator: 'and',
+      rules: [group],
+    });
+    expect(parseJsonLogic({ '!': { '!': logic } }, options)).toEqual({
+      combinator: 'and',
+      rules: [{ ...group, not: true }],
+      not: true,
+    });
+    expect(parseJsonLogic(logic, { ...options, independentCombinators: true })).toEqual(custom());
+  });
+});
+
+describe('mixed-type lists', () => {
+  const list = ['a', 1, true, 9007199254740993n];
+  const inList = (els: unknown[]) => ({ in: [{ var: 'f1' }, els] }) as unknown as RQBJsonLogic;
+
+  it('imports lists of strings, numbers, bigints, and booleans', () => {
+    const logic: RQBJsonLogic = { and: [inList(list), { '!': inList(list) }] };
+    expect(parseJsonLogic(logic, { listsAsArrays: true })).toEqual({
+      combinator: 'and',
+      rules: [
+        { field: 'f1', operator: 'in', value: list },
+        { field: 'f1', operator: 'notIn', value: list },
+      ],
+    });
+    expect(parseJsonLogic(logic)).toEqual({
+      combinator: 'and',
+      rules: [
+        { field: 'f1', operator: 'in', value: 'a,1,true,9007199254740993' },
+        { field: 'f1', operator: 'notIn', value: 'a,1,true,9007199254740993' },
+      ],
+    });
+  });
+
+  it.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['a field', { var: 'f2' }],
+    ['an operation', { '+': [1, 2] }],
+    ['an array', ['b']],
+  ])('ignores lists containing %s', (_, el) => {
+    for (const listsAsArrays of [true, false]) {
+      expect(parseJsonLogic(inList(['a', el]), { listsAsArrays })).toEqual(emptyRuleGroup);
+      expect(parseJsonLogic({ '!': inList(['a', el]) }, { listsAsArrays })).toEqual(emptyRuleGroup);
+    }
+  });
+});
+
+describe('bigint bounds', () => {
+  const big = 9007199254740993n;
+  const between = (op: '<' | '<=', from: unknown, to: unknown) =>
+    ({ [op]: [from, { var: 'f1' }, to] }) as unknown as RQBJsonLogic;
+
+  it('imports inclusive bounds', () => {
+    const logic: RQBJsonLogic = {
+      and: [between('<=', big, big + 2n), { '!': between('<=', 1, big) }],
+    };
+    expect(parseJsonLogic(logic, { listsAsArrays: true })).toEqual({
+      combinator: 'and',
+      rules: [
+        { field: 'f1', operator: 'between', value: [big, big + 2n] },
+        { field: 'f1', operator: 'notBetween', value: [1, big] },
+      ],
+    });
+    expect(parseJsonLogic(logic)).toEqual({
+      combinator: 'and',
+      rules: [
+        { field: 'f1', operator: 'between', value: '9007199254740993,9007199254740995' },
+        { field: 'f1', operator: 'notBetween', value: '1,9007199254740993' },
+      ],
+    });
+  });
+
+  it('imports exclusive bounds', () => {
+    expect(parseJsonLogic(between('<', 1, big))).toEqual({
+      combinator: 'and',
+      rules: [
+        { field: 'f1', operator: '>', value: 1 },
+        { field: 'f1', operator: '<', value: big },
+      ],
+    });
+  });
+
+  it.each([
+    ['number', 1, 5],
+    ['bigint', 1n, 5n],
+  ])('validates the field for exclusive %s bounds', (_, from, to) => {
+    const fields: FullField[] = [toFullOption({ name: 'f2', label: 'Field 2' })];
+    const range = between('<', from, to);
+    expect(parseJsonLogic(range, { fields })).toEqual(emptyRuleGroup);
+    expect(parseJsonLogic({ '!': range }, { fields })).toEqual(emptyRuleGroup);
+    // Subquery fields aren't validated
+    expect(parseJsonLogic({ none: [{ var: 'f2' }, range] }, { fields })).toEqual({
+      combinator: 'and',
+      rules: [
+        {
+          field: 'f2',
+          operator: '=',
+          match: { mode: 'none' },
+          value: {
+            combinator: 'and',
+            rules: [
+              { field: 'f1', operator: '>', value: from },
+              { field: 'f1', operator: '<', value: to },
+            ],
+          },
+        },
+      ],
+    });
+  });
+
+  it('respects custom "and" operations for exclusive bounds', () => {
+    const rule = { field: 'f1', operator: 'custom', value: '' };
+    const range = between('<', 1n, 5n);
+    expect(parseJsonLogic(range, { jsonLogicOperations: { and: () => false } })).toEqual(
+      emptyRuleGroup
+    );
+    expect(parseJsonLogic({ or: [range] }, { jsonLogicOperations: { and: () => rule } })).toEqual({
+      combinator: 'or',
+      rules: [rule],
+    });
+    for (const rules of [[], [rule]]) {
+      const group = { combinator: 'and', rules };
+      expect(
+        parseJsonLogic({ or: [range] }, { jsonLogicOperations: { and: () => group } })
+      ).toEqual({ combinator: 'or', rules: [group] });
+    }
+  });
+
+  it('wraps rules from custom "and" operations for exclusive bounds', () => {
+    const rule = { field: 'f1', operator: 'custom', value: '' };
+    const range = between('<', 1n, 5n);
+    const jsonLogicOperations = { and: () => rule };
+    for (const logic of [range, { '!!': range }] as RQBJsonLogic[]) {
+      expect(parseJsonLogic(logic, { jsonLogicOperations })).toEqual({
+        combinator: 'and',
+        rules: [rule],
+      });
+      expect(parseJsonLogic(logic, { jsonLogicOperations, independentCombinators: true })).toEqual({
+        rules: [rule],
+      });
+    }
+    expect(parseJsonLogic({ '!': range }, { jsonLogicOperations })).toEqual({
+      combinator: 'and',
+      rules: [rule],
+      not: true,
+    });
+  });
+
+  it('imports literal bounds when `getExpression` is provided', () => {
+    const getExpression = () => null;
+    expect(parseJsonLogic(between('<=', 1n, big), { getExpression, listsAsArrays: true })).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'f1', operator: 'between', value: [1n, big] }],
+    });
+  });
+
+  it('ignores bounds of different types', () => {
+    expect(parseJsonLogic(between('<=', 'a', big))).toEqual(emptyRuleGroup);
+    expect(parseJsonLogic(between('<', big, true))).toEqual(emptyRuleGroup);
+  });
+});
+
+describe('ranges with one invalid bound', () => {
+  const range = (op: '<' | '<=', from: unknown, to: unknown) =>
+    ({ [op]: [from, { var: 'f1' }, to] }) as unknown as RQBJsonLogic;
+  const f2 = { var: 'f2' };
+  const f3 = { var: 'f3' };
+  const missing = { var: 'f_missing' };
+
+  it.each([
+    ['number', 1, 5],
+    ['bigint', 1n, 5n],
+  ])('ignores exclusive %s ranges if either operator is invalid', (_, from, to) => {
+    const fields: FullField[] = [toFullOption({ name: 'f1', label: 'Field 1' })];
+    const logic = range('<', from, to);
+    for (const invalidOp of ['<', '>']) {
+      const getValueSources = (_f: string, op: string): ValueSources =>
+        op === invalidOp ? ['field'] : ['value'];
+      for (const l of [logic, { '!': logic }, { or: [logic] }] as RQBJsonLogic[]) {
+        expect(parseJsonLogic(l, { fields, getValueSources })).toEqual({
+          combinator: 'or' in (l as object) ? 'or' : 'and',
+          rules: [],
+        });
+      }
+    }
+  });
+
+  it.each([
+    ['inherited', Object.create({ and: () => false })],
+    ['non-enumerable', Object.defineProperty({}, 'and', { value: () => false })],
+  ])('disregards %s custom "and" operations', (_, jsonLogicOperations) => {
+    const fields: FullField[] = ['f1', 'f2'].map(name => toFullOption({ name, label: name }));
+    const getValueSources = (): ValueSources => ['value', 'field'];
+    expect(
+      parseJsonLogic(range('<', f2, missing), { fields, getValueSources, jsonLogicOperations })
+    ).toEqual(emptyRuleGroup);
+  });
+
+  it('imports inclusive field ranges if "field" is the only value source', () => {
+    const fields: FullField[] = ['f1', 'f2', 'f3'].map(name => toFullOption({ name, label: name }));
+    const getValueSources = (): ValueSources => ['field'];
+    const options = { fields, getValueSources, listsAsArrays: true };
+    expect(parseJsonLogic(range('<=', f2, f3), options)).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'f1', operator: 'between', value: ['f2', 'f3'], valueSource: 'field' }],
+    });
+    expect(parseJsonLogic(range('<=', f2, missing), options)).toEqual(emptyRuleGroup);
+    expect(parseJsonLogic(range('<=', 1, 5), options)).toEqual(emptyRuleGroup);
+  });
+
+  it.each(['<', '<='] as const)('ignores "%s" ranges if either bound field is invalid', op => {
+    const getValueSources = (): ValueSources => ['value', 'field'];
+    const fields: FullField[] = ['f1', 'f2', 'f3'].map(name => toFullOption({ name, label: name }));
+    for (const listsAsArrays of [true, false]) {
+      const options = { fields, getValueSources, listsAsArrays };
+      for (const logic of [range(op, f2, missing), range(op, missing, f3)]) {
+        expect(parseJsonLogic(logic, options)).toEqual(emptyRuleGroup);
+        expect(parseJsonLogic({ '!': logic }, options)).toEqual(emptyRuleGroup);
+      }
+      expect(parseJsonLogic(range(op, f2, f3), options)).toEqual({
+        combinator: 'and',
+        rules:
+          op === '<'
+            ? [
+                { field: 'f1', operator: '>', value: 'f2', valueSource: 'field' },
+                { field: 'f1', operator: '<', value: 'f3', valueSource: 'field' },
+              ]
+            : [
+                {
+                  field: 'f1',
+                  operator: 'between',
+                  value: listsAsArrays ? ['f2', 'f3'] : 'f2,f3',
+                  valueSource: 'field',
+                },
+              ],
+      });
+    }
+  });
+});
 
 it('translates lists as arrays', () => {
   expect(
