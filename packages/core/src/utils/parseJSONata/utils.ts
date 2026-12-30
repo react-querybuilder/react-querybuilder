@@ -144,7 +144,9 @@ export const isJSONataPrimitive = (expr: Any): boolean => {
 export const isJSONataPrimitiveList = (expr: Any): boolean =>
   isJSONataList(expr) && expr.expressions.every(v => isJSONataPrimitive(v));
 export const isJSONataIdentifierList = (expr: Any): boolean =>
-  isJSONataList(expr) && expr.expressions.every(v => isJSONataIdentifier(v));
+  isJSONataList(expr) &&
+  expr.expressions.length > 0 &&
+  expr.expressions.every(v => isJSONataIdentifier(v));
 export const isJSONataValidValue = (expr: Any): boolean =>
   isJSONataPrimitive(expr) ||
   isJSONataRegex(expr) ||

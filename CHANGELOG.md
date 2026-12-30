@@ -91,6 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1173] Rule groups with a missing `combinator` are no longer deep cloned during render, which threw an error if a rule contained a function.
 - [#1173] `prepareRule` and `prepareRuleGroup` return the same object when a rule with a match mode is already prepared.
 - [#1173] Undo/redo history from `react-querybuilder/history` no longer merges a change into the previous undo step when the system clock has moved backwards, matching `QueryManager`.
+- [#1213] `parseJSONata` no longer sets `valueSource: "field"` on rules with an empty list (e.g. `f in []`), and validates the field against the `fields` option.
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2849,6 +2850,7 @@ _TL;DR: These are probably not breaking changes._
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
+[#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 
 <!-- #endregion -->
 
