@@ -405,6 +405,18 @@ describe('field comparisons', () => {
     expect(rules('1 <= f1 AND f1 <= f3')).toHaveLength(2);
   });
 
+  it('keeps both comparisons when the between they would form is not allowed', () => {
+    const fields = ['a', 'b', 'c', 'd'].map(name => ({
+      name,
+      label: name,
+      valueSources: (name < 'c' ? ['value', 'field'] : ['value']) as ValueSources,
+    }));
+    expect(parseCypher('a <= c AND c <= b AND b <= d', { fields }).rules).toEqual([
+      { field: 'a', operator: '<=', value: 'c', valueSource: 'field' },
+      { field: 'b', operator: 'between', value: ['c', 'd'], valueSource: 'field' },
+    ]);
+  });
+
   it('drops comparisons with fields that are not allowed', () => {
     const fields = [
       { name: 'f1', label: 'f1', valueSources: ['value', 'field'] as ValueSources },

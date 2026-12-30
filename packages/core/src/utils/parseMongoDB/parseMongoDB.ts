@@ -555,7 +555,7 @@ function parseMongoDB(
         }
         return processMongoDbQueryBooleanOperator(field, op, keyValue[op][1]);
       }
-    } else if (key in mongoDbExprComparisonMap && fieldPair(keyValue)) {
+    } else if (/^\$(eq|ne|gte?|lte?)$/.test(key) && fieldPair(keyValue)) {
       // `formatQuery` writes field comparisons without an `$expr` wrapper
       const [name, other] = fieldPair(keyValue)!;
       const operator = mongoDbExprComparisonMap[key];

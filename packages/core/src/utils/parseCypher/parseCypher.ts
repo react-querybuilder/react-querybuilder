@@ -478,6 +478,9 @@ const extractList = (node: CstNode): { value: unknown[]; valueSource?: 'field' }
 
 type RuleOrGroup = DefaultRuleType | DefaultRuleGroupType;
 
+// Options for the current parse (walker is synchronous)
+let currentOptions: ParseCypherOptions = {};
+
 /** Visits an orExpression CST node. */
 const visitOrExpression = (node: CstNode): RuleOrGroup[] => {
   const lhsNodes = node.children.lhs as CstNode[];
@@ -540,13 +543,17 @@ const visitAndExpression = (node: CstNode): RuleOrGroup[] => {
       next[0].valueSource === 'field' &&
       next[0].field === prev.value
     ) {
-      rules[rules.length - 1] = {
+      const between: DefaultRuleType = {
         field: next[0].field,
         operator: 'between',
         value: [prev.field, next[0].value],
         valueSource: 'field',
       };
-      continue;
+      // Folding into a disallowed rule would lose a comparison that's allowed on its own
+      if (filterRulesByFields([between], currentOptions).length > 0) {
+        rules[rules.length - 1] = between;
+        continue;
+      }
     }
     rules.push(...next);
   }
@@ -760,6 +767,7 @@ export function parseCypher(
   if (whereClauses.length > 0) {
     const whereNode = whereClauses[0];
     const orExpr = (whereNode.children.orExpression as CstNode[])[0];
+    currentOptions = options;
     const whereRules = visitOrExpression(orExpr);
 
     // If the top-level OR produced a single AND group without NOT, flatten it

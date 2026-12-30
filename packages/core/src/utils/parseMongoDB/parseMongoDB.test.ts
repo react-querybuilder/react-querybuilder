@@ -670,6 +670,11 @@ describe('field comparisons without $expr', () => {
     ).toEqual([{ field: 'f1', operator: 'between', value: ['f2', 'f3'], valueSource: 'field' }]);
   });
 
+  it('only treats comparison operators as comparisons', () => {
+    expect(parseMongoDB({ constructor: ['$f1', '$f2'] }).rules).toEqual([]);
+    expect(parseMongoDB({ toString: ['$f1', '$f2'] }).rules).toEqual([]);
+  });
+
   it('keeps bounds on different fields apart', () => {
     expect(parseMongoDB({ $gte: ['$f1', '$f2'], $lte: ['$f4', '$f3'] }).rules).toHaveLength(2);
   });
