@@ -364,19 +364,23 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
   // spel2js collapses doubled double quotes and treats NUL as end of input. Replace
   // these characters inside string literals with unique placeholders, then restore them
   // in the compiled expression values below.
-  const replacements = new Map<string, string>();
+  const placeholders = new Map<string, string>();
   let compileSource = spel;
   let placeholderIndex = 0;
   const placeholderFor = (value: string) => {
-    let placeholder: string;
-    do {
-      placeholder = `RQBSPelPlaceholder${placeholderIndex++}X`;
-    } while (spel.includes(placeholder));
-    replacements.set(placeholder, value);
+    let placeholder = placeholders.get(value);
+    if (!placeholder) {
+      do {
+        placeholder = `RQBSPelPlaceholder${placeholderIndex++}X`;
+      } while (spel.includes(placeholder));
+      placeholders.set(value, placeholder);
+    }
     return placeholder;
   };
-  compileSource = compileSource.replace(/(['"])(?:\\.|(?!\1)[^\\])*?\1/g, literal =>
-    literal.replace(/""|\0/g, value => placeholderFor(value))
+  compileSource = compileSource.replace(
+    /(['"])((?:\\.|(?!\1)[^\\])*?)\1/g,
+    (_literal, quote: string, content: string) =>
+      `${quote}${content.replace(/""|\0/g, placeholderFor)}${quote}`
   );
 
   let compiledSpEL: SpELExpressionNode;
@@ -387,13 +391,14 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
   }
 
   const processedSpEL = processCompiledExpression(compiledSpEL, compileSource);
-  if (replacements.size) {
+  if (placeholders.size) {
     const restore = (expr: SpELProcessedExpression): void => {
       if (typeof expr.value === 'string') {
-        for (const [placeholder, value] of replacements) {
+        for (const [value, placeholder] of placeholders) {
           expr.value = expr.value.replaceAll(placeholder, value);
         }
       }
+      if (expr.target) restore(expr.target);
       expr.children.forEach(restore);
     };
     restore(processedSpEL);

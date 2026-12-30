@@ -89,6 +89,22 @@ it('handles every letter within strings', () => {
 it('preserves doubled double quotes and NUL characters in strings', () => {
   expectParseSpEL(`f == 'a""b'`, wrapRule({ field: 'f', operator: '=', value: 'a""b' }));
   expectParseSpEL("f == 'a\0b'", wrapRule({ field: 'f', operator: '=', value: 'a\0b' }));
+  expectParseSpEL(`f == '""a""\0""'`, wrapRule({ field: 'f', operator: '=', value: '""a""\0""' }));
+});
+
+it('keeps empty double-quoted strings as values', () => {
+  expectParseSpEL('f == ""', wrapRule({ field: 'f', operator: '=', value: '' }));
+});
+
+it('restores doubled double quotes in method receivers', () => {
+  const receivers: unknown[] = [];
+  parseSpEL(`f == 'a""b'.toUpperCase()`, {
+    getExpression: expr => {
+      receivers.push(expr.target?.value);
+      return null;
+    },
+  });
+  expect(receivers).toContain('a""b');
 });
 
 it('handles "like" comparisons', () => {
