@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `formatQuery` with `parseNumbers: true` now renders parsed numeric quantities in the "sql", "gremlin", "cypher", "gql", "sparql", "cel", "spel", "jsonata", and "ldap" formats.
+- [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
 - [#1185] `parseGremlin` fixes:
@@ -92,6 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1173] Rule groups with a missing `combinator` are no longer deep cloned during render, which threw an error if a rule contained a function.
 - [#1173] `prepareRule` and `prepareRuleGroup` return the same object when a rule with a match mode is already prepared.
 - [#1173] Undo/redo history from `react-querybuilder/history` no longer merges a change into the previous undo step when the system clock has moved backwards, matching `QueryManager`.
+- [#1213] `parseJSONata` no longer sets `valueSource: "field"` on rules with an empty list (e.g. `f in []`), and validates the field against the `fields` option.
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2850,6 +2852,8 @@ _TL;DR: These are probably not breaking changes._
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
+[#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
+[#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 
 <!-- #endregion -->
 
