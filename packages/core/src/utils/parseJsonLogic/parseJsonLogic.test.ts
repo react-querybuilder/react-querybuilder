@@ -562,6 +562,14 @@ describe('bigint bounds', () => {
     });
   });
 
+  it('imports literal bounds when `getExpression` is provided', () => {
+    const getExpression = () => null;
+    expect(parseJsonLogic(between('<=', 1n, big), { getExpression, listsAsArrays: true })).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'f1', operator: 'between', value: [1n, big] }],
+    });
+  });
+
   it('ignores bounds of different types', () => {
     expect(parseJsonLogic(between('<=', 'a', big))).toEqual(emptyRuleGroup);
     expect(parseJsonLogic(between('<', big, true))).toEqual(emptyRuleGroup);

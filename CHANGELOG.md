@@ -2857,8 +2857,8 @@ _TL;DR: These are probably not breaking changes._
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
-[#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
+[#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 
 <!-- #endregion -->
 
