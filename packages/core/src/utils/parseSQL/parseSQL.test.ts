@@ -680,6 +680,33 @@ describe('NOT expressions', () => {
   });
 });
 
+describe('nested NOT expressions', () => {
+  const rules = [
+    { field: 'a', operator: '=', value: 1 },
+    { field: 'b', operator: '=', value: 2 },
+  ];
+
+  it('standard rule groups', () => {
+    expect(parseSQL(`NOT (NOT (a = 1 AND b = 2))`)).toEqual({
+      combinator: 'and',
+      rules: [{ combinator: 'and', rules, not: true }],
+      not: true,
+    });
+    expect(parseSQL(`NOT (NOT a = 1)`)).toEqual({
+      combinator: 'and',
+      rules: [{ combinator: 'and', rules: [rules[0]], not: true }],
+      not: true,
+    });
+  });
+
+  it('independent combinators', () => {
+    expect(parseSQL(`NOT (NOT (a = 1 AND b = 2))`, icOpts)).toEqual({
+      rules: [{ rules: [rules[0], 'and', rules[1]], not: true }],
+      not: true,
+    });
+  });
+});
+
 describe('parenthetical groups', () => {
   it('opening parentheses', () => {
     expect(parseSQL(`(firstName = 'Steve')`)).toEqual(

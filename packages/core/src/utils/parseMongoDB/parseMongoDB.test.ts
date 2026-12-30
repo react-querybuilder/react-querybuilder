@@ -373,6 +373,23 @@ it('ignores invalid stuff', () => {
   expect(parseMongoDB({ $expr: { $eq: 'invalid' } })).toEqual(emptyRuleGroup);
 });
 
+it('preserves nested negations within a field', () => {
+  expect(parseMongoDB({ a: { $not: { $not: { $gt: 1, $lt: 5 } } } })).toEqual({
+    combinator: 'and',
+    rules: [
+      {
+        combinator: 'and',
+        rules: [
+          { field: 'a', operator: '>', value: 1 },
+          { field: 'a', operator: '<', value: 5 },
+        ],
+        not: true,
+      },
+    ],
+    not: true,
+  });
+});
+
 it('translates lists as arrays', () => {
   expect(
     parseMongoDB(

@@ -560,7 +560,9 @@ function parseMongoDB(
           const invertedNotRule = processMongoDbQueryObject({ [field]: keyValue.$not });
           if (invertedNotRule) {
             if (isRuleGroupType(invertedNotRule)) {
-              notRule = { ...invertedNotRule, not: true };
+              notRule = invertedNotRule.not
+                ? { combinator: 'and', rules: [invertedNotRule], not: true }
+                : { ...invertedNotRule, not: true };
             } else {
               notRule = preventOperatorNegation
                 ? { combinator: 'and', rules: [invertedNotRule], not: true }

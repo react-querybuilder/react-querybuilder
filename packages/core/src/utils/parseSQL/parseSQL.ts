@@ -301,14 +301,14 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         const rule = processSQLExpression(val);
         /* instanbul ignore else */
         if (rule) {
-          if (isRuleGroup(rule)) {
+          if (isRuleGroup(rule) && !rule.not) {
             return { ...rule, not: true };
           }
           return {
             rules: [rule],
             not: true,
             ...(!ic && { combinator: 'and' }),
-          };
+          } as DefaultRuleGroupTypeAny;
         }
         break;
       }
