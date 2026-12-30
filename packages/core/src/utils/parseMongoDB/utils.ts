@@ -45,10 +45,12 @@ export const isMongoDBExpressionOperand = (operand: unknown): boolean => isPojo(
 export const mongoDbFieldRef = (operand: unknown): string | null =>
   typeof operand === 'string' && operand.startsWith('$') ? operand.slice(1) : null;
 
+/** Determines if an operand is a field path (`"$field"`), not a variable (`"$$v"`). */
+export const isMongoDbFieldPath = (operand: unknown): operand is string =>
+  typeof operand === 'string' && /^\$[^$]/.test(operand);
+
 /** Reads a `["$f1", "$f2"]` payload as field names. `null` for variables (`"$$v"`) or other operands. */
 export const mongoDbFieldPair = (operands: unknown): [string, string] | null =>
-  Array.isArray(operands) &&
-  operands.length === 2 &&
-  operands.every(o => typeof o === 'string' && /^\$[^$]/.test(o))
+  Array.isArray(operands) && operands.length === 2 && operands.every(isMongoDbFieldPath)
     ? [operands[0].slice(1), operands[1].slice(1)]
     : null;

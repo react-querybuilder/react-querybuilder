@@ -416,7 +416,9 @@ describe('empty groups (#1186)', () => {
       { combinator: 'and', not: true, rules: [empty] },
     ]);
     // Groups emptied by `fields` are still dropped
-    expect(parseCypher('a = 1 AND NOT (b = 1 OR b = 2)', { fields }).rules).toEqual([a]);
+    for (const s of ['b = 1 OR b = 2', 'b = 1 AND (1 = 1)']) {
+      expect(parseCypher(`a = 1 AND NOT (${s})`, { fields }).rules).toEqual([a]);
+    }
   });
 
   it('does not match other comparisons between literals', () => {

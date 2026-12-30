@@ -7,7 +7,7 @@ import type {
   DefaultRuleType,
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
-import { filterRulesByFields, shouldParseRegex } from '../parserUtils';
+import { filterRulesByFields, getFieldsArray, shouldParseRegex } from '../parserUtils';
 import { nameChars, pnPrefix } from '../sparqlGrammar';
 
 // Reuse a single parser instance (Chevrotain-backed; creating parsers is expensive)
@@ -337,13 +337,16 @@ const visitFilter = (
     // ?x IN (...) / ?x NOT IN (...)
     if (op === 'in' || op === 'notin') {
       const [fieldTerm, ...list] = args;
+      const variables = list.filter(item => item.subType === 'variable');
+      const isMixed = variables.length > 0 && variables.length < list.length;
+      // Variables in mixed lists can't be validated
+      if (isMixed && getFieldsArray(currentOptions.fields).length > 0) return false;
       out.push({
         field: termToString(fieldTerm),
         operator: op === 'in' ? 'in' : 'notIn',
         value: list.map(item => termToLiteralValue(item)),
         // Variables in mixed lists remain strings, which `formatQuery` exports as is
-        ...(list.length > 0 &&
-          list.every(item => item.subType === 'variable') && { valueSource: 'field' }),
+        ...(variables.length > 0 && !isMixed && { valueSource: 'field' }),
       });
       return true;
     }

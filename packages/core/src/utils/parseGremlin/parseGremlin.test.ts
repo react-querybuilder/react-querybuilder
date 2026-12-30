@@ -104,6 +104,10 @@ describe('parseGremlin', () => {
       'limit()',
       'NaN',
       'Double.NaN',
+      'BigDecimal.ONE',
+      'java.lang.Math.PI',
+      'T.id',
+      '__',
       'gt(Integer.MAX_VALUE)',
       'regex(limit)',
       'constructor(limit)',
@@ -338,13 +342,10 @@ describe('compound steps', () => {
       expect(parseGremlin(`.has('c', 3).not(__.and(__.has('a', 1), __.${step}))`)).toEqual(
         expected
       );
-      // "or" steps without arguments are infix
-      if (!/^or\(\s*\)$/.test(step)) {
-        expect(parseGremlin(`.and(__.has('c', 3), __.has('b', 2).${step})`)).toEqual({
-          combinator: 'and',
-          rules: [c, b],
-        });
-      }
+      expect(parseGremlin(`.and(__.has('c', 3), __.${step})`)).toEqual({
+        combinator: 'and',
+        rules: [c],
+      });
     }
     expect(parseGremlin(".or(__.has('a', ','), __.has('b', 2))").rules).toHaveLength(2);
   });
@@ -488,8 +489,18 @@ describe('comparisons between fields (#1190)', () => {
       combinator: 'or',
       rules: [
         ...[
-          ...['=', '!=', '<', '<=', '>', '>=', 'contains', 'beginsWith', 'endsWith'],
-          ...['doesNotContain', 'doesNotBeginWith', 'doesNotEndWith'],
+          '=',
+          '!=',
+          '<',
+          '<=',
+          '>',
+          '>=',
+          'contains',
+          'beginsWith',
+          'endsWith',
+          'doesNotContain',
+          'doesNotBeginWith',
+          'doesNotEndWith',
         ].map(operator => ({ ...f1, operator, value: 'f2' })),
         { ...f1, operator: '=', value: 'n.f2' },
         ...['in', 'notIn', 'between', 'notBetween'].map(operator => ({

@@ -111,11 +111,13 @@ export const filterRulesByFields = (
   const fieldsFlat = getFieldsArray(options.fields);
   if (fieldsFlat.length === 0) return rules;
   const { getValueSources } = options;
+  const hasRule = (rs: RuleOrGroupNoIC[]): boolean =>
+    rs.some(r => !isRuleGroup(r) || hasRule(r.rules));
   const walk = (rs: RuleOrGroupNoIC[]): RuleOrGroupNoIC[] =>
     rs.flatMap((r): RuleOrGroupNoIC[] => {
       if (isRuleGroup(r)) {
         const kept = walk(r.rules);
-        return kept.length > 0 || r.rules.length === 0 ? [{ ...r, rules: kept }] : [];
+        return hasRule(kept) || !hasRule(r.rules) ? [{ ...r, rules: kept }] : [];
       }
       // With `valueSource: 'field'`, every field in `value` must be valid
       const subordinateFieldNames: (string | undefined)[] =

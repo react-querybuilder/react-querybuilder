@@ -557,7 +557,7 @@ import { parseSPARQL } from '@react-querybuilder/core/parseSPARQL';
 function parseSPARQL(sparqlQuery: string, options?: ParseSPARQLOptions): RuleGroupTypeAny;
 ```
 
-`parseSPARQL` accepts a [SPARQL](https://www.w3.org/TR/sparql11-query/) query string or a bare `FILTER` expression. Triple patterns (BGPs) are consumed but discarded — only FILTER conditions are returned. Variables to the right of an operator are imported as [field names](#fields-as-value-source), but IRIs, and variables in `IN` lists that also contain other terms, are imported as strings.
+`parseSPARQL` accepts a [SPARQL](https://www.w3.org/TR/sparql11-query/) query string or a bare `FILTER` expression. Triple patterns (BGPs) are consumed but discarded — only FILTER conditions are returned. Variables to the right of an operator are imported as [field names](#fields-as-value-source), but IRIs, and variables in `IN` lists that also contain other terms, are imported as strings. When the [`fields` option](#field-validation) is provided, such lists are ignored.
 
 :::note
 

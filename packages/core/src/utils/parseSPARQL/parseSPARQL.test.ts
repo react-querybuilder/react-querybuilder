@@ -530,7 +530,7 @@ describe('comparisons between fields (#1190)', () => {
 
   it('validates fields', () => {
     const fields = ['?a', '?b'].map(name => ({ name, label: name }));
-    const sparql = '?a = ?b && ?a = ?c && ?a IN (?b, ?c) && ?a = 1';
+    const sparql = '?a = ?b && ?a = ?c && ?a IN (?b, ?c) && ?a IN (?c, 1) && ?a = 1';
     const value = { field: '?a', operator: '=', value: 1 };
     expect(parseSPARQL(sparql, { fields }).rules).toEqual([value]);
     expect(

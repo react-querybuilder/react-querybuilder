@@ -28,6 +28,7 @@ import {
   flipMongoDbOperator,
   getRegExStr,
   isMongoDBExpressionOperand,
+  isMongoDbFieldPath,
   isPrimitive,
   mongoDbExprComparisonMap,
   mongoDbFieldPair,
@@ -281,6 +282,14 @@ function parseMongoDB(
     return undefined;
   }
 
+  // Number of unsupported conditions so far. `$or`, `$not`, and clauses of `$nor` are ignored if
+  // parsing them increases it, since omitting part of one would change its meaning.
+  let unsupportedCount = 0;
+  const unsupported = (): false => {
+    unsupportedCount++;
+    return false;
+  };
+
   /** Parses `{ $eq: ["$f1", "$f2"] }`, etc. Returns `undefined` if not a field comparison. */
   function processFieldComparison(op: string, operands: unknown) {
     const fieldPair = /^\$(eq|ne|gte?|lte?)$/.test(op) && mongoDbFieldPair(operands);
@@ -293,15 +302,18 @@ function parseMongoDB(
     );
   }
 
-  /** Combines two comparisons of the same field to other fields into a "between"/"notBetween" rule. */
+  /**
+   * Combines two comparisons of the same field to other fields into a "between"/"notBetween" rule.
+   * Returns `false` if the fields are invalid, `undefined` if not a range.
+   */
   function processFieldRange(
     operator: 'between' | 'notBetween',
     lower: unknown,
     upper: unknown
-  ): DefaultRuleType | false {
+  ): DefaultRuleType | false | undefined {
     const [field, from] = mongoDbFieldPair(lower) ?? [];
     const [upperField, to] = mongoDbFieldPair(upper) ?? [];
-    if (!field || !from || !to || field !== upperField) return false;
+    if (!field || !from || !to || field !== upperField) return undefined;
     if (![from, to].every(f => fieldIsValid(field, operator, f))) return false;
     const value = listsAsArrays ? [from, to] : joinWith([from, to], ',');
     return { field, operator, value, valueSource: 'field' };
@@ -397,6 +409,7 @@ function parseMongoDB(
     keyValue: any
   ): DefaultRuleType | DefaultRuleGroupType | false {
     let field = '';
+    const previouslyUnsupported = unsupportedCount;
 
     // v8 ignore else
     if (key === '$and') {
@@ -408,11 +421,12 @@ function parseMongoDB(
       if (keyValue.length === 2 && keyValue.every(kv => objectKeys(kv).length === 1)) {
         const [rule1, rule2] = keyValue;
         const [ruleKey1, ruleKey2] = keyValue.map(kv => objectKeys(kv)[0]);
-        const clauses = { ...rule1, ...rule2 };
+        const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
         const fieldRange = processFieldRange('between', clauses.$gte, clauses.$lte);
         if (fieldRange) return fieldRange;
         if (
           ruleKey1 === ruleKey2 &&
+          !ruleKey1.startsWith('$') &&
           fieldIsValid(ruleKey1, 'between') &&
           isPojo(rule1[ruleKey1]) &&
           objectKeys(rule1[ruleKey1]).length === 1 &&
@@ -452,11 +466,12 @@ function parseMongoDB(
       if (keyValue.length === 2 && keyValue.every(kv => objectKeys(kv).length === 1)) {
         const [rule1, rule2] = keyValue;
         const [ruleKey1, ruleKey2] = keyValue.map(kv => objectKeys(kv)[0]);
-        const clauses = { ...rule1, ...rule2 };
+        const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
         const fieldRange = processFieldRange('notBetween', clauses.$lt, clauses.$gt);
-        if (fieldRange) return fieldRange;
+        if (fieldRange !== undefined) return fieldRange;
         if (
           ruleKey1 === ruleKey2 &&
+          !ruleKey1.startsWith('$') &&
           fieldIsValid(ruleKey1, 'notBetween') &&
           isPojo(rule1[ruleKey1]) &&
           objectKeys(rule1[ruleKey1]).length === 1 &&
@@ -486,6 +501,7 @@ function parseMongoDB(
         | DefaultRuleGroupType
       )[];
 
+      if (unsupportedCount > previouslyUnsupported) return false;
       return rules.length > 0 ? { combinator: 'or', rules } : false;
     } else if (key === '$nor') {
       if (!Array.isArray(keyValue) || keyValue.length === 0 || !keyValue.every(v => isPojo(v))) {
@@ -495,10 +511,14 @@ function parseMongoDB(
       if (keyValue.some(v => isMatchAll(v))) {
         return { combinator: 'and', not: true, rules: [] };
       }
-      const rules = keyValue.map(l => processMongoDbQueryObject(l)).filter(Boolean) as (
-        | DefaultRuleType
-        | DefaultRuleGroupType
-      )[];
+      const rules = keyValue
+        .map(l => {
+          // Clauses are negated individually, so only the unsupported ones are dropped
+          const count = unsupportedCount;
+          const rule = processMongoDbQueryObject(l);
+          return unsupportedCount === count && rule;
+        })
+        .filter(Boolean) as (DefaultRuleType | DefaultRuleGroupType)[];
       if (rules.length === 0) return false;
       if (rules.length > 1) return { combinator: 'or', not: true, rules };
       const [only] = rules;
@@ -507,7 +527,7 @@ function parseMongoDB(
         : { combinator: 'and', not: true, rules: [only] };
     } else if (key === '$not' && isPojo(keyValue)) {
       const ruleOrGroup = processMongoDbQueryObject(keyValue);
-      if (ruleOrGroup) {
+      if (ruleOrGroup && unsupportedCount === previouslyUnsupported) {
         if (isRuleGroupType(ruleOrGroup)) {
           return ruleOrGroup.not
             ? { combinator: 'and', rules: [ruleOrGroup], not: true }
@@ -533,36 +553,40 @@ function parseMongoDB(
         typeof keyValue[op][0] === 'string' &&
         keyValue[op][0].startsWith('$')
       ) {
-        field = keyValue[op][0].replace(/^\$/, '');
+        field = keyValue[op][0].slice(1);
         const val = keyValue[op][1];
         if (
-          (typeof val === 'string' && val.startsWith('$')) ||
-          (Array.isArray(val) &&
-            val.every(v => typeof v === 'string') &&
-            val.every(v => v.startsWith('$')))
+          (op === '$in' || op === '$nin') &&
+          Array.isArray(val) &&
+          val.length > 0 &&
+          val.every(isMongoDbFieldPath)
         ) {
-          const valForProcessing = Array.isArray(val)
-            ? val.map(v => v.replace(/^\$/, ''))
-            : val.replace(/^\$/, '');
-          const tempRule = processMongoDbQueryBooleanOperator(field, op, valForProcessing);
-          if (tempRule) {
-            const valueFields: string[] = [valForProcessing].flat();
-            if (!valueFields.every(f => fieldIsValid(field, tempRule.operator, f))) {
-              return false;
-            }
-            return { ...tempRule, valueSource: 'field' };
-          }
+          const operator = op === '$in' ? 'in' : 'notIn';
+          const names = val.map(v => v.slice(1));
+          return names.every(name => fieldIsValid(field, operator, name))
+            ? {
+                field,
+                operator,
+                value: listsAsArrays ? names : joinWith(names, ','),
+                valueSource: 'field',
+              }
+            : false;
         }
-        // An aggregation-object operand requires a `getExpression` handler; without one it
-        // cannot be represented, so drop the rule rather than emit an object-valued rule.
-        if (isPojo(keyValue[op][1])) {
-          return false;
+        // Variables (`$$v`), lists with fields and values, and aggregation objects (without a
+        // `getExpression` handler) can't be represented
+        if (
+          field.startsWith('$') ||
+          isPojo(val) ||
+          [val].flat().some(v => typeof v === 'string' && v.startsWith('$'))
+        ) {
+          return unsupported();
         }
-        return processMongoDbQueryBooleanOperator(field, op, keyValue[op][1]);
+        return processMongoDbQueryBooleanOperator(field, op, val);
       }
-    } else if (/^\$/.test(key)) {
+      return keyValue === true ? false : unsupported();
+    } else if (key.startsWith('$')) {
       // `formatQuery` omits `$expr` from comparisons between fields
-      return processFieldComparison(key, keyValue) ?? false;
+      return processFieldComparison(key, keyValue) ?? (key === '$comment' ? false : unsupported());
     } else if (key) {
       field = key;
 
@@ -659,9 +683,9 @@ function parseMongoDB(
     const { $gte, $lte } = mongoDbQueryObject;
     const fieldRange = processFieldRange('between', $gte, $lte);
     const rules = objectKeys(mongoDbQueryObject)
-      .filter(k => !(fieldRange && k === '$lte'))
+      .filter(k => fieldRange === undefined || k !== '$lte')
       .map(k =>
-        fieldRange && k === '$gte'
+        fieldRange !== undefined && k === '$gte'
           ? fieldRange
           : processMongoDbQueryObjectKey(k, mongoDbQueryObject[k])
       )

@@ -330,7 +330,62 @@ describe('valueSource: "field"', () => {
       };
       expect(parseMongoDB(query, { fields })).toEqual(wrap());
       expect(parseMongoDB(query, { fields, getValueSources: () => ['value', 'field'] })).toEqual(
-        wrap({ ...f1, operator: '=', value: 'f2' }, { ...f1, operator: '>=', value: 'f2' })
+        wrap({ ...f1, operator: '=', value: 'f2' })
+      );
+    });
+
+    it('drops invalid ranges entirely', () => {
+      const fields = ['f1', 'f2'].map(name => ({ name, label: name }));
+      const opts = { fields, getValueSources: (): ValueSources => ['value', 'field'] };
+      const range = { $gte: ['$f1', '$f3'], $lte: ['$f1', '$f2'] };
+      const notRange = { $or: [{ $lt: ['$f1', '$f3'] }, { $gt: ['$f1', '$f2'] }] };
+      for (const query of [range, notRange, { $nor: [range] }]) {
+        expect(parseMongoDB(query, opts)).toEqual(wrap());
+      }
+    });
+
+    it('ignores $or, $nor, and $not with unsupported conditions', () => {
+      const f = { field: 'f', operator: '=', value: 1 };
+      for (const unsupported of [
+        { $where: 'this.f1.includes(this.f2)' },
+        { $gte: ['$f1', '$f2'], $lte: ['$f1', 5] },
+        { $expr: { $eq: ['$f1', '$$NOW'] } },
+        { $expr: { $eq: ['$$ROOT.f1', 1] } },
+        { $expr: { $in: ['$f1', ['$f2', 1]] } },
+        { $expr: { $eq: ['$f1', { $abs: '$f2' }] } },
+        { $expr: { $cmp: ['$f1', '$f2'] } },
+      ]) {
+        const and = { $and: [{ $eq: ['$f1', '$f2'] }, unsupported] };
+        for (const query of [
+          { $or: [{ a: 1 }, unsupported] },
+          { $or: [{ a: 1 }, and] },
+          { $nor: [and] },
+          { $not: and },
+          { $or: [{ a: 1 }, { $nor: [and] }] },
+        ]) {
+          expect(parseMongoDB({ $and: [query, { f: 1 }] }).rules).toEqual([f]);
+        }
+        expect(
+          parseMongoDB({ $and: [{ $or: [{ f: 1 }, { f: 1 }] }, unsupported] }).rules
+        ).toContainEqual({ combinator: 'or', rules: [f, f] });
+      }
+      expect(parseMongoDB({ $or: [{ f: 1, $comment: 'x' }, { f: 1 }] }).rules).toEqual([f, f]);
+    });
+
+    it('supports ranges and lists within $expr', () => {
+      const between = {
+        $and: [{ $expr: { $gte: ['$f1', '$f2'] } }, { $expr: { $lte: ['$f1', '$f3'] } }],
+      };
+      expect(parseMongoDB(between)).toEqual(wrap({ ...f1, operator: 'between', value: 'f2,f3' }));
+      const fields = ['f1', 'f2'].map(name => ({ name, label: name }));
+      expect(
+        parseMongoDB(
+          { $expr: { $in: ['$f1', ['$f2']] } },
+          { fields, getValueSources: () => ['field'] }
+        )
+      ).toEqual(wrap({ ...f1, operator: 'in', value: 'f2' }));
+      expect(parseMongoDB({ $expr: { $nin: ['$f1', ['$f2']] } })).toEqual(
+        wrap({ ...f1, operator: 'notIn', value: 'f2' })
       );
     });
 

@@ -310,7 +310,9 @@ const isGremlinLiteral = (raw: string) =>
 /** Tests for a bare, possibly dotted identifier (excludes constants like `Double.NaN`). */
 const isGremlinField = (raw: string) =>
   /^[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*$/u.test(raw) &&
-  !/^(?:NaN$|(?:java\.lang\.)?(?:Byte|Double|Float|Integer|Long|Short)\.)/.test(raw) &&
+  !/^(?:(?:NaN|__|new)$|java\.|(?:BigDecimal|BigInteger|Byte|Double|Float|Integer|Long|Math|Short|T)\.)/.test(
+    raw
+  ) &&
   !isGremlinLiteral(raw);
 
 /** Parses a Gremlin literal value (see {@link isGremlinLiteral}). */
