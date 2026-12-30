@@ -2,7 +2,7 @@ import type { ValueProcessorByRule } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { parseExactNumber, renderNumber, toNonFinite } from './internalUtils';
+import { isRenderedLess, parseExactNumber, renderNumber, toNonFinite } from './internalUtils';
 import {
   getQuotedFieldName,
   isValidValue,
@@ -178,7 +178,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
         !preserveValueOrder &&
         firstValue === firstNum &&
         secondValue === secondNum &&
-        secondNum < firstNum
+        isRenderedLess(secondNum, firstNum)
       ) {
         valsOneAndTwoOnly[0] = secondNum;
         valsOneAndTwoOnly[1] = firstNum;

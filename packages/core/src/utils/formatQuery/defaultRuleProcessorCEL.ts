@@ -6,6 +6,7 @@ import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
 import {
   escapeNewlines,
   getNonFiniteLiteral,
+  isRenderedLess,
   parseExactNumber,
   renderNumber,
 } from './internalUtils';
@@ -206,7 +207,7 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
           !preserveValueOrder &&
           firstValue === firstNum &&
           secondValue === secondNum &&
-          secondNum < firstNum
+          isRenderedLess(secondNum, firstNum)
         ) {
           const tempNum = secondNum;
           secondValue = firstNum;

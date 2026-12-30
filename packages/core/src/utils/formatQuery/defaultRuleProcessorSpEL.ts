@@ -4,7 +4,12 @@ import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { escapeRegexLiteral } from '../regexLiteral';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSpEL } from './defaultRuleGroupProcessorSpEL';
-import { getNonFiniteLiteral, parseExactNumber, renderNumber } from './internalUtils';
+import {
+  getNonFiniteLiteral,
+  isRenderedLess,
+  parseExactNumber,
+  renderNumber,
+} from './internalUtils';
 import { processMatchMode, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('doesnot');
@@ -214,7 +219,7 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
           !preserveValueOrder &&
           firstValue === firstNum &&
           secondValue === secondNum &&
-          secondNum < firstNum
+          isRenderedLess(secondNum, firstNum)
         ) {
           const tempNum = secondNum;
           secondValue = firstNum;

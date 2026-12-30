@@ -12,17 +12,27 @@ import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 export const normalizeCombinator = (combinator: string): string =>
   /^(?:and|or)$/i.test(combinator) ? lc(combinator) : combinator;
 
+// Integers, mixed numbers/fractions, and decimals w/ all-zero fractional digits (no separators)
+const exactIntegerRegex = /^([+-]?)\s*(?:(\d+)\s+)?(\d+)(?:\.0+|\s*\/\s*(\d+))?$/;
+
 /**
- * Parses a numeric value (see {@link shouldRenderAsNumber}), using `bigint` for integers that would
- * lose precision. Overflowing strings are `±Infinity`, and E notation is always a `number`.
+ * Parses a numeric value (see {@link shouldRenderAsNumber}), using `bigint` for integers (incl.
+ * integer-valued fractions) that would lose precision. Overflowing strings are `±Infinity`.
+ * Non-integers and E notation are always a `number`.
  *
  * @internal
  */
 export const parseExactNumber = (v: unknown): number | bigint => {
   const n: number | bigint = parseNumber(v, { parseNumbers: 'strict' });
-  return Number.isInteger(n) && !Number.isSafeInteger(n) && !/e/i.test(`${v}`)
-    ? parseNumber(v, { parseNumbers: 'strict', bigIntOnOverflow: true })
-    : n;
+  if (typeof v !== 'string' || !Number.isFinite(n)) return n;
+  const match = exactIntegerRegex.exec(v.trim().replaceAll(/[,_]/g, ''));
+  if (!match) return n;
+  const [, sign, whole = '0', numerator, denominator = '1'] = match;
+  const d = BigInt(denominator);
+  const total = BigInt(whole) * d + BigInt(numerator);
+  if (total % d) return n;
+  const int = sign === '-' ? -total / d : total / d;
+  return Number.isSafeInteger(Number(int)) ? Number(int) : int;
 };
 
 // Valid number literal in every format
@@ -30,7 +40,8 @@ const plainNumberRegex = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i;
 
 /**
  * Renders a numeric value (see {@link shouldRenderAsNumber}) as a number literal. Strings are
- * normalized as text where possible to avoid losing precision. Others (fractions) are parsed.
+ * normalized as text where possible to avoid losing precision. Others (fractions) are parsed
+ * with {@link parseExactNumber}.
  *
  * @internal
  */
@@ -44,7 +55,7 @@ export const renderNumber = (v: unknown): string => {
       /^([+-]?)\s*(?:0+(?=\d))?(?=(\.?))/,
       (_, sign: string, dot: string) => `${sign === '-' ? '-' : ''}${dot ? '0' : ''}`
     );
-  return plainNumberRegex.test(s) ? s : `${parseNumber(v, { parseNumbers: 'strict' })}`;
+  return plainNumberRegex.test(s) ? s : `${parseExactNumber(v)}`;
 };
 
 /**
@@ -103,6 +114,26 @@ export const getLikeEscapeClause = (
     ? ` escape '${preset === 'mysql' ? '\\\\' : '\\'}'`
     : '';
 
+const decimalRegex = /^-?\d+(?:\.\d+)?$/;
+const toComparable = (s: string) => (/^-?\d+$/.test(s) ? BigInt(s) : Number(s));
+
+/**
+ * Whether `a` is less than `b` when both are rendered as number literals. Compares text since large
+ * `number`s don't print their exact value (`2 ** 60` prints as `1152921504606847000`, not `...6976`).
+ *
+ * @internal
+ */
+export const isRenderedLess = (a: unknown, b: unknown): boolean => {
+  const [aText, bText] = [renderNumber(a), renderNumber(b)];
+  if (!decimalRegex.test(aText) || !decimalRegex.test(bText)) {
+    return toComparable(aText) < toComparable(bText);
+  }
+  const [aInt, aFrac = ''] = aText.split('.');
+  const [bInt, bFrac = ''] = bText.split('.');
+  const scale = Math.max(aFrac.length, bFrac.length);
+  return BigInt(aInt + aFrac.padEnd(scale, '0')) < BigInt(bInt + bFrac.padEnd(scale, '0'));
+};
+
 /**
  * Returns the first two values of a "between"/"notBetween" rule, swapped into ascending order
  * when both render as numbers and `preserveValueOrder` is falsy. Values are otherwise untouched.
@@ -115,11 +146,11 @@ export const orderBetweenValues = (
 ): [unknown, unknown] => {
   const [first, second] = values;
   if (preserveValueOrder) return [first, second];
-  const toNum = (v: unknown): number | bigint =>
-    typeof v === 'number' || typeof v === 'bigint' || shouldRenderAsNumber(v, parseNumbers)
-      ? parseExactNumber(v)
-      : Number.NaN;
-  return toNum(second) < toNum(first) ? [second, first] : [first, second];
+  const isNum = (v: unknown) =>
+    typeof v === 'number' || typeof v === 'bigint' || shouldRenderAsNumber(v, parseNumbers);
+  return isNum(first) && isNum(second) && isRenderedLess(second, first)
+    ? [second, first]
+    : [first, second];
 };
 
 /** Escapes LF/CR as `\n`/`\r`, for languages that don't allow them in string literals. */

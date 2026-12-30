@@ -1,7 +1,7 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { parseExactNumber, renderNumber } from './internalUtils';
+import { isRenderedLess, parseExactNumber, renderNumber } from './internalUtils';
 import { processMatchMode, regexFallbackRule, shouldRenderAsNumber } from './utils';
 
 const negateIf = (clause: string, negate: boolean) => (negate ? `(!${clause})` : `${clause}`);
@@ -33,7 +33,7 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
     // This is a field comparison (which LDAP does not support), or
     valueSource === 'field' ||
     // `value` is null/undefined/empty and the operator is not unary, or
-    (nullOrUndefinedOrEmpty(value) && operatorLC !== 'null' && operatorLC !== 'notnull') ||
+    (nullOrUndefinedOrEmpty(rawValue) && operatorLC !== 'null' && operatorLC !== 'notnull') ||
     // a valid `match` property is found (match modes are not supported in this format)
     processMatchMode(rule)
   ) {
@@ -107,7 +107,7 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
         !preserveValueOrder &&
         firstValue === firstNum &&
         secondValue === secondNum &&
-        secondNum < firstNum
+        isRenderedLess(secondNum, firstNum)
       ) {
         const tempNum = secondNum;
         secondValue = firstNum;
