@@ -1,6 +1,7 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
 import {
   defaultRuleProcessorCypher,
+  escapeSingleQuotedString,
   lc,
   quoteCypherIdentifier,
   toArray,
@@ -53,10 +54,10 @@ export const getDatetimeRuleProcessorCypher =
 
     // Duration math operators — compare elapsed time against a duration literal
     if (operatorTL === 'olderthanduration') {
-      return `datetime() - ${field} > duration('${rule.value}')`;
+      return `datetime() - ${field} > duration('${escapeSingleQuotedString(`${rule.value}`)}')`;
     }
     if (operatorTL === 'withinduration') {
-      return `datetime() - ${field} <= duration('${rule.value}')`;
+      return `datetime() - ${field} <= duration('${escapeSingleQuotedString(`${rule.value}`)}')`;
     }
 
     // Resolve any relative value(s) to concrete literals (Cypher has no symbolic relative form).

@@ -92,7 +92,8 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
         continue;
       }
 
-      const escapeQuotes = (rule.valueSource ?? 'value') === 'value';
+      // Parameter names are exported as string literals
+      const escapeQuotes = rule.valueSource !== 'field';
 
       const fieldData = getOption(fields, rule.field);
 

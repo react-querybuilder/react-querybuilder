@@ -89,3 +89,7 @@ export const orderBetweenValues = (
         : Number.NaN;
   return toNum(second) < toNum(first) ? [second, first] : [first, second];
 };
+
+/** Escapes LF/CR as `\n`/`\r`, for languages that don't allow them in string literals. */
+export const escapeNewlines = (s: string): string =>
+  s.replaceAll('\n', String.raw`\n`).replaceAll('\r', String.raw`\r`);

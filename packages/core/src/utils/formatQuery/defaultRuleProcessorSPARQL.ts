@@ -1,11 +1,11 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { nameChars, pnBase, pnPrefix } from '../sparqlGrammar';
-import { getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
+import { escapeNewlines, getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
 import { regexFallbackRule, sanitizeRegexFlags, shouldRenderAsNumber } from './utils';
 
-const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(/(["\\])/g, '\\$1');
+const escapeDoubleQuotes = (v: string, escapeQuotes?: boolean) =>
+  escapeNewlines(escapeQuotes ? v.replaceAll(/(["\\])/g, '\\$1') : v);
 
 const nonFiniteSPARQL = ['"NaN"^^xsd:double', '"INF"^^xsd:double', '"-INF"^^xsd:double'] as const;
 

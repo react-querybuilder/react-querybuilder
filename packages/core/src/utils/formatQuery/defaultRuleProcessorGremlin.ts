@@ -1,15 +1,10 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
-import { orderBetweenValues } from './internalUtils';
-import {
-  escapeSingleQuotedString,
-  regexFallbackRule,
-  shouldRenderAsNumber,
-  toInlineFlagsRegex,
-} from './utils';
+import { escapeNewlines, orderBetweenValues } from './internalUtils';
+import { regexFallbackRule, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(/(['\\])/g, '\\$1');
+  escapeNewlines(escapeQuotes ? `${v}`.replaceAll(/(['\\])/g, '\\$1') : `${v}`);
 
 /**
  * Default rule processor used by {@link formatQuery} for "gremlin" format.
@@ -29,7 +24,7 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
   const operatorTL = operator.toLowerCase();
 
   // Last segment of dotted field names is the property key; always escaped (string literal)
-  const prop = escapeSingleQuotedString(field.includes('.') ? field.split('.').pop()! : field);
+  const prop = escapeSingleQuotes(field.includes('.') ? field.split('.').pop()! : field, true);
 
   const fmtVal = (v: unknown): string => {
     if (v === null || v === undefined) return 'null';

@@ -19,12 +19,17 @@ export interface InfixDialect {
 }
 
 /**
- * Escape style for quoted leaves: `backslash` escapes `\` and quote (`\\`, `\'`); `double`
- * doubles quote (`''`, SpEL); `quote-only` backslash-escapes quote only (non-executable NL).
+ * Escape style for quoted leaves: `backslash` escapes `\` and quote (`\\`, `\'`);
+ * `backslash-newlines` also escapes LF/CR, for languages that don't allow them in string
+ * literals (CEL, SPARQL); `double` doubles quote (`''`, SpEL); `quote-only` backslash-escapes
+ * quote only (non-executable NL).
  */
-export type QuoteEscapeStyle = 'backslash' | 'double' | 'quote-only';
+export type QuoteEscapeStyle = 'backslash' | 'backslash-newlines' | 'double' | 'quote-only';
 
-/** Quotes a non-numeric leaf value with `quote`, escaping embedded quote chars when asked. */
+/**
+ * Quotes a non-numeric leaf value with `quote`, escaping embedded quote chars. Ignores the
+ * `escapeQuotes` option, which some formats set to `false` for `valueSource: "expression"`.
+ */
 export const quoteLeaf = (
   node: ValueNode,
   quote: string,
@@ -34,11 +39,12 @@ export const quoteLeaf = (
   const v = coerceLeafValue(node, opts.parseNumbers);
   if (typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean') return `${v}`;
   const s = `${v}`;
-  const escaped = !opts.escapeQuotes
-    ? s
-    : style === 'double'
-      ? s.replaceAll(quote, `${quote}${quote}`)
-      : (style === 'backslash' ? s.replaceAll('\\', '\\\\') : s).replaceAll(quote, `\\${quote}`);
+  if (!quote) return s;
+  if (style === 'double') return `${quote}${s.replaceAll(quote, `${quote}${quote}`)}${quote}`;
+  let escaped = style === 'quote-only' ? s : s.replaceAll('\\', '\\\\');
+  escaped = escaped.replaceAll(quote, `\\${quote}`);
+  if (style === 'backslash-newlines')
+    escaped = escaped.replaceAll('\n', String.raw`\n`).replaceAll('\r', String.raw`\r`);
   return `${quote}${escaped}${quote}`;
 };
 

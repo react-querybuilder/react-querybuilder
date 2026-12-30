@@ -13,7 +13,7 @@ const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('does
 const wrapInNegation = (clause: string, negate: boolean) => (negate ? `!(${clause})` : clause);
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(`'`, `''`);
+  escapeQuotes ? `${v}`.replaceAll(`'`, `''`) : `${v}`;
 
 const nonFiniteSpEL = ['(0.0/0.0)', '(1.0/0.0)', '(-1.0/0.0)'] as const;
 

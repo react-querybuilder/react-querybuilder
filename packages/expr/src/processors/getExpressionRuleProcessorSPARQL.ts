@@ -15,7 +15,7 @@ const factory = makeStringExprProcessor({
   fallback: defaultRuleProcessorSPARQL,
   dialect: {
     renderField: sparqlVar,
-    renderLeaf: (node, opts) => quoteLeaf(node, `"`, opts),
+    renderLeaf: (node, opts) => quoteLeaf(node, `"`, opts, 'backslash-newlines'),
   },
   compare: { '=': '=', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>=' },
   renderNull: (lhs, notNull) => `${notNull ? '' : '!'}BOUND(${lhs})`,

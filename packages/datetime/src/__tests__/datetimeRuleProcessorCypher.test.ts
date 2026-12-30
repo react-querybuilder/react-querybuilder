@@ -140,3 +140,14 @@ describe('field name quoting', () => {
     );
   });
 });
+
+test('escapes durations', () => {
+  const apiFns = dateLibraryFunctions.find(([name]) => name === 'date-fns')![1];
+  const fq = (operator: string) =>
+    formatQuery(
+      { combinator: 'and', rules: [{ field: 'birthdate', operator, value: "P1D')\\" }] },
+      { format: 'cypher', fields, ruleProcessor: getDatetimeRuleProcessorCypher(apiFns) }
+    );
+  expect(fq('olderThanDuration')).toBe(String.raw`datetime() - birthdate > duration('P1D\')\\')`);
+  expect(fq('withinDuration')).toBe(String.raw`datetime() - birthdate <= duration('P1D\')\\')`);
+});

@@ -4,7 +4,7 @@ import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
-import { getNonFiniteLiteral } from './internalUtils';
+import { escapeNewlines, getNonFiniteLiteral } from './internalUtils';
 import {
   getSubqueryElementAlias,
   processMatchMode,
@@ -30,11 +30,7 @@ const toCELNumber = (v: unknown) => {
 };
 
 const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string'
-    ? `${v}`
-    : (escapeQuotes ? v.replaceAll(/(["\\])/g, '\\$1') : v)
-        .replaceAll('\n', '\\n')
-        .replaceAll('\r', '\\r');
+  escapeNewlines(escapeQuotes ? `${v}`.replaceAll(/(["\\])/g, '\\$1') : `${v}`);
 
 /**
  * Default rule processor used by {@link formatQuery} for "cel" format.

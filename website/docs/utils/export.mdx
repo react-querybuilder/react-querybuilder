@@ -732,7 +732,7 @@ firstName == "Steve" and lastName == "Vai"
 ```
 
 - Pass the result as the `filter`/`expr` param. An empty string means no filter.
-- Strings are double-quoted with `\` and `"` escaped. String operators use `like` with `%`, `_`, and `\` in values escaped; negations use `not (...)`.
+- Strings are double-quoted with `\`, `"`, and newlines escaped. String operators use `like` with `%`, `_`, and `\` in values escaped; negations use `not (...)`.
 - `null`/`notNull` emit `is null`/`is not null`, which require Milvus 2.5 or later. On older versions, omit those operators.
 - `valueSource: "field"` is supported for comparison operators and `between`/`notBetween` (e.g. `a > b`). Milvus doesn't support field-to-field comparisons on JSON or ARRAY fields.
 - Field names are emitted verbatim, including JSON paths like `meta["k"]`. Whitelist them.

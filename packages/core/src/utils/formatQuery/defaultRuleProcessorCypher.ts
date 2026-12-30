@@ -9,7 +9,7 @@ import {
 } from './utils';
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(/(['\\])/g, '\\$1');
+  escapeQuotes ? `${v}`.replaceAll(/(['\\])/g, '\\$1') : `${v}`;
 
 /**
  * Default rule processor used by {@link formatQuery} for "cypher" and "gql" formats.

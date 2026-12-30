@@ -366,3 +366,9 @@ describe('literal-on-left comparisons (#1135)', () => {
     expect(parseCypher('(1 <= a OR b = 1) AND a <= 2').rules).toHaveLength(2);
   });
 });
+
+it('decodes escape sequences in patterns', () => {
+  expect(parseCypher(String.raw`f =~ 'a\nb\\d\q'`).rules).toEqual([
+    { field: 'f', operator: 'contains', value: 'a\nb\\dq' },
+  ]);
+});

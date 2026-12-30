@@ -644,3 +644,12 @@ it('round-trips "between" values ending in a backslash (#1146)', () => {
   expect(q.rules[0]).toMatchObject({ operator: 'between', value: String.raw`a\\,b` });
   expect(formatQuery(q, 'sql')).toBe(String.raw`(name between 'a\' and 'b')`);
 });
+
+it('decodes line terminators in string-match patterns', () => {
+  expect(parseMongoDB({ f: { $regex: String.raw`^a\nb` } }).rules).toEqual([
+    { field: 'f', operator: 'beginsWith', value: 'a\nb' },
+  ]);
+  expect(parseMongoDB({ f: { $regex: /a\nb$/ } }).rules).toEqual([
+    { field: 'f', operator: 'endsWith', value: 'a\nb' },
+  ]);
+});

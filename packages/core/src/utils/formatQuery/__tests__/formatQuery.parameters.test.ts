@@ -268,3 +268,25 @@ describe('regex operators', () => {
     });
   });
 });
+
+describe('formats that export parameter names as string literals', () => {
+  it.each<['cypher' | 'gql' | 'gremlin' | 'sparql' | 'jsonata', string]>([
+    ['cypher', String.raw`f = 'a\'"\\nb'`],
+    ['gql', String.raw`f = 'a\'"\\nb'`],
+    ['gremlin', String.raw`.has('f', 'a\'"\\nb')`],
+    ['sparql', String.raw`?f = "a'\"\\nb"`],
+    ['jsonata', String.raw`f = "a'\"\\nb"`],
+  ])('escapes them (%s)', (format, expected) => {
+    expect(
+      formatQuery(
+        {
+          combinator: 'and',
+          rules: [
+            { field: 'f', operator: '=', value: String.raw`a'"\nb`, valueSource: 'parameter' },
+          ],
+        },
+        { format }
+      )
+    ).toBe(expected);
+  });
+});

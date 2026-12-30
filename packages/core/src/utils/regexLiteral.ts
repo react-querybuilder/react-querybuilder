@@ -4,18 +4,30 @@
 export const escapeRegexLiteral = (s: string): string =>
   s.replaceAll(/[\\.^$|?*+()[\]{}]/g, String.raw`\$&`);
 
+// `RegExp.source` escapes line terminators
+const lineTerminatorEscapes = Object.entries({
+  n: '\n',
+  r: '\r',
+  u2028: '\u2028',
+  u2029: '\u2029',
+});
+
 /**
- * Inverse of {@link escapeRegexLiteral} (also handles JSONata's `\/` and `\x2d`).
- * Returns `null` if the pattern contains actual regex syntax.
+ * Inverse of {@link escapeRegexLiteral} (also handles JSONata's `\/` and `\x2d`, and
+ * escaped line terminators). Returns `null` if the pattern contains actual regex syntax.
  */
 export const unescapeRegexLiteral = (src: string): string | null => {
   let out = '';
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
     if (c === '\\') {
+      const lineTerminator = lineTerminatorEscapes.find(([esc]) => src.startsWith(esc, i + 1));
       if (src.startsWith('x2d', i + 1)) {
         out += '-';
         i += 3;
+      } else if (lineTerminator) {
+        out += lineTerminator[1];
+        i += lineTerminator[0].length;
       } else if (/^[\\.^$|?*+()[\]{}/-]$/.test(src[i + 1] ?? '')) {
         out += src[++i];
       } else {

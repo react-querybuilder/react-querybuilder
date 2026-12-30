@@ -408,3 +408,23 @@ it('sorts numeric between values unless preserveValueOrder', () => {
     formatQuery(q('between', '5,6'), 'sparql')
   );
 });
+
+it('escapes newlines in string literals', () => {
+  const fq = (operator: string, value: unknown) =>
+    formatQuery({ combinator: 'and', rules: [{ field: 'f', operator, value }] }, 'sparql');
+  expect(fq('=', 'a\nb\rc\r\nd')).toBe(String.raw`?f = "a\nb\rc\r\nd"`);
+  expect(fq('contains', 'a\nb')).toBe(String.raw`CONTAINS(?f, "a\nb")`);
+  expect(fq('in', ['a\nb', 'c'])).toBe(String.raw`?f IN ("a\nb", "c")`);
+  expect(fq('matches', 'a\nb')).toBe(String.raw`REGEX(?f, "a\nb")`);
+  // Backslash + n stays distinct
+  expect(fq('=', String.raw`a\nb`)).toBe(String.raw`?f = "a\\nb"`);
+});
+
+it('escapes newlines regardless of escapeQuotes', () => {
+  expect(
+    defaultRuleProcessorSPARQL(
+      { field: 'f', operator: '=', value: 'a\n"b' },
+      { escapeQuotes: false }
+    )
+  ).toBe(String.raw`?f = "a\n"b"`);
+});

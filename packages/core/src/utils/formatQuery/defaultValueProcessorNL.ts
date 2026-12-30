@@ -6,8 +6,8 @@ import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
 import { getQuotedFieldName, isValidValue, shouldRenderAsNumber } from './utils';
 
 const escapeStringValueQuotes = (v: unknown, quoteChar: string, escapeQuotes?: boolean) =>
-  escapeQuotes && typeof v === 'string'
-    ? v.replaceAll(`${quoteChar}`, `${quoteChar}${quoteChar}`)
+  escapeQuotes
+    ? `${v}`.replaceAll(`${quoteChar}`, `${quoteChar}${quoteChar}`)
     : /* v8 ignore next -- @preserve */ v;
 
 /**

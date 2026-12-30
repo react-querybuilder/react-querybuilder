@@ -4,8 +4,10 @@ import {
   expressionRuleProcessorCEL,
   expressionRuleProcessorCypher,
   expressionRuleProcessorJSONata,
+  expressionRuleProcessorNL,
   expressionRuleProcessorSPARQL,
   expressionRuleProcessorSpEL,
+  expressionRuleProcessorSQL,
   getExpressionRuleProcessorCEL,
 } from '../index';
 import type { ExpressionNode, ResolvedExpressions } from '../types';
@@ -670,4 +672,46 @@ it('spel renders empty in/notIn as constant', () => {
     });
   expect(r('in')).toBe('false');
   expect(r('notIn')).toBe('true');
+});
+
+describe('string leaves in expressions', () => {
+  const v = 'a\nb\r"\'\\';
+  const rule = exprRule(
+    { field: 'f', operator: '=', valueSource: 'expression' },
+    { rhs: { kind: 'func', fn: 'upper', args: [value(v)] } }
+  );
+
+  // `escapeQuotes` is false when `valueSource` is "expression"
+  it.each([
+    ['cel', expressionRuleProcessorCEL, String.raw`f == "a\nb\r\"'\\".upperAscii()`],
+    ['sparql', expressionRuleProcessorSPARQL, String.raw`?f = UCASE("a\nb\r\"'\\")`],
+    ['cypher', expressionRuleProcessorCypher, "f = toUpper('a\nb\r\"\\'\\\\')"],
+    ['jsonata', expressionRuleProcessorJSONata, 'f = $uppercase("a\nb\r\\"\'\\\\")'],
+    ['spel', expressionRuleProcessorSpEL, "f == 'a\nb\r\"''\\'.toUpperCase()"],
+    ['sql', expressionRuleProcessorSQL, "(f = UPPER('a\nb\r\"''\\'))"],
+  ] as const)('are always escaped (%s)', (format, ruleProcessor, expected) => {
+    expect(formatQuery(group(rule), { format, ruleProcessor })).toBe(expected);
+  });
+
+  it('are escaped when they are arrays', () => {
+    const query = group(
+      exprRule(
+        { field: 'f', operator: '=', valueSource: 'expression' },
+        { rhs: { kind: 'value', value: [`x' OR '1`] } }
+      )
+    );
+    expect(formatQuery(query, { format: 'sql', ruleProcessor: expressionRuleProcessorSQL })).toBe(
+      `(f = 'x'' OR ''1')`
+    );
+  });
+
+  it('are not escaped without a quote character', () => {
+    expect(
+      formatQuery(group(rule), {
+        format: 'natural_language',
+        ruleProcessor: expressionRuleProcessorNL,
+        quoteValuesWith: '',
+      })
+    ).toContain(v);
+  });
 });
