@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1215] `parseJsonLogic` fixes:
+  - `in` operations with two fields (e.g. `{ in: [{ var: 'f2' }, { var: 'f1' }] }`) use the second operand as the `field` and the first as the `value`, matching the output of `formatQuery` for `contains` and `doesNotContain` rules. Previously they were swapped.
+  - `in` lists containing a mix of strings, numbers, `bigint`s, and booleans are imported. Previously the rule was ignored.
+  - `between` rules with `bigint` bounds are imported. Previously they were ignored.
+  - Exclusive ranges (e.g. `{ '<': [1, { var: 'f1' }, 5] }`) are ignored if `fields` is provided (and not empty) and doesn't include the field. Previously they were imported as empty groups, including within `all`/`none`/`some` operations, where fields aren't validated and the rules are now retained.
+  - Ranges are ignored if only one of the bounds is valid per `fields`/`getValueSources` (e.g. `{ '<=': [{ var: 'f2' }, { var: 'f1' }, { var: 'missing' }] }`). Previously the invalid bound was dropped and the other was kept, except for inclusive ranges with `listsAsArrays`.
+  - Inclusive ranges between fields are imported if "field" is the only value source allowed for the field. Previously they were ignored.
+  - Exclusive ranges are imported correctly when a custom `and` operation returns a rule. Previously the negation was lost for `!`, and the result was a rule instead of a group if the range was outermost.
+  - An outermost `!!` operation always produces a group. Previously the result could be a rule.
+  - Negations of negated groups (e.g. `{ '!': { '!': { and: [...] } } }`) are preserved. Previously one of the negations was dropped, which inverted the meaning.
+  - Groups with independent combinators returned from `jsonLogicOperations` are converted to standard groups unless `independentCombinators` is `true`. Previously they were left as is, which could produce invalid queries.
 - [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
@@ -2853,6 +2864,7 @@ _TL;DR: These are probably not breaking changes._
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
+[#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 
 <!-- #endregion -->
 

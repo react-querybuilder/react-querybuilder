@@ -362,12 +362,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     numericBounds,
     parametersAsLiterals,
     ['Comparison with `null` is a null check', cases(['=', '!='], ['null'])],
-    ['The parser ignores bigint bounds', cases(ranges, ['bigint'])],
-    ['The parser ignores lists of mixed types', cases(operatorsOfKind('list'), ['mixed types'])],
-    [
-      'The parser assumes the first `var` is the field, but it is the second for `in`',
-      ['contains (field)', 'doesNotContain (field)'],
-    ],
     [
       'The parser does not support threshold match modes',
       ['match atLeast 2', 'match atMost 2', 'match exactly 2'],
