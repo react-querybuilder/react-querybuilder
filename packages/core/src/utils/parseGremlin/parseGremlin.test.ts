@@ -308,6 +308,34 @@ describe('compound steps', () => {
     }
   });
 
+  it('ignores and(), or(), and not() steps with missing or extra arguments', () => {
+    for (const step of [
+      "and(__.has('a', 1), )",
+      "and(, __.has('a', 1))",
+      "and(__.has('a', 1), , __.has('b', 2))",
+      "or(__.has('a', 1), )",
+      "or(, __.has('a', 1))",
+      "or(__.has('a', 1),\n, __.has('b', 2))",
+      "not(__.has('a', 1), )",
+      "not(, __.has('a', 1))",
+      "not(__.has('a', 1), __.has('b', 2))",
+      "not(__.has('a', 1), __.out('knows'))",
+      'and(,)',
+      'or( )',
+      'not( )',
+    ]) {
+      expect(parseGremlin(`.${step}.has('c', 3)`)).toEqual({ combinator: 'and', rules: [c] });
+      // An enclosing or() or not() is ignored as well, but and() keeps its other arguments
+      for (const outer of [`or(__.has('b', 2), __.${step})`, `not(__.${step})`]) {
+        expect(parseGremlin(`.${outer}.has('c', 3)`)).toEqual({ combinator: 'and', rules: [c] });
+      }
+      expect(parseGremlin(`.and(__.has('a', 1), __.has('b', 2), __.${step})`)).toEqual({
+        combinator: 'and',
+        rules: [a, b],
+      });
+    }
+  });
+
   it('keeps the supported parts of and()', () => {
     for (const step of [
       "and(__.has('a', 1), __.has('b', 2), __.out('knows'))",
