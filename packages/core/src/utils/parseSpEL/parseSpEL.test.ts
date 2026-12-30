@@ -706,3 +706,61 @@ it('decodes line terminators in string-match patterns', () => {
     { field: 'f', operator: 'beginsWith', value: String.raw`a\nb` },
   ]);
 });
+
+describe('string literals (#1194)', () => {
+  const values = (spel: string) =>
+    (parseSpEL(spel).rules as DefaultRuleType[]).map(({ value }) => value as unknown);
+
+  it('only unescapes doubled delimiters', () => {
+    expect(values(`f == 'a""b' and f == 'a''b' and f == '""' and f == ''''`)).toEqual([
+      'a""b',
+      "a'b",
+      '""',
+      "'",
+    ]);
+    expect(values(`f == "a''b" and f == "a""b" and f == "''" and f == """"`)).toEqual([
+      "a''b",
+      'a"b',
+      "''",
+      '"',
+    ]);
+    expect(values(`f == '"''""' and f == "'""''"`)).toEqual([`"'""`, `'"''`]);
+  });
+
+  it('accepts NUL characters', () => {
+    expect(values(`f == 'a\0b' and f == "\0" and 'c\0' == f`)).toEqual(['a\0b', '\0', 'c\0']);
+    expect(values("f matches '.*a\0b.*'")).toEqual(['a\0b']);
+    expect(values("f == 'a\0")).toEqual([]);
+  });
+
+  it('retains private use characters', () => {
+    expect(values(`f == '\uE000\0""\uE001' and f == "''\uE002"`)).toEqual([
+      '\uE000\0""\uE001',
+      "''\uE002",
+    ]);
+  });
+
+  it('applies to lists and expression operands', () => {
+    expect(values(`f between {'a""', 'b\0'}`)).toEqual(['a"",b\0']);
+    const args: unknown[] = [];
+    parseSpEL(`f == g('a""\0')`, {
+      getExpression: node => {
+        args.push(...node.children.map(c => c.value as unknown));
+        return null;
+      },
+    });
+    expect(args).toEqual(['a""\0']);
+  });
+
+  it('round-trips quotes and NUL', () => {
+    const rules = [`a""b`, `a''b`, `"'"''""`, '\0', `'\0"`].flatMap(value =>
+      (['=', 'contains', 'beginsWith', 'endsWith'] as const).map(operator => ({
+        field: 'f',
+        operator,
+        value,
+      }))
+    );
+    const query: DefaultRuleGroupType = { combinator: 'and', rules };
+    expect(parseSpEL(formatQuery(query, 'spel'))).toEqual(query);
+  });
+});
