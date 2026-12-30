@@ -103,6 +103,9 @@ it.each(formats.filter(([format]) => ['gremlin', 'cypher', 'gql', 'sparql'].incl
     expect(fq(format, 'between', ['18014398509481985', '18014398509481985.1'])).toBe(
       between('18014398509481985', '18014398509481985.1')
     );
+    for (const opts of [{}, { parseNumbers: true }]) {
+      expect(fq(format, 'between', [9007199254740993n, 9007199254740992], opts)).toBe(expected);
+    }
   }
 );
 

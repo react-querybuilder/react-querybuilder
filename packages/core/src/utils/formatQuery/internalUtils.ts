@@ -112,8 +112,11 @@ export const orderBetweenValues = (
   };
   const a = toNum(first);
   const b = toNum(second);
-  // Round both or neither, so that rounding can't reverse bounds already in order
-  const outOfOrder = typeof a === typeof b ? b < a : Number(b) < Number(a);
+  // Parsing a fractional string may have rounded it, so round a bigint on the other side too.
+  // Otherwise, rounding could reverse bounds already in order.
+  const roundBoth =
+    typeof a !== typeof b && typeof (typeof a === 'number' ? first : second) === 'string';
+  const outOfOrder = roundBoth ? Number(b) < Number(a) : b < a;
   return outOfOrder ? [second, first] : [first, second];
 };
 
