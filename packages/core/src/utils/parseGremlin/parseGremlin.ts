@@ -24,8 +24,9 @@ export interface ParseGremlinOptions extends Pick<
  * Accepts a full Gremlin traversal or a chain of `.has()` steps.
  * Pattern steps (`.hasLabel()`, `.out()`, `.in()`, `.both()`, `.as()`) are
  * consumed but discarded — only `.has()` filter predicates are returned.
- * `.and()`, `.or()`, and `.not()` steps become groups. An `.or()` or `.not()` step is
- * ignored if any part of its arguments can't be represented.
+ * `.and()`, `.or()`, and `.not()` steps become groups, unless they have missing or extra
+ * arguments. An `.or()` or `.not()` step is ignored if any part of its arguments can't be
+ * represented.
  *
  * @example
  * ```ts
@@ -93,14 +94,14 @@ const parseGremlinTraversal = (
     const compoundMatch = step.match(/^(and|or|not)\(([\s\S]*)\)$/);
     if (compoundMatch) {
       const [, stepName, args] = compoundMatch;
-      const parsedArgs = splitTopLevel(args, ',').map(arg =>
-        parseGremlinTraversal(arg, options, true)
-      );
-      if (parsedArgs.length === 0) {
+      const rawArgs = splitTopLevel(args, ',', true);
+      // Missing arguments, or more than one for not()
+      if (rawArgs.includes('') || (stepName === 'not' && rawArgs.length > 1)) {
         complete = false;
         continue;
       }
 
+      const parsedArgs = rawArgs.map(arg => parseGremlinTraversal(arg, options, true));
       const groups = parsedArgs.map(p => p.group).filter(g => g.rules.length > 0);
       if (groups.length < parsedArgs.length || parsedArgs.some(p => !p.complete)) {
         complete = false;
