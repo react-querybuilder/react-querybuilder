@@ -92,8 +92,8 @@ type ToArrayResult<T> =
           : never[];
 
 /**
- * Splits a string by comma (or `splitChar`) then trims each element. Arrays are returned
- * as is except any string elements are trimmed.
+ * Splits a string by comma (or `splitChar`) then trims each element. Arrays are shallow-copied,
+ * with elements left as is.
  */
 export const toArray = <T>(
   a: T,
@@ -103,7 +103,7 @@ export const toArray = <T>(
   }: { retainEmptyStrings?: boolean; splitChar?: string } = {}
 ): ToArrayResult<T> =>
   (Array.isArray(a)
-    ? a.map(trimIfString)
+    ? [...a]
     : typeof a === 'string'
       ? splitBy(a, splitChar)
           .filter(retainEmptyStrings ? () => true : s => !/^\s*$/.test(s))
