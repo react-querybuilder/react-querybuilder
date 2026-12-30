@@ -180,6 +180,7 @@
         "@prisma/orm-postgres": "catalog:test",
         "@prisma/orm-target-postgres": "catalog:test",
         "@prisma/orm-toolchain": "catalog:test",
+        "@prisma/prisma7": "catalog:test",
         "@tanstack/db": "catalog:test",
         "@traqula/parser-sparql-1-2": "catalog:",
         "@types/node": "catalog:",
@@ -194,7 +195,6 @@
         "mongoose": "catalog:test",
         "pg": "catalog:test",
         "pglite-prisma-adapter": "catalog:test",
-        "prisma": "catalog:test",
         "query-string": "catalog:",
         "rollup-plugin-visualizer": "catalog:",
         "sass": "catalog:",
@@ -246,6 +246,7 @@
         "@prisma/orm-postgres": "catalog:test",
         "@prisma/orm-target-postgres": "catalog:test",
         "@prisma/orm-toolchain": "catalog:test",
+        "@prisma/prisma7": "catalog:test",
         "@tanstack/db": "catalog:test",
         "@testing-library/dom": "catalog:test",
         "@testing-library/react": "catalog:test",
@@ -264,7 +265,6 @@
         "mongoose": "catalog:test",
         "pg": "catalog:test",
         "pglite-prisma-adapter": "catalog:test",
-        "prisma": "catalog:test",
         "react": "catalog:",
         "react-dom": "catalog:",
         "react-querybuilder": "8.29.4",
@@ -832,6 +832,7 @@
       "@prisma/orm-postgres": "^8.0.1",
       "@prisma/orm-target-postgres": "^8.0.1",
       "@prisma/orm-toolchain": "^8.0.1",
+      "@prisma/prisma7": "^7.10.1",
       "@tanstack/db": "^1.0.0-rc.1.10",
       "@testing-library/dom": "^10.4.2",
       "@testing-library/jest-dom": "^8.0.0",
@@ -844,7 +845,6 @@
       "mongoose": "^9.14.1",
       "pg": "^8.22.0",
       "pglite-prisma-adapter": "^0.7.2",
-      "prisma": "^7.10.0",
       "sequelize": "^6.37.8",
       "sqlite-regex": "^0.2.4-alpha.1",
       "sqlite-vec": "^0.1.9",
@@ -2016,6 +2016,8 @@
     "@prisma/orm-target-postgres": ["@prisma/orm-target-postgres@8.0.1", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "@types/node": "26.1.2", "arktype": "^2.2.9", "pathe": "^2.0.3", "pg-connection-string": "2.14.0", "pg-cursor": "^2.22.1", "postgres-array": "2.0.0", "temporal-spec": "1.0.1" }, "peerDependencies": { "@prisma/orm-family-sql": "~8.0.1", "@prisma/orm-framework": "~8.0.1", "@prisma/orm-toolchain": "~8.0.1", "@types/pg": "^8.20.0", "pg": "^8.22.0", "temporal-polyfill": "^1.0.8", "typescript": ">=5.9" }, "optionalPeers": ["typescript"] }, "sha512-YxT84KWVnTbyKNy4RN9OEVw7dauCp4MbkJ+zTLAe5MtMErZU2EbZUU+trigvf5Ln5doq28e0leylaScbh5MRPw=="],
 
     "@prisma/orm-toolchain": ["@prisma/orm-toolchain@8.0.1", "", { "dependencies": { "@vercel/detect-agent": "1.2.3", "arktype": "^2.2.9", "c12": "^3.3.4", "clipanion": "4.0.0-rc.4", "closest-match": "^1.3.3", "colorette": "^2.0.20", "jsonc-parser": "^3.3.1", "package-manager-detector": "^1.9.0", "pathe": "^2.0.3", "prettier": "^3.9.10", "string-width": "^8.3.0", "strip-ansi": "^7.2.0", "tinyglobby": "^0.2.17", "typanion": "^3.14.0", "validate-npm-package-name": "^7.0.2", "vscode-languageserver": "10.1.2", "vscode-languageserver-textdocument": "1.0.16", "wrap-ansi": "^10.0.2", "yaml": "^2.9.1" }, "peerDependencies": { "@prisma/cli-engine": "0.12.5", "@prisma/orm-framework": "~8.0.1", "typescript": ">=5.9" }, "optionalPeers": ["typescript"] }, "sha512-6p4uXuHEVZJPJyvEhJh/xiWXtG19mNgAUj6mf0ffc2FfETZ5lCXysBlz4UBGrEBdYn3RhjE5KdqkRHFYMPXZSg=="],
+
+    "@prisma/prisma7": ["@prisma/prisma7@7.10.1", "", { "dependencies": { "prisma": "7.10.1" }, "bin": { "prisma7": "build/prisma7.js" } }, "sha512-n2jvLXnM1ULLpObVG7kGH2MqNxDt46+wIjHle6nOQqnFzZ76ZZi5j1QGec6ZvHC34kKZpY3Nb4JyGg/FlCUJrQ=="],
 
     "@prisma/query-plan-executor": ["@prisma/query-plan-executor@7.2.0", "", {}, "sha512-EOZmNzcV8uJ0mae3DhTsiHgoNCuu1J9mULQpGCh62zN3PxPTd+qI9tJvk5jOst8WHKQNwJWR3b39t0XvfBB0WQ=="],
 
@@ -5223,7 +5225,7 @@
 
     "ret": ["ret@0.5.1", "", {}, "sha512-Z/nyvABwcRnRD2mMP7Kz6G1dFZZqX1mNErOnxF42OCQKE07b9k9hK9SQxHL3LFEZUdzQaLM4dId1E/E6Vm4WhA=="],
 
-    "retry": ["retry@0.12.0", "", {}, "sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow=="],
+    "retry": ["retry@0.13.1", "", {}, "sha512-XQBQ3I8W1Cge0Seh+6gjj03LbmRFWuoszgK9ooCpwYIrhhoO80pfq4cUkU5DkknwfOfFteRwlZ56PYOGYyFWdg=="],
 
     "retry-as-promised": ["retry-as-promised@7.1.1", "", {}, "sha512-hMD7odLOt3LkTjcif8aRZqi/hybjpLNgSk5oF5FCowfCjok6LukpN2bDX7R5wDmbgBQFn7YoBxSagmtXHaJYJw=="],
 
@@ -6283,8 +6285,6 @@
 
     "ora/string-width": ["string-width@7.2.0", "", { "dependencies": { "emoji-regex": "^10.3.0", "get-east-asian-width": "^1.0.0", "strip-ansi": "^7.1.0" } }, "sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ=="],
 
-    "p-retry/retry": ["retry@0.13.1", "", {}, "sha512-XQBQ3I8W1Cge0Seh+6gjj03LbmRFWuoszgK9ooCpwYIrhhoO80pfq4cUkU5DkknwfOfFteRwlZ56PYOGYyFWdg=="],
-
     "pacote/tar": ["tar@7.5.24", "", { "dependencies": { "@isaacs/fs-minipass": "^4.0.0", "chownr": "^3.0.0", "minipass": "^7.1.2", "minizlib": "^3.1.0", "yallist": "^5.0.0" } }, "sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w=="],
 
     "parse-entities/@types/unist": ["@types/unist@2.0.11", "", {}, "sha512-CmBKiL6NNo/OqgmMn95Fk9Whlp2mtvIv+KNpQKN2F4SjvrEesubTRWGYSg+BnWZOnlCaSTU1sMpsBOzgbYhnsA=="],
@@ -6320,6 +6320,8 @@
     "prompts/kleur": ["kleur@3.0.3", "", {}, "sha512-eTIzlVOSUR+JxdDFepEYcBMtZ9Qqdef+rnzWdRZuMbOywu5tO2w2N7rqjoANZ5k9vywhL6Br1VRjUIgTQx4E8w=="],
 
     "prop-types/react-is": ["react-is@16.13.1", "", {}, "sha512-24e6ynE2H+OKt4kqsOvNd8kBpV65zoxbA4BVsEOB3ARVWQki/DHzaUoC5KuON/BiccDaCCTZBuOcfZs70kR8bQ=="],
+
+    "proper-lockfile/retry": ["retry@0.12.0", "", {}, "sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow=="],
 
     "proper-lockfile/signal-exit": ["signal-exit@3.0.7", "", {}, "sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ=="],
 
