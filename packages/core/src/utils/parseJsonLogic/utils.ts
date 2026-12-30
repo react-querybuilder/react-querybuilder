@@ -71,6 +71,9 @@ export const isJsonLogicLessThanOrEqual = (
   logic: unknown
 ): logic is JsonLogicLessThanOrEqual<RQBJsonLogicStartsWith | RQBJsonLogicEndsWith> =>
   isPojo(logic) && '<=' in logic && logic['<='].length === 2;
+/** Values that can be list items or bounds. A list can hold more than one of these types. */
+export const isJsonLogicPrimitive = (v: unknown): v is string | number | boolean =>
+  typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
 export const isJsonLogicInArray = (
   logic: unknown
 ): logic is JsonLogicInArray<RQBJsonLogicStartsWith | RQBJsonLogicEndsWith> =>

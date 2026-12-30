@@ -461,6 +461,27 @@ it('translates lists as arrays', () => {
   });
 });
 
+it('handles lists and bounds with mixed types', () => {
+  const logic: RQBJsonLogic = { in: [{ var: 'f1' }, ['a', 1, true]] };
+  expect(parseJsonLogic(logic).rules).toEqual([{ field: 'f1', operator: 'in', value: 'a,1,true' }]);
+  expect(parseJsonLogic(logic, { listsAsArrays: true }).rules).toEqual([
+    { field: 'f1', operator: 'in', value: ['a', 1, true] },
+  ]);
+  expect(parseJsonLogic({ '<=': ['a', { var: 'f1' }, 1] }).rules).toEqual([
+    { field: 'f1', operator: 'between', value: 'a,1' },
+  ]);
+  expect(parseJsonLogic({ '<': ['a', { var: 'f1' }, 1] }).rules).toEqual([
+    { field: 'f1', operator: '>', value: 'a' },
+    { field: 'f1', operator: '<', value: 1 },
+  ]);
+  // Values other than strings, numbers, and booleans are still not supported
+  for (const unsupported of [null, ['b'], { var: 'f2' }]) {
+    expect(
+      parseJsonLogic({ in: [{ var: 'f1' }, ['a', unsupported]] } as RQBJsonLogic).rules
+    ).toEqual([]);
+  }
+});
+
 it('parses array match modes', () => {
   expect(parseJsonLogic({ all: [{ var: 'f1' }, { '<': [{ var: '' }, 14] }] })).toEqual({
     combinator: 'and',

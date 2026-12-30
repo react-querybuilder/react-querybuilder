@@ -44,6 +44,7 @@ import {
   isJsonLogicSome,
   isJsonLogicStrictEqual,
   isJsonLogicStrictNotEqual,
+  isJsonLogicPrimitive,
   isRQBJsonLogicEndsWith,
   isRQBJsonLogicStartsWith,
   isRQBJsonLogicVar,
@@ -337,12 +338,7 @@ function parseJsonLogic(
       field = logic['<'][1].var;
       const values = [logic['<'][0], logic['<'][2]];
       // v8 ignore else
-      if (
-        values.every(v => isRQBJsonLogicVar(v)) ||
-        values.every(el => typeof el === 'string') ||
-        values.every(el => typeof el === 'number') ||
-        values.every(el => typeof el === 'boolean')
-      ) {
+      if (values.every(v => isRQBJsonLogicVar(v)) || values.every(el => isJsonLogicPrimitive(el))) {
         return (
           processLogic({
             and: [{ '>': [{ var: field }, values[0]] }, { '<': [{ var: field }, values[1]] }],
@@ -372,11 +368,7 @@ function parseJsonLogic(
         value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
       } else {
         // v8 ignore else
-        if (
-          values.every(el => typeof el === 'string') ||
-          values.every(el => typeof el === 'number') ||
-          values.every(el => typeof el === 'boolean')
-        ) {
+        if (values.every(el => isJsonLogicPrimitive(el))) {
           value = listsAsArrays
             ? values
             : joinWith(
@@ -415,12 +407,7 @@ function parseJsonLogic(
           .filter(sf => fieldIsValid(field, operator, sf));
         value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
       } else {
-        if (
-          fieldIsValid(field, operator) &&
-          (logic.in[1].every(el => typeof el === 'string') ||
-            logic.in[1].every(el => typeof el === 'number') ||
-            logic.in[1].every(el => typeof el === 'boolean'))
-        ) {
+        if (fieldIsValid(field, operator) && logic.in[1].every(el => isJsonLogicPrimitive(el))) {
           value = listsAsArrays
             ? logic.in[1]
             : joinWith(
