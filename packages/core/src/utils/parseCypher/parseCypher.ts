@@ -49,6 +49,11 @@ const StringLiteral = /* @__PURE__ */ createToken({
   name: 'StringLiteral',
   pattern: /'(?:[^'\\]|\\.)*'/,
 });
+/** `1 = 1`, formatQuery's output for empty groups */
+const EmptyGroup = /* @__PURE__ */ createToken({
+  name: 'EmptyGroup',
+  pattern: /1\s*=\s*1(?![\w.])/,
+});
 const NumberLiteral = /* @__PURE__ */ createToken({
   name: 'NumberLiteral',
   pattern: /-?\d+(?:\.\d+)?/,
@@ -101,6 +106,7 @@ const allTokens = [
   FalseLit,
   // Literals
   StringLiteral,
+  EmptyGroup, // before `NumberLiteral`
   NumberLiteral,
   // Multi-char operators
   LessEqual,
@@ -241,7 +247,7 @@ class CypherCstParser extends CstParser {
     this.SUBRULE(this.atomicExpression);
   });
 
-  /** Parenthesized group or single condition */
+  /** Parenthesized group, empty group placeholder, or single condition */
   public atomicExpression = this.RULE('atomicExpression', () => {
     this.OR([
       {
@@ -251,6 +257,7 @@ class CypherCstParser extends CstParser {
           this.CONSUME(RParen);
         },
       },
+      { ALT: () => this.CONSUME(EmptyGroup) },
       { ALT: () => this.SUBRULE(this.condition) },
     ]);
   });
@@ -560,7 +567,7 @@ const visitAtomicExpression = (node: CstNode): RuleOrGroup[] => {
   if (node.children.condition) {
     return [visitCondition((node.children.condition as CstNode[])[0])];
   }
-  return [];
+  return [{ combinator: 'and', rules: [] }];
 };
 
 /** Rules parsed from `literal <= field` (candidate between lower bounds) */

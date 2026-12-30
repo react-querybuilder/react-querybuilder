@@ -372,3 +372,57 @@ it('decodes escape sequences in patterns', () => {
     { field: 'f', operator: 'contains', value: 'a\nb\\dq' },
   ]);
 });
+
+describe('empty groups (#1186)', () => {
+  const a = { field: 'a', operator: '=', value: 1 };
+  const b = { field: 'b', operator: '=', value: 2 };
+  const empty: DefaultRuleGroupType = { combinator: 'and', rules: [] };
+
+  it('imports the placeholder as an empty group', () => {
+    for (const parse of [parseCypher, parseGQL]) {
+      expect(parse('a = 1 AND (1 = 1)')).toEqual({ combinator: 'and', rules: [a, empty] });
+      expect(parse('MATCH (n) WHERE a = 1 AND 1=1 RETURN n').rules).toEqual([a, empty]);
+      expect(parse('(1 = 1)')).toEqual(empty);
+    }
+  });
+
+  it('round-trips nested and negated empty groups', () => {
+    const not: DefaultRuleGroupType = { combinator: 'and', not: true, rules: [empty] };
+    for (const rules of [
+      [a, empty],
+      [empty, a],
+      [empty, empty],
+      [a, not],
+      [not],
+      [{ combinator: 'or', rules: [a, empty] }],
+      [{ combinator: 'or', rules: [a, not] }, b],
+      [{ combinator: 'or', rules: [{ combinator: 'and', rules: [a, empty] }, b] }],
+    ] as DefaultRuleGroupType['rules'][]) {
+      const cypher = formatQuery({ combinator: 'and', rules }, 'cypher');
+      expect(parseCypher(cypher)).toEqual({ combinator: 'and', rules });
+      expect(formatQuery(parseCypher(cypher), 'cypher')).toBe(cypher);
+    }
+    expect(parseCypher('a = 1 AND NOT (b = 2 OR (1 = 1))').rules).toEqual([
+      a,
+      { combinator: 'and', not: true, rules: [{ combinator: 'or', rules: [b, empty] }] },
+    ]);
+  });
+
+  it('keeps empty groups when `fields` is provided', () => {
+    const fields = [{ name: 'a', label: 'A' }];
+    expect(parseCypher('a = 1 AND (1 = 1)', { fields }).rules).toEqual([a, empty]);
+    expect(parseCypher('a = 1 AND NOT (1 = 1)', { fields }).rules).toEqual([
+      a,
+      { combinator: 'and', not: true, rules: [empty] },
+    ]);
+    // Groups emptied by `fields` are still dropped
+    expect(parseCypher('a = 1 AND NOT (b = 1 OR b = 2)', { fields }).rules).toEqual([a]);
+  });
+
+  it('does not match other comparisons between literals', () => {
+    for (const s of ['1 = 2', '1 = 1.5', '1 = 10', '11 = 1', '1 <> 1', "'1' = 1", '1 = 1 = 1']) {
+      expect(parseCypher(`a = 1 AND ${s}`)).toEqual(empty);
+    }
+    expect(parseCypher('1 = a1').rules).toEqual([{ field: 'a1', operator: '=', value: 1 }]);
+  });
+});

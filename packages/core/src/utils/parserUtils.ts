@@ -102,7 +102,7 @@ type RuleOrGroupNoIC = DefaultRuleType | DefaultRuleGroupType;
 
 /**
  * Drops rules whose field/operator combo is invalid per `fields`/`getValueSources`, then prunes
- * groups left empty. No-op when `fields` is empty/undefined. Non-IC groups only.
+ * groups left empty (groups that were already empty are kept). No-op when `fields` is empty/undefined. Non-IC groups only.
  */
 export const filterRulesByFields = (
   rules: RuleOrGroupNoIC[],
@@ -115,7 +115,7 @@ export const filterRulesByFields = (
     rs.flatMap((r): RuleOrGroupNoIC[] => {
       if (isRuleGroup(r)) {
         const kept = walk(r.rules);
-        return kept.length > 0 ? [{ ...r, rules: kept }] : [];
+        return kept.length > 0 || r.rules.length === 0 ? [{ ...r, rules: kept }] : [];
       }
       return fieldIsValidUtil({
         fieldName: r.field,
