@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [#1188] `formatQuery` supports all match modes in the "cypher" format, using `all()`, `any()`, `none()`, and `size()`.
 - [#1182] Support for Prisma ORM 8+ with the new "prisma_orm" format for `formatQuery`. It generates a function for the `.where()` method: `db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all()`. The "prisma" format is unchanged and still targets Prisma 7 and earlier.
   - `@react-querybuilder/datetime`: `datetimeRuleProcessorPrismaORM` and `getDatetimeRuleProcessorPrismaORM`.
   - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
@@ -19,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1188] `formatQuery` omits rules with match modes in the "gql", "gremlin", and "sparql" formats, which don't support them. Previously the subquery was exported as a string (e.g. `f = '[object Object]'`).
+- [#1188] `@react-querybuilder/datetime`: the Cypher/GQL and SPARQL rule processors handle match modes on date fields the same way as `formatQuery`. Previously the rule was always omitted or, with duration operators, the subquery was exported as a string.
 - [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
@@ -2850,6 +2853,7 @@ _TL;DR: These are probably not breaking changes._
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
+[#1188]: https://github.com/react-querybuilder/react-querybuilder/issues/1188
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213

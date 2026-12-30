@@ -151,3 +151,28 @@ test('escapes durations', () => {
   expect(fq('olderThanDuration')).toBe(String.raw`datetime() - birthdate > duration('P1D\')\\')`);
   expect(fq('withinDuration')).toBe(String.raw`datetime() - birthdate <= duration('P1D\')\\')`);
 });
+
+it('defers to the default processor for match modes on date fields', () => {
+  const [, apiFns] = dateLibraryFunctions[0];
+  for (const operator of ['=', 'olderThanDuration']) {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        {
+          field: 'dates',
+          operator,
+          match: { mode: 'some' },
+          value: { combinator: 'and', rules: [{ field: '', operator: '=', value: '2020-01-01' }] },
+        },
+      ],
+    };
+    const options = {
+      fields: [{ name: 'dates', label: 'Dates', datatype: 'date' }],
+      ruleProcessor: getDatetimeRuleProcessorCypher(apiFns),
+    };
+    expect(formatQuery(query, { ...options, format: 'cypher' })).toBe(
+      "any(elem_alias IN dates WHERE elem_alias = '2020-01-01')"
+    );
+    expect(formatQuery(query, { ...options, format: 'gql' })).toBe('(1 = 1)');
+  }
+});

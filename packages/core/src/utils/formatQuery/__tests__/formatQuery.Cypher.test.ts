@@ -1,4 +1,10 @@
-import type { RuleGroupType, RuleProcessor } from '../../../types';
+import type {
+  MatchMode,
+  RuleGroupType,
+  RuleGroupTypeAny,
+  RuleProcessor,
+  RuleType,
+} from '../../../types';
 import { add } from '../../queryTools';
 import { defaultRuleProcessorCypher } from '../defaultRuleProcessorCypher';
 import { formatQuery } from '../formatQuery';
@@ -9,6 +15,8 @@ import {
   queryAllOperatorsRandomCase,
   queryForNumberParsing,
   queryIC,
+  queryWithMatchModes,
+  queryWithNestedMatchModes,
   queryWithValueSourceField,
   testQueryDQ,
   testQuerySQ,
@@ -240,4 +248,156 @@ it('sorts adjacent bigint between values beyond MAX_SAFE_INTEGER', () => {
     rules: [{ field: 'n', operator: 'between', value: [9007199254740993n, 9007199254740992n] }],
   };
   expect(formatQuery(bigQuery, 'cypher')).toBe('9007199254740992 <= n AND n <= 9007199254740993');
+});
+
+describe('match modes', () => {
+  const matchQuery = (
+    value: RuleGroupTypeAny,
+    match: RuleType['match'] = { mode: 'some' }
+  ): RuleGroupType => ({
+    combinator: 'and',
+    rules: [{ field: 'n.fs', operator: '=', match, value }],
+  });
+  const xIsY = { combinator: 'and', rules: [{ field: 'x', operator: '=', value: 'y' }] };
+
+  it('supports all match modes', () => {
+    const el = `elem_alias IN fs WHERE elem_alias CONTAINS 'S'`;
+    const elFv = `elem_alias IN fs WHERE elem_alias.fv CONTAINS 'S'`;
+    expect(formatQuery(queryWithMatchModes, 'cypher')).toBe(
+      [
+        `all(${el})`,
+        `all(${elFv})`,
+        `none(${el})`,
+        `any(${el})`,
+        `any(${el})`,
+        `none(${el})`,
+        `size([${el}]) >= 2`,
+        `size([${elFv}]) >= 2`,
+        `size([${el}]) >= (size(fs) * 0.5)`,
+        `size([${el}]) <= 2`,
+        `size([${el}]) <= (size(fs) * 0.5)`,
+        `size([${el}]) = 2`,
+        `size([${el}]) = (size(fs) * 0.5)`,
+        `all(${el} AND elem_alias CONTAINS 'S')`,
+        `size([${el} AND elem_alias CONTAINS 'S']) >= 2`,
+      ].join(' AND ')
+    );
+  });
+
+  it('assigns a distinct element alias to each subquery nesting level', () => {
+    expect(formatQuery(queryWithNestedMatchModes, 'cypher')).toBe(
+      `any(elem_alias IN fs WHERE all(elem_alias_1 IN elem_alias.fv WHERE elem_alias_1 CONTAINS 'S'))`
+    );
+  });
+
+  it('formats groups within subqueries', () => {
+    expect(
+      formatQuery(
+        matchQuery({
+          rules: [
+            { field: 'a b', operator: '=', value: "it's" },
+            'OR',
+            { not: true, rules: [{ field: 'c', operator: 'null', value: '' }] },
+          ],
+        }),
+        'cypher'
+      )
+    ).toBe(
+      `any(elem_alias IN n.fs WHERE elem_alias.\`a b\` = 'it\\'s' OR NOT (elem_alias.c IS NULL))`
+    );
+  });
+
+  it('scopes value fields to the element unless it has no properties', () => {
+    const fieldRule = { field: 'x', operator: '=', value: 'y', valueSource: 'field' as const };
+    for (const [rule, expected] of [
+      [fieldRule, 'elem_alias.x = elem_alias.y'],
+      [
+        { ...fieldRule, operator: 'in', value: 'y, z' },
+        'elem_alias.x IN [elem_alias.y, elem_alias.z]',
+      ],
+      [
+        { ...fieldRule, operator: 'notBetween', value: ['y', 'z'] },
+        'NOT (elem_alias.y <= elem_alias.x AND elem_alias.x <= elem_alias.z)',
+      ],
+      [{ ...fieldRule, value: null }, 'elem_alias.x = null'],
+      [{ ...fieldRule, field: '', value: 'n.y' }, 'elem_alias = n.y'],
+    ] as const) {
+      expect(
+        formatQuery(matchQuery({ combinator: 'and', rules: [rule as RuleType] }), 'cypher')
+      ).toBe(`any(elem_alias IN n.fs WHERE ${expected})`);
+    }
+  });
+
+  it('skips placeholders within subqueries', () => {
+    expect(
+      formatQuery(
+        matchQuery({
+          combinator: 'and',
+          rules: [
+            { field: '~', operator: '=', value: '' },
+            { field: 'z', operator: '=', value: '~', valueSource: 'field' },
+            ...xIsY.rules,
+          ],
+        }),
+        { format: 'cypher', placeholderValueName: '~' }
+      )
+    ).toBe(`any(elem_alias IN n.fs WHERE elem_alias.x = 'y')`);
+  });
+
+  it('handles empty subqueries', () => {
+    const emptyQuery = matchQuery({ combinator: 'and', rules: [] });
+    expect(formatQuery(emptyQuery, 'cypher')).toBe('any(elem_alias IN n.fs WHERE (1 = 1))');
+    expect(formatQuery(emptyQuery, { format: 'cypher', fallbackExpression: '' })).toBe('');
+  });
+
+  it('omits rules with invalid match modes', () => {
+    expect(formatQuery(matchQuery(xIsY, { mode: 'atLeast' }), 'cypher')).toBe('(1 = 1)');
+    expect(formatQuery(matchQuery(xIsY, { mode: 'invalid' as MatchMode }), 'cypher')).toBe(
+      '(1 = 1)'
+    );
+    expect(formatQuery(matchQuery(xIsY, { mode: 'exactly', threshold: -1 }), 'cypher')).toBe(
+      '(1 = 1)'
+    );
+    expect(
+      formatQuery(
+        {
+          combinator: 'and',
+          rules: [{ field: 'f', operator: '=', value: 'v', match: { mode: 'all' } }],
+        },
+        'cypher'
+      )
+    ).toBe('(1 = 1)');
+  });
+});
+
+describe('match modes (gql)', () => {
+  const before = { field: 'a', operator: '=', value: 'b' };
+  const after = { field: 'c', operator: '=', value: 'd' };
+  const matchRule = queryWithMatchModes.rules[0] as RuleType;
+
+  it('omits rules with match modes', () => {
+    expect(formatQuery(queryWithMatchModes, 'gql')).toBe(`(1 = 1)`);
+    expect(formatQuery({ combinator: 'and', rules: [matchRule, before] }, 'gql')).toBe(`a = 'b'`);
+    expect(formatQuery({ rules: [before, 'and', matchRule, 'or', after] }, 'gql')).toBe(
+      `a = 'b' OR c = 'd'`
+    );
+  });
+
+  it('omits rules with invalid match modes', () => {
+    for (const rule of [
+      { ...before, match: { mode: 'all' as const } },
+      { ...matchRule, match: { mode: 'atLeast' as const } },
+      { ...matchRule, match: { mode: 'exactly' as const, threshold: -1 } },
+    ]) {
+      expect(formatQuery({ combinator: 'and', rules: [rule, after] }, 'gql')).toBe(`c = 'd'`);
+    }
+  });
+
+  it('treats negated groups of omitted rules as empty', () => {
+    const negatedGroup = { combinator: 'and', not: true, rules: [matchRule] };
+    expect(formatQuery({ combinator: 'and', rules: [before, negatedGroup] }, 'gql')).toBe(
+      `a = 'b' AND (1 = 1)`
+    );
+    expect(formatQuery(negatedGroup, 'gql')).toBe(`(1 = 1)`);
+  });
 });

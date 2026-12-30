@@ -2,7 +2,12 @@ import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { nameChars, pnBase, pnPrefix } from '../sparqlGrammar';
 import { escapeNewlines, getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
-import { regexFallbackRule, sanitizeRegexFlags, shouldRenderAsNumber } from './utils';
+import {
+  processMatchMode,
+  regexFallbackRule,
+  sanitizeRegexFlags,
+  shouldRenderAsNumber,
+} from './utils';
 
 const escapeDoubleQuotes = (v: string, escapeQuotes?: boolean) =>
   escapeNewlines(escapeQuotes ? v.replaceAll(/(["\\])/g, '\\$1') : v);
@@ -50,6 +55,9 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
   // v8 ignore next
   opts = {}
 ) => {
+  // Match modes are not supported in this format
+  if (processMatchMode(rule) !== null) return '';
+
   const { escapeQuotes, parseNumbers, preserveValueOrder } = opts;
   const { field: rawField, operator, value, valueSource } = rule;
   const valueIsField = valueSource === 'field';

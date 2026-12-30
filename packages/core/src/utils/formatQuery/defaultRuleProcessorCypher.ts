@@ -1,7 +1,12 @@
-import type { RuleProcessor } from '../../types';
+import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor, RuleType } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
+import { lc } from '../misc';
+import { transformQuery } from '../transformQuery';
+import { defaultRuleGroupProcessorCypher } from './defaultRuleGroupProcessorCypher';
 import { orderBetweenValues } from './internalUtils';
 import {
+  getSubqueryElementAlias,
+  processMatchMode,
   quoteCypherIdentifier,
   regexFallbackRule,
   shouldRenderAsNumber,
@@ -11,8 +16,26 @@ import {
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
   escapeQuotes ? `${v}`.replaceAll(/(['\\])/g, '\\$1') : `${v}`;
 
+/** Scopes a subquery rule's field(s) to the list element bound to `alias`. */
+const scopeToElement = (rule: RuleType, alias: string): RuleType => {
+  // Elements w/o properties can only be compared to fields outside the list
+  if (!rule.field) return { ...rule, field: alias };
+  const scope = (v: unknown) => (typeof v === 'string' ? `${alias}.${v.trim()}` : v);
+  const field = `${alias}.${rule.field}`;
+  if (rule.valueSource !== 'field' || rule.match?.mode) return { ...rule, field };
+  const isMultiValue =
+    Array.isArray(rule.value) || /^(?:not)?(?:in|between)$/.test(lc(rule.operator));
+  return {
+    ...rule,
+    field,
+    value: isMultiValue ? toArray(rule.value).map(scope) : scope(rule.value),
+  };
+};
+
 /**
  * Default rule processor used by {@link formatQuery} for "cypher" and "gql" formats.
+ *
+ * Rules with a `match` mode are only supported for "cypher". They are omitted for "gql".
  *
  * @group Export
  */
@@ -24,6 +47,58 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
   const { escapeQuotes, parseNumbers, preserveValueOrder } = opts;
   const { operator, value, valueSource } = rule;
   const field = quoteCypherIdentifier(rule.field);
+  const matchEval = processMatchMode(rule);
+
+  if (matchEval !== null) {
+    // List predicates and comprehensions are not part of GQL
+    if (!matchEval || opts.format === 'gql') return '';
+
+    const { mode, threshold } = matchEval;
+
+    const subqueryDepth = opts.subqueryDepth ?? 0;
+    const elementAlias = getSubqueryElementAlias(subqueryDepth);
+
+    const elementFilter = defaultRuleGroupProcessorCypher(
+      transformQuery(value as RuleGroupType, {
+        ruleProcessor: r =>
+          // Placeholders must remain recognizable
+          r.field === opts.placeholderFieldName ||
+          (opts.placeholderValueName !== undefined && r.value === opts.placeholderValueName)
+            ? r
+            : scopeToElement(r, elementAlias),
+      }),
+      { ...(opts as FormatQueryFinalOptions), subqueryDepth: subqueryDepth + 1 }
+    );
+
+    // `fallbackExpression` may be empty
+    if (!elementFilter) return '';
+
+    const filteredList = `${elementAlias} IN ${field} WHERE ${elementFilter}`;
+
+    switch (mode) {
+      case 'all':
+        return `all(${filteredList})`;
+
+      case 'none':
+        return `none(${filteredList})`;
+
+      case 'some':
+        return `any(${filteredList})`;
+
+      case 'atleast':
+      case 'atmost':
+      case 'exactly': {
+        const op = mode === 'atleast' ? '>=' : mode === 'atmost' ? '<=' : '=';
+        const count =
+          threshold > 0 && threshold < 1 ? `(size(${field}) * ${threshold})` : threshold;
+        return `size([${filteredList}]) ${op} ${count}`;
+      }
+
+      default:
+        return '';
+    }
+  }
+
   const valueIsField = valueSource === 'field';
   const operatorTL = operator.toLowerCase();
 
