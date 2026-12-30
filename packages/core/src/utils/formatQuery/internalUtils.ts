@@ -13,6 +13,22 @@ import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 export const normalizeCombinator = (combinator: string): string =>
   /^(?:and|or)$/i.test(combinator) ? lc(combinator) : combinator;
 
+const plainNumberRegex = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+/**
+ * Prepares a value that renders as a number (see {@link shouldRenderAsNumber}) for output as a
+ * numeric literal. Strings that aren't valid literals in most languages (e.g. `"1,234"`, `"1_234"`,
+ * or `"1 1/2"`) are parsed. Others are only trimmed, so they keep their precision and notation.
+ *
+ * @internal
+ */
+export const toNumericLiteral = (v: unknown): unknown => {
+  const trimmed = trimIfString(v);
+  return typeof trimmed !== 'string' || plainNumberRegex.test(trimmed)
+    ? trimmed
+    : parseNumber(trimmed, { parseNumbers: 'strict', bigIntOnOverflow: true });
+};
+
 /**
  * Returns `v` as a number if it's `NaN`/`±Infinity`, including numeric strings that overflow when
  * `parseNumbers` is set, else `undefined`.
@@ -85,7 +101,7 @@ export const orderBetweenValues = (
     typeof v === 'bigint'
       ? v
       : typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)
-        ? Number(trimIfString(v))
+        ? Number(parseNumber(v, { parseNumbers: 'strict' }))
         : Number.NaN;
   return toNum(second) < toNum(first) ? [second, first] : [first, second];
 };

@@ -4,7 +4,7 @@ import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorJSONata } from './defaultRuleGroupProcessorJSONata';
-import { getNonFiniteLiteral } from './internalUtils';
+import { getNonFiniteLiteral, toNumericLiteral } from './internalUtils';
 import {
   getQuotedFieldName,
   processMatchMode,
@@ -133,7 +133,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         valueIsField
           ? qfn(trimIfString(value))
           : useBareValue
-            ? (nonFinite(value) ?? trimIfString(value))
+            ? (nonFinite(value) ?? toNumericLiteral(value))
             : quote(value, escapeQuotes)
       }`;
 
@@ -177,7 +177,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
             valueIsField
               ? `${qfn(trimIfString(val))}`
               : isNumeric(val) || typeof val === 'boolean'
-                ? (nonFinite(val) ?? `${trimIfString(val)}`)
+                ? (nonFinite(val) ?? `${toNumericLiteral(val)}`)
                 : quote(val, escapeQuotes)
           )
           .join(', ')}]`,

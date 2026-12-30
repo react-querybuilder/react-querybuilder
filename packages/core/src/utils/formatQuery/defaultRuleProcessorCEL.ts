@@ -4,7 +4,7 @@ import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
-import { escapeNewlines, getNonFiniteLiteral } from './internalUtils';
+import { escapeNewlines, getNonFiniteLiteral, toNumericLiteral } from './internalUtils';
 import {
   getSubqueryElementAlias,
   processMatchMode,
@@ -54,7 +54,7 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     typeof v === 'bigint' ||
     shouldRenderAsNumber(v, parseNumbers);
   const renderBare = (v: unknown) =>
-    getNonFiniteLiteral(v, nonFiniteCEL, parseNumbers) ?? toCELNumber(v);
+    getNonFiniteLiteral(v, nonFiniteCEL, parseNumbers) ?? toCELNumber(toNumericLiteral(v));
 
   const matchEval = processMatchMode(rule);
 

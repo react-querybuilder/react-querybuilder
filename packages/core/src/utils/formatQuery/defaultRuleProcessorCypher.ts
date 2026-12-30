@@ -1,6 +1,6 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
-import { orderBetweenValues } from './internalUtils';
+import { orderBetweenValues, toNumericLiteral } from './internalUtils';
 import {
   quoteCypherIdentifier,
   regexFallbackRule,
@@ -32,7 +32,7 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return quoteCypherIdentifier(trimIfString(v) as string);
     if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+      return `${toNumericLiteral(v)}`;
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 

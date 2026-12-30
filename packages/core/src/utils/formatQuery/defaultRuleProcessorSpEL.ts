@@ -5,7 +5,7 @@ import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSpEL } from './defaultRuleGroupProcessorSpEL';
-import { getNonFiniteLiteral } from './internalUtils';
+import { getNonFiniteLiteral, toNumericLiteral } from './internalUtils';
 import { processMatchMode, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('doesnot');
@@ -53,7 +53,7 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
     typeof v === 'bigint' ||
     shouldRenderAsNumber(v, parseNumbers);
   const renderBare = (v: unknown) =>
-    getNonFiniteLiteral(v, nonFiniteSpEL, parseNumbers) ?? toSpELNumber(v);
+    getNonFiniteLiteral(v, nonFiniteSpEL, parseNumbers) ?? toSpELNumber(toNumericLiteral(v));
 
   const matchEval = processMatchMode(rule);
 

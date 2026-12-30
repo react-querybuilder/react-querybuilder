@@ -1,8 +1,8 @@
 import type { ValueProcessorByRule } from '../../types';
-import { toArray, trimIfString } from '../arrayUtils';
+import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { toNonFinite } from './internalUtils';
+import { toNonFinite, toNumericLiteral } from './internalUtils';
 import {
   getQuotedFieldName,
   isValidValue,
@@ -138,7 +138,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
             valueIsField
               ? wrapFieldName(v)
               : isBareNumber(v)
-                ? `${trimIfString(v)}`
+                ? `${toNumericLiteral(v)}`
                 : `${wrapAndEscape(v)}`
           )
           .join(', ')})`;
@@ -223,6 +223,6 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
   return valueIsField
     ? wrapFieldName(value)
     : isBareNumber(value)
-      ? `${trimIfString(value)}`
+      ? `${toNumericLiteral(value)}`
       : `${wrapAndEscape(value)}`;
 };
