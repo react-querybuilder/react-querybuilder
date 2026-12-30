@@ -11,9 +11,15 @@ const plainNumberRegex = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 export const toPlainNumber = (v: unknown, parseNumbers?: ParseNumberMethod): unknown => {
   if (typeof v !== 'string') return v;
   const trimmed = v.trim();
+  if (plainNumberRegex.test(trimmed)) return trimmed;
   // `parseFloat` stops at the first separator, so "native" keeps its own result
   const plain = parseNumbers === 'native' ? trimmed : trimmed.replaceAll(/(?<=\d)[,_](?=\d)/g, '');
-  return plainNumberRegex.test(plain)
-    ? plain
-    : String(parseNumber(trimmed, { parseNumbers, bigIntOnOverflow: true }));
+  if (!plainNumberRegex.test(plain)) {
+    return String(parseNumber(trimmed, { parseNumbers, bigIntOnOverflow: true }));
+  }
+  // Some formats reject a leading "+", leading zeros, or a bare decimal point
+  return plain
+    .replace(/^\+/, '')
+    .replace(/^(-?)0+(?=\d)/, '$1')
+    .replace(/^(-?)\./, (_match, sign: string) => `${sign}0.`);
 };

@@ -73,6 +73,25 @@ it('keeps fractional digits when removing separators in text formats', () => {
   }
 });
 
+it('writes separated numbers in a form every text format accepts', () => {
+  const values: Record<string, string> = {
+    '+1,234': '1234',
+    '-1,234': '-1234',
+    '.1_234': '0.1234',
+    '-.1_234': '-0.1234',
+    '0,123': '123',
+    '0,000.5': '0.5',
+  };
+  for (const [value, expected] of Object.entries(values)) {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [{ field: 'f', operator: '>', value }],
+    };
+    expect(formatQuery(query, { format: 'sql', parseNumbers: true })).toBe(`(f > ${expected})`);
+    expect(formatQuery(query, { format: 'jsonata', parseNumbers: true })).toBe(`f > ${expected}`);
+  }
+});
+
 it('formats JSON correctly', () => {
   expect(formatQuery(query)).toBe(JSON.stringify(query, null, 2));
   expect(formatQuery(query, {})).toBe(JSON.stringify(query, null, 2));
