@@ -480,6 +480,7 @@ it('handles "in" operator', () => {
     'f1 in [f2,f3]',
     wrapRule({ field: 'f1', operator: 'in', value: ['f2', 'f3'], valueSource: 'field' })
   );
+  expectParseJSONata('f1 in []', wrapRule({ field: 'f1', operator: 'in', value: [] }));
 });
 
 it('handles multiple negations', () => {
