@@ -1,4 +1,4 @@
-import type { FormatQueryOptions, RuleGroupType, RuleProcessor } from '../../../types';
+import type { FormatQueryOptions, MatchConfig, RuleGroupType, RuleProcessor } from '../../../types';
 import { add } from '../../queryTools';
 import { defaultRuleProcessorLDAP } from '../defaultRuleProcessorLDAP';
 import { formatQuery } from '../formatQuery';
@@ -146,4 +146,22 @@ it('preserveValueOrder', () => {
       preserveValueOrder: true,
     })
   ).toBe(`(&(&(f1>=12)(f1<=14))(&(f2>=14)(f2<=12)))`);
+});
+
+it('omits rules with match modes', () => {
+  const rule = {
+    field: 'f',
+    operator: '=',
+    value: { combinator: 'and', rules: [{ field: 'x', operator: '=', value: 'y' }] },
+  };
+  for (const match of [
+    { mode: 'all' },
+    { mode: 'atLeast', threshold: 2 },
+    { mode: 'atLeast' },
+    { mode: 'atLeast', threshold: -1 },
+  ] satisfies MatchConfig[]) {
+    expect(formatQuery({ combinator: 'and', rules: [{ ...rule, match }] }, 'ldap')).toBe(
+      formatQuery({ combinator: 'and', rules: [] }, 'ldap')
+    );
+  }
 });

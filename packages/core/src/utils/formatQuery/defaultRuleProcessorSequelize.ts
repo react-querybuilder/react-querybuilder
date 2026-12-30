@@ -43,8 +43,8 @@ export const defaultRuleProcessorSequelize: RuleProcessor = (
     sequelizeFn?: FnType;
   };
 
-  // Match modes are not supported in this format
-  if (processMatchMode(rule)) return undefined;
+  // Match modes, valid or not, are not supported in this format
+  if (processMatchMode(rule) !== null) return undefined;
 
   // Regex w/ field value source or non-regex preset not supported; fall back to `contains`-style
   if (

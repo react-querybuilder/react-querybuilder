@@ -55,6 +55,13 @@ it('covers Sequelize', () => {
       { format: 'sequelize', context: contextWithAllReqs }
     )
   ).toBeUndefined();
+
+  expect(
+    formatQuery(
+      { rules: [{ field: 'f', operator: '=', value: { rules: [] }, match: { mode: 'atLeast' } }] },
+      { format: 'sequelize', context: contextWithAllReqs }
+    )
+  ).toBeUndefined();
 });
 
 it('handles operator case variations', () => {

@@ -33,8 +33,8 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
     valueSource === 'field' ||
     // `value` is null/undefined/empty and the operator is not unary, or
     (nullOrUndefinedOrEmpty(value) && operatorLC !== 'null' && operatorLC !== 'notnull') ||
-    // a valid `match` property is found (match modes are not supported in this format)
-    processMatchMode(rule)
+    // a `match` property is found, valid or not (match modes are not supported in this format)
+    processMatchMode(rule) !== null
   ) {
     return '';
   }

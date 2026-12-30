@@ -98,6 +98,22 @@ it('formats to prisma query correctly', () => {
     { rules: [{ field: 'f', operator: '=', value: { rules: [] }, match: { mode: 'all' } }] },
     {}
   );
+  // Rules with an invalid match mode threshold are omitted, too
+  for (const threshold of [undefined, -1]) {
+    expectPrisma(
+      {
+        rules: [
+          {
+            field: 'f',
+            operator: '=',
+            value: { rules: [{ field: 'x', operator: '=', value: 'y' }] },
+            match: { mode: 'atLeast', threshold },
+          },
+        ],
+      },
+      {}
+    );
+  }
   // Test for newline in value and `not` at top level
   expectPrisma(
     {

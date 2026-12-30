@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1222] `formatQuery` with the "ldap", "prisma", and "sequelize" formats omits rules with an invalid match mode (e.g. a missing `threshold`). Previously the subquery was exported as a value.
 - [#1215] `parseJsonLogic` fixes:
   - `in` operations with two fields (e.g. `{ in: [{ var: 'f2' }, { var: 'f1' }] }`) use the second operand as the `field` and the first as the `value`, matching the output of `formatQuery` for `contains` and `doesNotContain` rules. Previously they were swapped.
   - `in` lists containing a mix of strings, numbers, `bigint`s, and booleans are imported. Previously the rule was ignored.
@@ -2865,6 +2866,7 @@ _TL;DR: These are probably not breaking changes._
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 [#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
+[#1222]: https://github.com/react-querybuilder/react-querybuilder/pull/1222
 
 <!-- #endregion -->
 
