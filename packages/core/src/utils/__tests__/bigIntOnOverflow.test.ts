@@ -6,6 +6,7 @@ import { parseGremlin } from '../parseGremlin';
 import { parseJSONata } from '../parseJSONata';
 import { parseMongoDB } from '../parseMongoDB';
 import { parseSpEL } from '../parseSpEL';
+import { parseSQL } from '../parseSQL';
 
 const big = '9007199254740993';
 const rounded = 9007199254740992;
@@ -153,4 +154,13 @@ it('parseMongoDB imports bigints from "mongodb_query"', () => {
     ],
   };
   expect(parseMongoDB(formatQuery(query, 'mongodb_query'), { listsAsArrays: true })).toEqual(query);
+});
+
+it('parseSQL does not round large decimals to bigints', () => {
+  const options = { bigIntOnOverflow: true, listsAsArrays: true };
+  const valueOf = (sql: string) => (parseSQL(sql, options).rules[0] as DefaultRuleType).value;
+  expect(valueOf(`f = ${big}`)).toBe(BigInt(big));
+  expect(valueOf('f = 9007199254740992.5')).toBe(rounded);
+  expect(valueOf('f = -9007199254740992.5')).toBe(-rounded);
+  expect(valueOf(`f in (${big}, 9007199254740992.5)`)).toEqual([BigInt(big), rounded]);
 });

@@ -48,3 +48,34 @@ it('parses numbers as bigints', () => {
     9_007_199_254_740_992n
   );
 });
+
+it('only generates bigints for integers', () => {
+  const parse = (v: string, parseNumbers: 'strict' | 'enhanced' = 'strict') =>
+    parseNumber(v, { parseNumbers, bigIntOnOverflow: true });
+  for (const v of [
+    '9007199254740992.5',
+    '+9,007,199,254,740,992.50',
+    '90071992547409925e-1',
+    '900719925474099.25e1',
+    '18014398509481985/2',
+    '9007199254740992 1/2',
+    '9007199254740992½',
+  ]) {
+    expect(parse(v)).toBe(9007199254740992);
+  }
+  expect(parse('-9007199254740992.5')).toBe(-9007199254740992);
+  expect(parse('9007199254740992.5abc', 'enhanced')).toBe(9007199254740992);
+  for (const v of [
+    '9007199254740993',
+    '9007199254740993.0',
+    '900719925474099.3e1',
+    '90071992547409930e-1',
+    '18014398509481986/2',
+    '9007199254740992 2/2',
+  ]) {
+    expect(parse(v)).toBe(9007199254740993n);
+  }
+  expect(parse('9007199254740993abc', 'enhanced')).toBe(9007199254740993n);
+  expect(parse('1.5')).toBe(1.5);
+  expect(parse('0.0')).toBe(0);
+});
