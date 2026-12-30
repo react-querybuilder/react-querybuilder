@@ -112,6 +112,16 @@ export const isRQBJsonLogicEndsWith = (logic: unknown): logic is RQBJsonLogicEnd
 export const isJsonLogicExpressionOperand = (logic: unknown): logic is JsonLogicExpressionOperand =>
   isPojo(logic) && !isRQBJsonLogicVar(logic);
 
+/** Literal allowed in an `in` list. Excludes `null`, which comma-separated values can't represent. */
+export const isJsonLogicListLiteral = (v: unknown): v is string | number | bigint | boolean =>
+  typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean';
+
+/** Whether all "between" bounds are literals of the same kind (`number`/`bigint` can mix). */
+export const areJsonLogicLiteralBounds = (bounds: unknown[]): boolean =>
+  bounds.every(b => typeof b === 'string') ||
+  bounds.every(b => typeof b === 'number' || typeof b === 'bigint') ||
+  bounds.every(b => typeof b === 'boolean');
+
 // Type guards for unused JsonLogic operations
 
 // import type {
