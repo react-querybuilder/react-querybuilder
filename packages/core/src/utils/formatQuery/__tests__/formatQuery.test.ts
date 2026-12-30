@@ -62,6 +62,17 @@ it('keeps every digit of large integer strings in text formats', () => {
   );
 });
 
+it('keeps fractional digits when removing separators in text formats', () => {
+  for (const value of ['9_007_199_254_740_992.5', '9,007,199,254,740,992.5']) {
+    expect(
+      formatQuery(
+        { combinator: 'and', rules: [{ field: 'f', operator: '>', value }] },
+        { format: 'sql', parseNumbers: true }
+      )
+    ).toBe('(f > 9007199254740992.5)');
+  }
+});
+
 it('formats JSON correctly', () => {
   expect(formatQuery(query)).toBe(JSON.stringify(query, null, 2));
   expect(formatQuery(query, {})).toBe(JSON.stringify(query, null, 2));
