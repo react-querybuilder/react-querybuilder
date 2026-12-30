@@ -86,6 +86,11 @@ it('handles every letter within strings', () => {
   }
 });
 
+it('preserves doubled double quotes and NUL characters in strings', () => {
+  expectParseSpEL(`f == 'a""b'`, wrapRule({ field: 'f', operator: '=', value: 'a""b' }));
+  expectParseSpEL("f == 'a\0b'", wrapRule({ field: 'f', operator: '=', value: 'a\0b' }));
+});
+
 it('handles "like" comparisons', () => {
   // `matches` is a full-string match; unwrapped literal = equality
   expectParseSpEL('f1 matches "Test"', wrapRule({ field: 'f1', operator: '=', value: 'Test' }));

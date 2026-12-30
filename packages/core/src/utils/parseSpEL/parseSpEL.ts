@@ -361,14 +361,43 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
 
   const prepare = options.generateIDs ? prepareRuleGroup : <T>(g: T) => g;
 
+  // spel2js collapses doubled double quotes and treats NUL as end of input. Replace
+  // these characters inside string literals with unique placeholders, then restore them
+  // in the compiled expression values below.
+  const replacements = new Map<string, string>();
+  let compileSource = spel;
+  let placeholderIndex = 0;
+  const placeholderFor = (value: string) => {
+    let placeholder: string;
+    do {
+      placeholder = `RQBSPelPlaceholder${placeholderIndex++}X`;
+    } while (spel.includes(placeholder));
+    replacements.set(placeholder, value);
+    return placeholder;
+  };
+  compileSource = compileSource.replace(/(['"])(?:\\.|(?!\1)[^\\])*?\1/g, literal =>
+    literal.replace(/""|\0/g, value => placeholderFor(value))
+  );
+
   let compiledSpEL: SpELExpressionNode;
   try {
-    compiledSpEL = SpelExpressionEvaluator.compile(spel)._compiledExpression;
+    compiledSpEL = SpelExpressionEvaluator.compile(compileSource)._compiledExpression;
   } catch {
     return prepare(emptyQuery);
   }
 
-  const processedSpEL = processCompiledExpression(compiledSpEL, spel);
+  const processedSpEL = processCompiledExpression(compiledSpEL, compileSource);
+  if (replacements.size) {
+    const restore = (expr: SpELProcessedExpression): void => {
+      if (typeof expr.value === 'string') {
+        for (const [placeholder, value] of replacements) {
+          expr.value = expr.value.replaceAll(placeholder, value);
+        }
+      }
+      expr.children.forEach(restore);
+    };
+    restore(processedSpEL);
+  }
 
   const result = parseProcessedSpEL(processedSpEL);
   if (result) {

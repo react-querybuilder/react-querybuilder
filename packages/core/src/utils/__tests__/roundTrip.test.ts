@@ -383,10 +383,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     roundedBigints,
     parametersAsFields,
     [
-      '`spel2js` treats NUL as the end of the input',
-      cases(['=', '!=', ...operatorsOfKind('string')], ['NUL']),
-    ],
-    [
       'The parser does not support `concat`',
       fieldComparisons.filter(n => /^(?:contains|doesNotContain|beginsWith|endsWith) /.test(n)),
     ],
