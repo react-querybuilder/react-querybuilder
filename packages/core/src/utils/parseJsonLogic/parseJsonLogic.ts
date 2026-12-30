@@ -16,7 +16,7 @@ import type {
 import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
-import { convertToIC } from '../convertQuery';
+import { convertFromIC, convertToIC } from '../convertQuery';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isPojo } from '../misc';
 import { objectKeys } from '../objectUtils';
@@ -24,6 +24,7 @@ import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUti
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import type { JsonLogicExpressionOperand, ParseJsonLogicExpressionContext } from './types';
 import {
+  areJsonLogicLiteralBounds,
   getUnaryOperand,
   isJsonLogicAll,
   isJsonLogicAnd,
@@ -38,6 +39,7 @@ import {
   isJsonLogicInString,
   isJsonLogicLessThan,
   isJsonLogicLessThanOrEqual,
+  isJsonLogicListLiteral,
   isJsonLogicNegation,
   isJsonLogicNone,
   isJsonLogicNotEqual,
@@ -118,19 +120,13 @@ function parseJsonLogic(
       getValueSources,
     });
 
+  const isCustomOperation = (op: string) =>
+    !!jsonLogicOperations && objectKeys(jsonLogicOperations).includes(op);
+
   const exprCtx: ParseJsonLogicExpressionContext = {
     fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
 
-  // Overload 1: Always return a rule group or false for the outermost logic object
-  function processLogic(logic: RQBJsonLogic, outermost: true): DefaultRuleGroupType | false;
-  // Overload 2: If not the outermost object, return value could also be a rule
-  function processLogic(
-    logic: RQBJsonLogic,
-    outermost?: false,
-    inSubquery?: boolean
-  ): DefaultRuleGroupType | DefaultRuleType | false;
-  // Implementation
   function processLogic(
     logic: RQBJsonLogic,
     outermost?: boolean,
@@ -143,8 +139,13 @@ function parseJsonLogic(
     const [key, keyValue] = Object.entries(logic || {})?.[0] ?? [];
 
     // Custom operations process logic
-    if (jsonLogicOperations && objectKeys(jsonLogicOperations).includes(key)) {
-      const rule = jsonLogicOperations[key](keyValue) as DefaultRuleType;
+    if (jsonLogicOperations && isCustomOperation(key)) {
+      const result = jsonLogicOperations[key](keyValue) as DefaultRuleType | false;
+      // Standard groups can't contain groups with independent combinators
+      const rule =
+        result && !options.independentCombinators && isRuleGroup(result)
+          ? (convertFromIC(result) as DefaultRuleGroupType)
+          : result;
       return rule
         ? outermost && !isRuleGroup(rule)
           ? { combinator: 'and', rules: [rule] }
@@ -187,9 +188,10 @@ function parseJsonLogic(
             return { combinator: 'and', rules: [newRule] };
           }
           return newRule;
-        } else if (isJsonLogicBetweenExclusive(operand) || isRuleGroupType(rule)) {
+        } else if (isRuleGroup(rule) && !rule.not) {
           return { ...rule, not: true };
         }
+        // Wrap rules and already-negated groups
         return { combinator: 'and', rules: [rule], not: true };
       }
       return false;
@@ -284,8 +286,10 @@ function parseJsonLogic(
         field = second.var;
         value = first;
       } else if (isRQBJsonLogicVar(first) && isRQBJsonLogicVar(second)) {
-        field = first.var;
-        value = second.var;
+        // `in` operands are reversed: [needle, haystack]
+        [field, value] = isJsonLogicInString(logic)
+          ? [second.var, first.var]
+          : [first.var, second.var];
         valueSource = 'field';
       } else {
         return false;
@@ -339,17 +343,17 @@ function parseJsonLogic(
       field = logic['<'][1].var;
       const values = [logic['<'][0], logic['<'][2]];
       // v8 ignore else
-      if (
-        values.every(v => isRQBJsonLogicVar(v)) ||
-        values.every(el => typeof el === 'string') ||
-        values.every(el => typeof el === 'number') ||
-        values.every(el => typeof el === 'boolean')
-      ) {
-        return (
-          processLogic({
-            and: [{ '>': [{ var: field }, values[0]] }, { '<': [{ var: field }, values[1]] }],
-          }) || /* v8 ignore start -- @preserve */ false /* v8 ignore stop -- @preserve */
+      if (values.every(v => isRQBJsonLogicVar(v)) || areJsonLogicLiteralBounds(values)) {
+        const range = processLogic(
+          { and: [{ '>': [{ var: field }, values[0]] }, { '<': [{ var: field }, values[1]] }] },
+          false,
+          inSubquery
         );
+        // Drop if either bound was rejected; a partial range could change the query's meaning.
+        // Custom `and` results are kept as is.
+        return range && isRuleGroup(range) && !isCustomOperation('and') && range.rules.length < 2
+          ? false
+          : range;
       }
     } else if (isJsonLogicBetweenInclusive(logic) && isRQBJsonLogicVar(logic['<='][1])) {
       field = logic['<='][1].var;
@@ -368,17 +372,15 @@ function parseJsonLogic(
         return rule ? (outermost ? { combinator: 'and', rules: [rule] } : rule) : false;
       }
       if (logic['<='].every(v => isRQBJsonLogicVar(v))) {
-        const vars = values as RQBJsonLogicVar[];
+        const fieldList = (values as RQBJsonLogicVar[]).map(el => el.var);
         valueSource = 'field';
-        const fieldList = vars.map(el => el.var).filter(sf => fieldIsValid(field, operator, sf));
-        value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
+        // Drop if either bound is invalid
+        if (fieldList.every(sf => fieldIsValid(field, operator, sf))) {
+          value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
+        }
       } else {
         // v8 ignore else
-        if (
-          values.every(el => typeof el === 'string') ||
-          values.every(el => typeof el === 'number') ||
-          values.every(el => typeof el === 'boolean')
-        ) {
+        if (areJsonLogicLiteralBounds(values)) {
           value = listsAsArrays
             ? values
             : joinWith(
@@ -388,7 +390,8 @@ function parseJsonLogic(
         }
       }
 
-      if (fieldIsValid(field, operator) && value.length >= 2) {
+      // Field bounds are already validated
+      if ((valueSource === 'field' || fieldIsValid(field, operator)) && value.length >= 2) {
         rule = { field, operator, value, valueSource };
       }
     } else if (
@@ -417,12 +420,7 @@ function parseJsonLogic(
           .filter(sf => fieldIsValid(field, operator, sf));
         value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
       } else {
-        if (
-          fieldIsValid(field, operator) &&
-          (logic.in[1].every(el => typeof el === 'string') ||
-            logic.in[1].every(el => typeof el === 'number') ||
-            logic.in[1].every(el => typeof el === 'boolean'))
-        ) {
+        if (fieldIsValid(field, operator) && logic.in[1].every(el => isJsonLogicListLiteral(el))) {
           value = listsAsArrays
             ? logic.in[1]
             : joinWith(
@@ -453,7 +451,12 @@ function parseJsonLogic(
   }
 
   const result = processLogic(logicRoot, true);
-  const finalQuery: DefaultRuleGroupType = result || emptyRuleGroup;
+  // `!!` and custom operations can produce a rule at the root
+  const finalQuery: DefaultRuleGroupType = !result
+    ? emptyRuleGroup
+    : isRuleGroup(result)
+      ? result
+      : { combinator: 'and', rules: [result] };
   return prepare(options.independentCombinators ? convertToIC(finalQuery) : finalQuery);
 }
 
