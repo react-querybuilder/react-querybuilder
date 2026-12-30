@@ -71,13 +71,13 @@ export const isSpELBetweenValues = (expr: SpELProcessedExpression): expr is SpEL
   expr.type === 'between' &&
   isSpELIdentifier(expr.children[0]) &&
   expr.children[1].type === 'list' &&
-  expr.children[1].children.length >= 2 &&
+  expr.children[1].children.length === 2 &&
   expr.children[1].children.every(c => isSpELPrimitive(c));
 export const isSpELBetweenFields = (expr: SpELProcessedExpression): expr is SpELBetweenFields =>
   expr.type === 'between' &&
   isSpELIdentifier(expr.children[0]) &&
   expr.children[1].type === 'list' &&
-  expr.children[1].children.length >= 2 &&
+  expr.children[1].children.length === 2 &&
   expr.children[1].children.every(c => isSpELIdentifier(c));
 
 /** A SpEL arithmetic infix node (`op-plus`/`op-minus`/`op-multiply`/`op-divide`/`op-modulus`). */
