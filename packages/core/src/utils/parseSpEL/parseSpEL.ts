@@ -377,10 +377,10 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
     }
     return placeholder;
   };
-  compileSource = compileSource.replace(
-    /(['"])((?:\\.|(?!\1)[^\\])*?)\1/g,
-    (_literal, quote: string, content: string) =>
-      `${quote}${content.replace(/""|\0/g, placeholderFor)}${quote}`
+  // A quote is escaped by doubling it, and a backslash is an ordinary character. `""` in a
+  // double-quoted literal is therefore an escaped quote, which spel2js already handles.
+  compileSource = compileSource.replace(/'(?:''|[^'])*'|"(?:""|[^"])*"/g, literal =>
+    literal.replace(literal.startsWith("'") ? /""|\0/g : /\0/g, placeholderFor)
   );
 
   let compiledSpEL: SpELExpressionNode;

@@ -94,6 +94,18 @@ it('preserves doubled double quotes and NUL characters in strings', () => {
 
 it('keeps empty double-quoted strings as values', () => {
   expectParseSpEL('f == ""', wrapRule({ field: 'f', operator: '=', value: '' }));
+  expectParseSpEL(String.raw`f == 'a\' && g == "" && h == 'b'`, {
+    combinator: 'and',
+    rules: [
+      { field: 'f', operator: '=', value: 'a\\' },
+      { field: 'g', operator: '=', value: '' },
+      { field: 'h', operator: '=', value: 'b' },
+    ],
+  });
+});
+
+it('reads doubled quotes in double-quoted strings as one quote', () => {
+  expectParseSpEL('f == "a""b"', wrapRule({ field: 'f', operator: '=', value: 'a"b' }));
 });
 
 it('restores doubled double quotes in method receivers', () => {
