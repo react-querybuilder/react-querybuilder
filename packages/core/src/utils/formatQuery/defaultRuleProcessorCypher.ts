@@ -1,6 +1,7 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { orderBetweenValues } from './internalUtils';
+import { toPlainNumber } from './toPlainNumber';
 import {
   quoteCypherIdentifier,
   regexFallbackRule,
@@ -32,7 +33,7 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return quoteCypherIdentifier(trimIfString(v) as string);
     if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+      return toPlainNumber(v, parseNumbers) as string;
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 
@@ -86,7 +87,10 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
       if (arr.length < 2) return '';
       const [lo, hi] = valueIsField
         ? arr
-        : orderBetweenValues(arr, { parseNumbers: !!parseNumbers, preserveValueOrder });
+        : orderBetweenValues(arr, {
+            parseNumbers: !!parseNumbers,
+            preserveValueOrder,
+          });
       const [low, high] = [fmtVal(lo), fmtVal(hi)];
       const expr = `${low} <= ${field} AND ${field} <= ${high}`;
       return operatorTL === 'notbetween' ? `NOT (${expr})` : expr;

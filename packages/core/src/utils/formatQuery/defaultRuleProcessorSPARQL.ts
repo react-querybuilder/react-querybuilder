@@ -2,6 +2,7 @@ import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { nameChars, pnBase, pnPrefix } from '../sparqlGrammar';
 import { escapeNewlines, getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
+import { toPlainNumber } from './toPlainNumber';
 import { regexFallbackRule, sanitizeRegexFlags, shouldRenderAsNumber } from './utils';
 
 const escapeDoubleQuotes = (v: string, escapeQuotes?: boolean) =>
@@ -64,7 +65,7 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     const nonFinite = getNonFiniteLiteral(v, nonFiniteSPARQL, parseNumbers);
     if (nonFinite) return nonFinite;
     if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+      return toPlainNumber(v, parseNumbers) as string;
     /* v8 ignore start -- @preserve */
     const s = typeof v === 'string' ? v : (JSON.stringify(v) ?? '');
     /* v8 ignore stop -- @preserve */
@@ -126,7 +127,10 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
       if (arr.length < 2) return '';
       const [lo, hi] = valueIsField
         ? arr
-        : orderBetweenValues(arr, { parseNumbers: !!parseNumbers, preserveValueOrder });
+        : orderBetweenValues(arr, {
+            parseNumbers: !!parseNumbers,
+            preserveValueOrder,
+          });
       return `${field} >= ${fmtVal(lo)} && ${field} <= ${fmtVal(hi)}`;
     }
     case 'notbetween': {
@@ -134,7 +138,10 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
       if (arr.length < 2) return '';
       const [lo, hi] = valueIsField
         ? arr
-        : orderBetweenValues(arr, { parseNumbers: !!parseNumbers, preserveValueOrder });
+        : orderBetweenValues(arr, {
+            parseNumbers: !!parseNumbers,
+            preserveValueOrder,
+          });
       return `(${field} < ${fmtVal(lo)} || ${field} > ${fmtVal(hi)})`;
     }
     default:

@@ -1,8 +1,9 @@
 import type { ValueProcessorByRule } from '../../types';
-import { toArray, trimIfString } from '../arrayUtils';
+import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { toNonFinite } from './internalUtils';
+import { toPlainNumber } from './toPlainNumber';
 import {
   getQuotedFieldName,
   isValidValue,
@@ -120,7 +121,10 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
     );
   const wrapAndEscape = (v: unknown) => quoteValue(escapeValue(toNonFinite(v, parseNumbers) ?? v));
   const wrapFieldName = (v: unknown) =>
-    getQuotedFieldName(v as string, { quoteFieldNamesWith, fieldIdentifierSeparator });
+    getQuotedFieldName(v as string, {
+      quoteFieldNamesWith,
+      fieldIdentifierSeparator,
+    });
   const likeOpts = { concatOperator, quoteValuesWith, wrapValueWith };
 
   switch (operatorLowerCase) {
@@ -138,7 +142,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
             valueIsField
               ? wrapFieldName(v)
               : isBareNumber(v)
-                ? `${trimIfString(v)}`
+                ? `${toPlainNumber(v, parseNumbers)}`
                 : `${wrapAndEscape(v)}`
           )
           .join(', ')})`;
@@ -223,6 +227,6 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
   return valueIsField
     ? wrapFieldName(value)
     : isBareNumber(value)
-      ? `${trimIfString(value)}`
+      ? `${toPlainNumber(value, parseNumbers)}`
       : `${wrapAndEscape(value)}`;
 };

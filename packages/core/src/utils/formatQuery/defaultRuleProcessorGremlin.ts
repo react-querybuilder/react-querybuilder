@@ -1,6 +1,7 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { escapeNewlines, orderBetweenValues } from './internalUtils';
+import { toPlainNumber } from './toPlainNumber';
 import { regexFallbackRule, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
@@ -31,7 +32,7 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return trimIfString(v) as string;
     if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+      return `${toPlainNumber(v, parseNumbers)}`;
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 
@@ -87,7 +88,10 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
       if (arr.length < 2) return '';
       const [lo, hi] = valueIsField
         ? arr
-        : orderBetweenValues(arr, { parseNumbers: !!parseNumbers, preserveValueOrder });
+        : orderBetweenValues(arr, {
+            parseNumbers: !!parseNumbers,
+            preserveValueOrder,
+          });
       return `.has('${prop}', between(${fmtVal(lo)}, ${fmtVal(hi)}))`;
     }
     case 'notbetween': {
@@ -95,7 +99,10 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
       if (arr.length < 2) return '';
       const [lo, hi] = valueIsField
         ? arr
-        : orderBetweenValues(arr, { parseNumbers: !!parseNumbers, preserveValueOrder });
+        : orderBetweenValues(arr, {
+            parseNumbers: !!parseNumbers,
+            preserveValueOrder,
+          });
       return `.has('${prop}', outside(${fmtVal(lo)}, ${fmtVal(hi)}))`;
     }
     default:

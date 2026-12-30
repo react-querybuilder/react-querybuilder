@@ -6,6 +6,7 @@ import { escapeRegexLiteral } from '../regexLiteral';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSpEL } from './defaultRuleGroupProcessorSpEL';
 import { getNonFiniteLiteral } from './internalUtils';
+import { toPlainNumber } from './toPlainNumber';
 import { processMatchMode, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
 const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('doesnot');
@@ -53,7 +54,8 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
     typeof v === 'bigint' ||
     shouldRenderAsNumber(v, parseNumbers);
   const renderBare = (v: unknown) =>
-    getNonFiniteLiteral(v, nonFiniteSpEL, parseNumbers) ?? toSpELNumber(v);
+    getNonFiniteLiteral(v, nonFiniteSpEL, parseNumbers) ??
+    toSpELNumber(shouldRenderAsNumber(v, parseNumbers) ? toPlainNumber(v, parseNumbers) : v);
 
   const matchEval = processMatchMode(rule);
 
@@ -146,7 +148,9 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
     case 'matches':
     case 'doesnotmatch': {
       // Field/param pattern: wrap at runtime for same 'find' + flags semantics as literals
-      const [pre, post] = toInlineFlagsRegex('\0', rule.regexFlags, { full: true }).split('\0');
+      const [pre, post] = toInlineFlagsRegex('\0', rule.regexFlags, {
+        full: true,
+      }).split('\0');
       const valueTL = valueIsField
         ? `'${pre}'.concat(${trimIfString(value)}).concat('${post}')`
         : `'${escapeSingleQuotes(

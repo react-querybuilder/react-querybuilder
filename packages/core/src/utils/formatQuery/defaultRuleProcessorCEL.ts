@@ -5,6 +5,7 @@ import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
 import { escapeNewlines, getNonFiniteLiteral } from './internalUtils';
+import { toPlainNumber } from './toPlainNumber';
 import {
   getSubqueryElementAlias,
   processMatchMode,
@@ -54,7 +55,8 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     typeof v === 'bigint' ||
     shouldRenderAsNumber(v, parseNumbers);
   const renderBare = (v: unknown) =>
-    getNonFiniteLiteral(v, nonFiniteCEL, parseNumbers) ?? toCELNumber(v);
+    getNonFiniteLiteral(v, nonFiniteCEL, parseNumbers) ??
+    toCELNumber(shouldRenderAsNumber(v, parseNumbers) ? toPlainNumber(v, parseNumbers) : v);
 
   const matchEval = processMatchMode(rule);
 
@@ -67,7 +69,10 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
 
     const celQuery = transformQuery(rule.value as RuleGroupType, {
-      ruleProcessor: r => ({ ...r, field: `${arrayElementAlias}${r.field ? `.${r.field}` : ''}` }),
+      ruleProcessor: r => ({
+        ...r,
+        field: `${arrayElementAlias}${r.field ? `.${r.field}` : ''}`,
+      }),
     });
     const nestedArrayFilter = defaultRuleGroupProcessorCEL(celQuery, {
       ...(opts as FormatQueryFinalOptions),

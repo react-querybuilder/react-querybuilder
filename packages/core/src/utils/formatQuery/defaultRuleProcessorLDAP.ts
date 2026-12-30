@@ -2,6 +2,7 @@ import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { toPlainNumber } from './toPlainNumber';
 import { processMatchMode, regexFallbackRule, shouldRenderAsNumber } from './utils';
 
 const negateIf = (clause: string, negate: boolean) => (negate ? `(!${clause})` : `${clause}`);
@@ -24,8 +25,10 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
   options = {}
 ) => {
   const { field, operator, value, valueSource } = regexFallbackRule(rule);
-  const { preserveValueOrder } = options;
+  const { preserveValueOrder, parseNumbers } = options;
   const operatorLC = lc(operator);
+  const fmt = (v: unknown) =>
+    shouldRenderAsNumber(v, parseNumbers) ? toPlainNumber(v, parseNumbers) : v;
 
   // Bail out if...
   if (
@@ -42,20 +45,20 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
   switch (operatorLC) {
     case '=':
     case '!=':
-      return negateIf(`(${field}=${ldapEscape(value)})`, operatorLC === '!=');
+      return negateIf(`(${field}=${ldapEscape(fmt(value))})`, operatorLC === '!=');
 
     // LDAP only has `>=` and `<=`, so strict comparisons also exclude equality
     case '>':
     case '<': {
-      const v = ldapEscape(value);
+      const v = ldapEscape(fmt(value));
       return `(&(${field}${operatorLC}=${v})(!(${field}=${v})))`;
     }
 
     case '>=':
-      return `(${field}>=${ldapEscape(value)})`;
+      return `(${field}>=${ldapEscape(fmt(value))})`;
 
     case '<=':
-      return `(${field}<=${ldapEscape(value)})`;
+      return `(${field}<=${ldapEscape(fmt(value))})`;
 
     case 'contains':
     case 'doesnotcontain':
@@ -77,7 +80,7 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
     case 'notin': {
       const valueAsArray = toArray(value);
       return negateIf(
-        `(|${valueAsArray.map(val => `(${field}=${ldapEscape(val)})`).join('')})`,
+        `(|${valueAsArray.map(val => `(${field}=${ldapEscape(fmt(val))})`).join('')})`,
         operatorLC === 'notin'
       );
     }

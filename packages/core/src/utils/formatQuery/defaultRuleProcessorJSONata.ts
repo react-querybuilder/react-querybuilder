@@ -5,6 +5,7 @@ import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorJSONata } from './defaultRuleGroupProcessorJSONata';
 import { getNonFiniteLiteral } from './internalUtils';
+import { toPlainNumber } from './toPlainNumber';
 import {
   getQuotedFieldName,
   processMatchMode,
@@ -81,7 +82,10 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
     const totalCount = `$count(${qfn(field)})`;
     const filteredCount = `$count($filter(${qfn(field)}, function($v) {${defaultRuleGroupProcessorJSONata(
       transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `$v.${r.field}` : '$v' }),
+        ruleProcessor: r => ({
+          ...r,
+          field: r.field ? `$v.${r.field}` : '$v',
+        }),
       }),
       options as FormatQueryFinalOptions
     )}}))`;
@@ -133,7 +137,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         valueIsField
           ? qfn(trimIfString(value))
           : useBareValue
-            ? (nonFinite(value) ?? trimIfString(value))
+            ? (nonFinite(value) ?? toPlainNumber(value, parseNumbers))
             : quote(value, escapeQuotes)
       }`;
 
@@ -177,7 +181,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
             valueIsField
               ? `${qfn(trimIfString(val))}`
               : isNumeric(val) || typeof val === 'boolean'
-                ? (nonFinite(val) ?? `${trimIfString(val)}`)
+                ? (nonFinite(val) ?? `${toPlainNumber(val, parseNumbers)}`)
                 : quote(val, escapeQuotes)
           )
           .join(', ')}]`,

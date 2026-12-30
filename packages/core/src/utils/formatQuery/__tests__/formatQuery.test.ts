@@ -1,6 +1,7 @@
 import type { FormatQueryOptions, RuleGroupType, RuleType } from '../../../types';
 import { convertToIC } from '../../convertQuery';
 import { prepareRuleGroup } from '../../prepareQueryObjects';
+import { defaultRuleProcessorLDAP } from '../defaultRuleProcessorLDAP';
 import { formatQuery } from '../formatQuery';
 import { query, queryForNumberParsing, queryWithValueSourceField } from '../formatQueryTestUtils';
 import {
@@ -11,6 +12,55 @@ import {
   getSQLConcat,
   wrapLikeFragment,
 } from '../utils';
+
+it('renders parsed numeric quantities in text formats', () => {
+  const quantityQuery: RuleGroupType = {
+    combinator: 'and',
+    rules: [{ field: 'f', operator: '>', value: '1,234' }],
+  };
+  const expected: Record<string, string> = {
+    sql: '(f > 1234)',
+    gremlin: ".has('f', gt(1234))",
+    cypher: 'f > 1234',
+    gql: 'f > 1234',
+    sparql: '?f > 1234',
+    cel: 'f > 1234',
+    spel: 'f > 1234',
+    jsonata: 'f > 1234',
+    ldap: '(&(f>=1234)(!(f=1234)))',
+  };
+  for (const [format, output] of Object.entries(expected)) {
+    expect(
+      formatQuery(quantityQuery, {
+        format: format as FormatQueryOptions['format'],
+        parseNumbers: true,
+      })
+    ).toBe(output);
+  }
+
+  const inQuery: RuleGroupType = {
+    combinator: 'and',
+    rules: [{ field: 'f', operator: 'in', value: ['1,234', '5'] }],
+  };
+  expect(formatQuery(inQuery, { format: 'sql', parseNumbers: true })).toBe('(f in (1234, 5))');
+  expect(formatQuery(inQuery, { format: 'cypher', parseNumbers: true })).toBe('f IN [1234, 5]');
+  expect(formatQuery(inQuery, { format: 'gremlin', parseNumbers: true })).toBe(
+    ".has('f', within(1234, 5))"
+  );
+  expect(defaultRuleProcessorLDAP(inQuery.rules[0] as never, { parseNumbers: true })).toBe(
+    '(|(f=1234)(f=5))'
+  );
+});
+
+it('keeps every digit of large integer strings in text formats', () => {
+  const bigQuery: RuleGroupType = {
+    combinator: 'and',
+    rules: [{ field: 'f', operator: '>', value: '9223372036854775808' }],
+  };
+  expect(formatQuery(bigQuery, { format: 'sql', parseNumbers: true })).toBe(
+    '(f > 9223372036854775808)'
+  );
+});
 
 it('formats JSON correctly', () => {
   expect(formatQuery(query)).toBe(JSON.stringify(query, null, 2));
