@@ -62,7 +62,10 @@ describe.each(formats)('%s', (format, gt, inList, between) => {
     ['1_234', '1234'],
     [' -1,234.5 ', '-1234.5'],
     ['1 1/2', '1.5'],
-    ['1_0e3', '10000'],
+    ['1_0e3', '10e3'],
+    ['2_000.0000000000001', '2000.0000000000001'],
+    ['9_007_199_254_740_993.1', '9007199254740993.1'],
+    ['0_123', '123'],
   ])('renders %j as a number', (value, expected) => {
     expect(fq(format, '>', value)).toBe(gt(expected));
     expect(fq(format, 'in', [value, '20,000'])).toBe(inList(expected, '20000'));
@@ -85,6 +88,17 @@ describe.each(formats)('%s', (format, gt, inList, between) => {
     expect(fq(format, 'in', ['1,234'], { parseNumbers: false })).toContain('1,234');
   });
 });
+
+it.each(formats.filter(([format]) => ['gremlin', 'cypher', 'gql', 'sparql'].includes(format)))(
+  '%s orders "between" values that exceed the safe integer range',
+  (format, _gt, _inList, between) => {
+    const expected = between('9007199254740992', '9007199254740993');
+    expect(fq(format, 'between', ['9,007,199,254,740,993', '9,007,199,254,740,992'])).toBe(
+      expected
+    );
+    expect(fq(format, 'between', ['9007199254740993', '9007199254740992'])).toBe(expected);
+  }
+);
 
 it('retains the precision of large integers with separators', () => {
   const value = '12,345,678,901,234,567,890';

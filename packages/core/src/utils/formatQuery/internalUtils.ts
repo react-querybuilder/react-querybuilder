@@ -17,15 +17,19 @@ const plainNumberRegex = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 /**
  * Prepares a value that renders as a number (see {@link shouldRenderAsNumber}) for output as a
- * numeric literal. Strings that aren't valid literals in most languages (e.g. `"1,234"`, `"1_234"`,
- * or `"1 1/2"`) are parsed. Others are only trimmed, so they keep their precision and notation.
+ * numeric literal. Separators are removed (e.g. `"1,234"` or `"1_234"`), then strings that still
+ * aren't valid literals in most languages (e.g. `"1 1/2"`) are parsed. Others keep their precision
+ * and notation.
  *
  * @internal
  */
 export const toNumericLiteral = (v: unknown): unknown => {
   const trimmed = trimIfString(v);
-  return typeof trimmed !== 'string' || plainNumberRegex.test(trimmed)
-    ? trimmed
+  if (typeof trimmed !== 'string' || plainNumberRegex.test(trimmed)) return trimmed;
+  // Leading zeros left behind by separators (e.g. "0_123") would mean octal in some languages
+  const unseparated = trimmed.replaceAll(/[,_]/g, '').replace(/^([+-]?)0+(?=\d)/, '$1');
+  return plainNumberRegex.test(unseparated)
+    ? unseparated
     : parseNumber(trimmed, { parseNumbers: 'strict', bigIntOnOverflow: true });
 };
 
@@ -101,7 +105,7 @@ export const orderBetweenValues = (
     typeof v === 'bigint'
       ? v
       : typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)
-        ? Number(parseNumber(v, { parseNumbers: 'strict' }))
+        ? parseNumber(v, { parseNumbers: 'strict', bigIntOnOverflow: true })
         : Number.NaN;
   return toNum(second) < toNum(first) ? [second, first] : [first, second];
 };
