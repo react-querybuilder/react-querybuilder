@@ -8,7 +8,7 @@ const negateIf = (clause: string, negate: boolean) => (negate ? `(!${clause})` :
 
 // RFC 4515 requires `*`, `(`, `)`, `\` and NUL to be escaped as `\XX` (two hex digits).
 const ldapEscape = (s: unknown) =>
-  `${trimIfString(s)}`.replaceAll(
+  `${s}`.replaceAll(
     /[\0()&|=<>~*\\/]/g,
     (m: string) => `\\${m.codePointAt(0)!.toString(16).padStart(2, '0')}`
   );
@@ -23,7 +23,8 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
   // v8 ignore next
   options = {}
 ) => {
-  const { field, operator, value, valueSource } = regexFallbackRule(rule);
+  const { field, operator, value: rawValue, valueSource } = regexFallbackRule(rule);
+  const value = trimIfString(rawValue);
   const { preserveValueOrder } = options;
   const operatorLC = lc(operator);
 

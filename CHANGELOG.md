@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1193] `toArray` no longer trims strings in arrays (elements of comma-separated strings are still trimmed). This affects list values in all `formatQuery` formats: `value: [' c ']` with the "in" operator is now exported as `' c '` instead of `'c'`. With `listsAsArrays`, it also allows typing spaces in "between" value editors.
 - [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
@@ -2850,6 +2851,7 @@ _TL;DR: These are probably not breaking changes._
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
+[#1193]: https://github.com/react-querybuilder/react-querybuilder/issues/1193
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213

@@ -945,6 +945,27 @@ describe('parseNumbers prop', () => {
     );
     expect(onQueryChange.mock.calls.at(-1)![0]).toMatchObject({ rules: [{ value: [12, 14] }] });
   });
+
+  it('keeps whitespace in between values with listsAsArrays', async () => {
+    const onQueryChange = vi.fn<(query: RuleGroupType) => void>();
+    render(
+      <QueryBuilder
+        listsAsArrays
+        fields={[{ name: 'f', label: 'F' }]}
+        onQueryChange={onQueryChange}
+        defaultQuery={{
+          combinator: 'and',
+          rules: [{ field: 'f', operator: 'between', value: ['a', 'z'] }],
+        }}
+      />
+    );
+
+    const inputs = screen.getByTestId(TestID.valueEditor).querySelectorAll('input');
+    await user.type(inputs[0], ' b');
+
+    expect(inputs[0]).toHaveValue('a b');
+    expect(onQueryChange.mock.calls.at(-1)![0]).toMatchObject({ rules: [{ value: ['a b', 'z'] }] });
+  });
 });
 
 describe('addRuleToNewGroups', () => {

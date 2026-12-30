@@ -6,6 +6,7 @@ import {
   lc,
   mapSQLOperator,
   toArray,
+  trimIfString,
 } from '@react-querybuilder/core';
 import { getRelativeDateTimeSQL } from './getRelativeDateTimeSQL';
 import type { RQBDateTimeLibraryAPI } from './types';
@@ -215,7 +216,7 @@ export const getDatetimeRuleProcessorSQL =
       return `${quotedField} ${operator} ${finalValue}`.trim();
     }
 
-    const valueAsArray: string[] = toArray(ruleValue, { retainEmptyStrings: false });
+    const valueAsArray: string[] = toArray(ruleValue).map(v => trimIfString(v));
     const valueAsDateArray = valueAsArray
       .map((v): [string, Date] => [v, apiFns.toDate(v)])
       .filter(v => apiFns.isValid(v[1]));
