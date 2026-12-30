@@ -129,8 +129,8 @@ false                                                             return 'BOOL_L
 ["]["]["](\\.|\"(?!\"\")|[^"\\])*["]["]["]                            return 'STRING_LIT'
 ['](\\.|[^'\\\n\r])*[']                                          return 'STRING_LIT'
 ["](\\.|[^"\\\n\r])*["]                                          return 'STRING_LIT'
-([0-9]+|0x[0-9a-fA-F]+)                                           return 'INT_LIT'
-([0-9]+|0x[0-9a-fA-F]+)[uU]                                       return 'UINT_LIT'
+(0x[0-9a-fA-F]+|[0-9]+)                                           return 'INT_LIT'
+(0x[0-9a-fA-F]+|[0-9]+)[uU]                                       return 'UINT_LIT'
 [0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+(\.[0-9]+)?)?                   return 'FLOAT_LIT'
 // Misc
 <<EOF>>                                                           return 'EOF'

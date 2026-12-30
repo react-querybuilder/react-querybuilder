@@ -69,9 +69,22 @@ it('works for basic relations', () => {
   expectParseCEL('f1 < 1', wrapRule({ field: 'f1', operator: '<', value: 1 }));
   expectParseCEL('f1 <= 1', wrapRule({ field: 'f1', operator: '<=', value: 1 }));
   expectParseCEL('f1 == 12.14', wrapRule({ field: 'f1', operator: '=', value: 12.14 }));
-  // TODO: fix hexadecimal processing
-  // testParseCEL('f1 == 0x1214', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
-  // testParseCEL('f1 == 0x1214u', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == 0x1214', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == 0xaBcD', wrapRule({ field: 'f1', operator: '=', value: 0xabcd }));
+  expectParseCEL('f1 == -0x1214', wrapRule({ field: 'f1', operator: '=', value: -0x1214 }));
+  expectParseCEL('f1 == 0x1214u', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('0x1214 > f1', wrapRule({ field: 'f1', operator: '<', value: 0x1214 }));
+  expectParseCEL('f1 in [0x1, 2, 0x3]', {
+    combinator: 'and',
+    rules: [{ field: 'f1', operator: 'in', value: '1,2,3' }],
+  });
+  expectParseCEL('f1 == 0x5 && f2 == 0', {
+    combinator: 'and',
+    rules: [
+      { field: 'f1', operator: '=', value: 5 },
+      { field: 'f2', operator: '=', value: 0 },
+    ],
+  });
   expectParseCEL('f1 == 1214u', wrapRule({ field: 'f1', operator: '=', value: 1214 }));
   expectParseCEL('f1 == null', wrapRule({ field: 'f1', operator: 'null', value: null }));
   expectParseCEL('f1 != null', wrapRule({ field: 'f1', operator: 'notNull', value: null }));
