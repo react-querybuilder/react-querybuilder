@@ -170,7 +170,8 @@ function parseJsonLogic(
         )[],
       };
     } else if (isJsonLogicNegation(logic)) {
-      const rule = processLogic(logic['!'], false, inSubquery);
+      const operand = Array.isArray(logic['!']) ? logic['!'][0] : logic['!'];
+      const rule = operand !== undefined ? processLogic(operand, false, inSubquery) : false;
       if (rule) {
         if (
           !isRuleGroupType(rule) &&
@@ -194,7 +195,8 @@ function parseJsonLogic(
       }
       return false;
     } else if (isJsonLogicDoubleNegation(logic)) {
-      const rule = processLogic(logic['!!'], false, inSubquery);
+      const operand = Array.isArray(logic['!!']) ? logic['!!'][0] : logic['!!'];
+      const rule = operand !== undefined ? processLogic(operand, false, inSubquery) : false;
       return rule || false;
     }
 

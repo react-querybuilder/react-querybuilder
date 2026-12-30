@@ -971,3 +971,63 @@ it('parses regex op as matches/doesNotMatch', () => {
     ],
   });
 });
+
+describe('unary negation with array operands (#1239)', () => {
+  it('unwraps array operand for !', () => {
+    expect(parseJsonLogic({ '!': [{ '==': [{ var: 'a' }, 1] }] })).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'a', operator: '=', value: 1 }],
+      not: true,
+    });
+    expect(
+      parseJsonLogic({
+        '!': [{ and: [{ '==': [{ var: 'a' }, 1] }, { '==': [{ var: 'b' }, 2] }] }],
+      })
+    ).toEqual({
+      combinator: 'and',
+      rules: [
+        { field: 'a', operator: '=', value: 1 },
+        { field: 'b', operator: '=', value: 2 },
+      ],
+      not: true,
+    });
+    expect(parseJsonLogic({ '!': [{ in: [{ var: 'a' }, [1, 2]] }] })).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'a', operator: 'notIn', value: '1,2' }],
+    });
+    expect(parseJsonLogic({ '!': [{ '!': [{ '==': [{ var: 'a' }, 1] }] }] })).toEqual({
+      combinator: 'and',
+      not: true,
+      rules: [
+        {
+          combinator: 'and',
+          not: true,
+          rules: [{ field: 'a', operator: '=', value: 1 }],
+        },
+      ],
+    });
+  });
+
+  it('unwraps array operand for !!', () => {
+    expect(parseJsonLogic({ '!!': [{ '==': [{ var: 'a' }, 1] }] })).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'a', operator: '=', value: 1 }],
+    });
+    expect(
+      parseJsonLogic({
+        and: [{ '!!': [{ '==': [{ var: 'a' }, 1] }] }, { '==': [{ var: 'b' }, 2] }],
+      })
+    ).toEqual({
+      combinator: 'and',
+      rules: [
+        { field: 'a', operator: '=', value: 1 },
+        { field: 'b', operator: '=', value: 2 },
+      ],
+    });
+  });
+
+  it('returns empty group for empty array operand on ! and !!', () => {
+    expect(parseJsonLogic({ '!': [] })).toEqual(emptyRuleGroup);
+    expect(parseJsonLogic({ '!!': [] })).toEqual(emptyRuleGroup);
+  });
+});
