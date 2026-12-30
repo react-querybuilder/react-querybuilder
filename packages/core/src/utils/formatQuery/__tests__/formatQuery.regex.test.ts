@@ -203,3 +203,44 @@ describe('fallback formats (contains)', () => {
     }
   });
 });
+
+describe('match modes', () => {
+  const matchRule = (operator: string, value: unknown = q(matchesRule)): RuleType => ({
+    field: 'f1',
+    operator,
+    match: { mode: 'some' },
+    value,
+  });
+
+  it('are not invalidated by a regex operator', () => {
+    for (const operator of ['matches', 'doesNotMatch']) {
+      expect(isRegexRuleInvalid(matchRule(operator))).toBe(false);
+      for (const format of [
+        'cel',
+        'elasticsearch',
+        'jsonata',
+        'jsonlogic',
+        'mongodb_query',
+        'natural_language',
+        'spel',
+        'sql',
+      ] as const) {
+        const options = { format, preset: 'postgresql' } as const;
+        const expected = formatQuery(q(matchRule('=')), options);
+        expect(expected).not.toEqual(formatQuery(q(), options));
+        expect(formatQuery(q(matchRule(operator)), options)).toEqual(expected);
+      }
+    }
+  });
+
+  it('are omitted if the value is not a subquery', () => {
+    expect(formatQuery(q(matchRule('matches', 'a')), 'cel')).toBe('1 == 1');
+  });
+
+  it('still invalidate the rules in the subquery', () => {
+    const badRule: RuleType = { field: 'f2', operator: 'matches', value: '(' };
+    expect(formatQuery(q(matchRule('matches', q(badRule, matchesRule))), 'cel')).toBe(
+      formatQuery(q(matchRule('=', q(matchesRule))), 'cel')
+    );
+  });
+});
