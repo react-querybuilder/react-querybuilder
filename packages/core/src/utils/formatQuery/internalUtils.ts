@@ -110,7 +110,11 @@ export const orderBetweenValues = (
       ? parseNumber(literal, { parseNumbers: 'strict', bigIntOnOverflow: true })
       : Number(literal);
   };
-  return toNum(second) < toNum(first) ? [second, first] : [first, second];
+  const a = toNum(first);
+  const b = toNum(second);
+  // Round both or neither, so that rounding can't reverse bounds already in order
+  const outOfOrder = typeof a === typeof b ? b < a : Number(b) < Number(a);
+  return outOfOrder ? [second, first] : [first, second];
 };
 
 /** Escapes LF/CR as `\n`/`\r`, for languages that don't allow them in string literals. */
