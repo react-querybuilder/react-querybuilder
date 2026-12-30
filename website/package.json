@@ -80,7 +80,7 @@
     "@docusaurus/module-type-aliases": "^3.10.2",
     "@docusaurus/remark-plugin-npm2yarn": "^3.10.2",
     "@docusaurus/tsconfig": "^3.10.2",
-    "@mdx-js/react": "^3.1.1",
+    "@mdx-js/react": "^3.2.0",
     "@signalwire/docusaurus-plugin-llms-txt": "^1.2.2",
     "@svgr/webpack": "^8.1.0",
     "@tailwindcss/postcss": "catalog:",

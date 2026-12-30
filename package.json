@@ -267,7 +267,7 @@
       "drizzle-orm": "^0.45.4",
       "fast-check": "^5.0.1",
       "mongodb-memory-server-core": "^12.1.0",
-      "mongoose": "^9.14.1",
+      "mongoose": "^9.14.2",
       "pg": "^8.22.0",
       "pglite-prisma-adapter": "^0.7.2",
       "sequelize": "^6.37.8",
