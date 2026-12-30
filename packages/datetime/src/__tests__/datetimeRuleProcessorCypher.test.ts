@@ -152,7 +152,7 @@ test('escapes durations', () => {
   expect(fq('withinDuration')).toBe(String.raw`datetime() - birthdate <= duration('P1D\')\\')`);
 });
 
-it('defers to the default processor for match modes on date fields', () => {
+it('applies date processing to list elements for match modes on date fields', () => {
   const [, apiFns] = dateLibraryFunctions[0];
   for (const operator of ['=', 'olderThanDuration']) {
     const query: RuleGroupType = {
@@ -171,8 +171,46 @@ it('defers to the default processor for match modes on date fields', () => {
       ruleProcessor: getDatetimeRuleProcessorCypher(apiFns),
     };
     expect(formatQuery(query, { ...options, format: 'cypher' })).toBe(
-      "any(elem_alias IN dates WHERE elem_alias = '2020-01-01')"
+      "any(elem_alias IN dates WHERE elem_alias = date('2020-01-01'))"
     );
     expect(formatQuery(query, { ...options, format: 'gql' })).toBe('(1 = 1)');
+  }
+});
+
+it('applies date processing to date properties of list elements', () => {
+  const [, apiFns] = dateLibraryFunctions[0];
+  const query: RuleGroupType = {
+    combinator: 'and',
+    rules: [
+      {
+        field: 'events',
+        operator: '=',
+        match: { mode: 'all' },
+        value: {
+          combinator: 'and',
+          rules: [
+            { field: 'at', operator: '>', value: '2020-01-01' },
+            { field: 'at', operator: 'withinDuration', value: 'P1D' },
+            { field: 'code', operator: '=', value: '2020-01-01' },
+          ],
+        },
+      },
+    ],
+  };
+  const subproperties = [
+    { name: 'at', label: 'At', datatype: 'date' },
+    { name: 'code', label: 'Code' },
+  ];
+  for (const context of [{}, { isDateField: { name: 'at' } }]) {
+    expect(
+      formatQuery(query, {
+        format: 'cypher',
+        fields: [{ name: 'events', label: 'Events', subproperties }],
+        ruleProcessor: getDatetimeRuleProcessorCypher(apiFns),
+        context,
+      })
+    ).toBe(
+      "all(elem_alias IN events WHERE elem_alias.at > date('2020-01-01') AND datetime() - elem_alias.at <= duration('P1D') AND elem_alias.code = '2020-01-01')"
+    );
   }
 });

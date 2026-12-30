@@ -1,9 +1,12 @@
 import type {
+  Field,
   MatchMode,
   RuleGroupType,
   RuleGroupTypeAny,
+  RuleGroupTypeIC,
   RuleProcessor,
   RuleType,
+  ValueProcessorOptions,
 } from '../../../types';
 import { add } from '../../queryTools';
 import { defaultRuleProcessorCypher } from '../defaultRuleProcessorCypher';
@@ -370,6 +373,93 @@ describe('match modes', () => {
   });
 });
 
+describe('match mode options', () => {
+  const some = (rule: RuleType, field = 'fs'): RuleType => ({
+    field,
+    operator: '=',
+    match: { mode: 'some' },
+    value: { combinator: 'and', rules: [rule] },
+  });
+  const two = (field: string): RuleType => ({ field, operator: '=', value: '2' });
+
+  it('works without options', () => {
+    const subquery: RuleType = {
+      ...some(two('x')),
+      value: {
+        combinator: 'and',
+        rules: [
+          two('x'),
+          { field: '~', operator: '=', value: '' },
+          { field: 'x', operator: '~', value: '' },
+          { field: 'x', operator: 'matches', value: '(' },
+          some({ field: '', operator: '=', value: "it's" }, 'ys'),
+        ],
+      },
+    };
+    const expected = String.raw`any(elem_alias IN fs WHERE elem_alias.x = '2' AND any(elem_alias_1 IN elem_alias.ys WHERE elem_alias_1 = 'it\'s'))`;
+    expect(defaultRuleProcessorCypher(subquery)).toBe(expected);
+    expect(
+      formatQuery(
+        { combinator: 'and', rules: [subquery] },
+        { format: 'cypher', ruleProcessor: r => defaultRuleProcessorCypher(r) }
+      )
+    ).toBe(expected);
+    const partialOptions = { validationMap: { a: false } } as ValueProcessorOptions;
+    expect(defaultRuleProcessorCypher(some({ ...two('x'), id: 'a' }), partialOptions)).toBe(
+      'any(elem_alias IN fs WHERE (1 = 1))'
+    );
+    expect(defaultRuleProcessorCypher(some(two('x')), { parseNumbers: true })).toBe(
+      'any(elem_alias IN fs WHERE elem_alias.x = 2)'
+    );
+    expect(
+      defaultRuleProcessorCypher({ ...subquery, value: { combinator: 'and', rules: [] } })
+    ).toBe('any(elem_alias IN fs WHERE (1 = 1))');
+  });
+
+  it('uses the metadata of list elements and their properties', () => {
+    const number = { inputType: 'number' as const };
+    const subproperties = [
+      { name: 'score', label: 'Score', ...number },
+      { name: 'text', label: 'Text' },
+      { name: 'items', label: 'Items', subproperties: [{ value: 'n', label: 'N', ...number }] },
+    ];
+    const cypher = (rule: RuleType, fields: Field[]) =>
+      formatQuery(
+        { combinator: 'and', rules: [rule] },
+        { format: 'cypher', parseNumbers: 'strict-limited', fields }
+      );
+    const objects = [
+      { name: 'fs', label: 'Fs', subproperties },
+      // Same name as a subproperty
+      { name: 'text', label: 'Text', ...number },
+    ];
+    expect(cypher(some(two('score')), objects)).toBe(
+      'any(elem_alias IN fs WHERE elem_alias.score = 2)'
+    );
+    expect(cypher(some(two('text')), objects)).toBe(
+      `any(elem_alias IN fs WHERE elem_alias.text = '2')`
+    );
+    expect(cypher(some(some(two('n'), 'items')), objects)).toBe(
+      'any(elem_alias IN fs WHERE any(elem_alias_1 IN elem_alias.items WHERE elem_alias_1.n = 2))'
+    );
+    expect(
+      cypher(some(two('score')), [
+        { name: 'fs', label: 'Fs', subproperties: [{ label: 'Group', options: subproperties }] },
+      ])
+    ).toBe('any(elem_alias IN fs WHERE elem_alias.score = 2)');
+    expect(cypher(some(two('')), [{ name: 'fs', label: 'Fs', ...number }])).toBe(
+      'any(elem_alias IN fs WHERE elem_alias = 2)'
+    );
+  });
+
+  it('drops subqueries containing only omitted rules', () => {
+    const invalid: RuleType = { ...some(two('x')), match: { mode: 'atLeast' } };
+    expect(formatQuery({ combinator: 'or', rules: [two('a'), some(invalid)] }, 'cypher')).toBe(
+      `a = '2'`
+    );
+  });
+});
+
 describe('match modes (gql)', () => {
   const before = { field: 'a', operator: '=', value: 'b' };
   const after = { field: 'c', operator: '=', value: 'd' };
@@ -396,8 +486,28 @@ describe('match modes (gql)', () => {
   it('treats negated groups of omitted rules as empty', () => {
     const negatedGroup = { combinator: 'and', not: true, rules: [matchRule] };
     expect(formatQuery({ combinator: 'and', rules: [before, negatedGroup] }, 'gql')).toBe(
-      `a = 'b' AND (1 = 1)`
+      `a = 'b'`
     );
     expect(formatQuery(negatedGroup, 'gql')).toBe(`(1 = 1)`);
+  });
+
+  it('drops nested groups containing only omitted rules', () => {
+    const omitted = { combinator: 'and', rules: [matchRule] };
+    const nested = { combinator: 'and', rules: [omitted] };
+    const omittedIC = { rules: [matchRule, 'or', matchRule] } satisfies RuleGroupTypeIC;
+    const empty = { combinator: 'and', rules: [] };
+    const emptyIn = { combinator: 'and', rules: [{ field: 'f', operator: 'in', value: [] }] };
+    for (const group of [omitted, nested]) {
+      expect(formatQuery({ combinator: 'or', rules: [before, group] }, 'gql')).toBe(`a = 'b'`);
+      expect(formatQuery({ combinator: 'or', rules: [group] }, 'gql')).toBe('(1 = 1)');
+    }
+    expect(formatQuery({ rules: [before, 'and', omittedIC, 'or', after] }, 'gql')).toBe(
+      `a = 'b' OR c = 'd'`
+    );
+    for (const group of [empty, emptyIn]) {
+      expect(formatQuery({ combinator: 'or', rules: [before, group] }, 'gql')).toBe(
+        `a = 'b' OR (1 = 1)`
+      );
+    }
   });
 });

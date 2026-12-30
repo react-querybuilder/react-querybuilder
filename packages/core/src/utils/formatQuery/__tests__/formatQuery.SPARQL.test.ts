@@ -1,5 +1,5 @@
 import { defaultPlaceholderFieldName, defaultPlaceholderOperatorName } from '../../../defaults';
-import type { RuleGroupType, RuleProcessor, RuleType } from '../../../types';
+import type { RuleGroupType, RuleGroupTypeIC, RuleProcessor, RuleType } from '../../../types';
 import { add } from '../../queryTools';
 import { defaultRuleProcessorSPARQL } from '../defaultRuleProcessorSPARQL';
 import { formatQuery } from '../formatQuery';
@@ -458,8 +458,28 @@ describe('match modes', () => {
   it('treats negated groups of omitted rules as empty', () => {
     const negatedGroup = { combinator: 'and', not: true, rules: [matchRule] };
     expect(formatQuery({ combinator: 'and', rules: [before, negatedGroup] }, 'sparql')).toBe(
-      `?a = "b" && 1 = 1`
+      `?a = "b"`
     );
     expect(formatQuery(negatedGroup, 'sparql')).toBe(`1 = 1`);
+  });
+
+  it('drops nested groups containing only omitted rules', () => {
+    const omitted = { combinator: 'and', rules: [matchRule] };
+    const nested = { combinator: 'and', rules: [omitted] };
+    const omittedIC = { rules: [matchRule, 'or', matchRule] } satisfies RuleGroupTypeIC;
+    const empty = { combinator: 'and', rules: [] };
+    const emptyIn = { combinator: 'and', rules: [{ field: 'f', operator: 'in', value: [] }] };
+    for (const group of [omitted, nested]) {
+      expect(formatQuery({ combinator: 'or', rules: [before, group] }, 'sparql')).toBe(`?a = "b"`);
+      expect(formatQuery({ combinator: 'or', rules: [group] }, 'sparql')).toBe('1 = 1');
+    }
+    expect(formatQuery({ rules: [before, 'and', omittedIC, 'or', after] }, 'sparql')).toBe(
+      `?a = "b" || ?c = "d"`
+    );
+    for (const group of [empty, emptyIn]) {
+      expect(formatQuery({ combinator: 'or', rules: [before, group] }, 'sparql')).toBe(
+        `?a = "b" || 1 = 1`
+      );
+    }
   });
 });
