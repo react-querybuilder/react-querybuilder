@@ -24,6 +24,7 @@ import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUti
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import type { JsonLogicExpressionOperand, ParseJsonLogicExpressionContext } from './types';
 import {
+  areJsonLogicLiteralBounds,
   isJsonLogicAll,
   isJsonLogicAnd,
   isJsonLogicBetweenExclusive,
@@ -37,6 +38,7 @@ import {
   isJsonLogicInString,
   isJsonLogicLessThan,
   isJsonLogicLessThanOrEqual,
+  isJsonLogicListLiteral,
   isJsonLogicNegation,
   isJsonLogicNone,
   isJsonLogicNotEqual,
@@ -282,8 +284,10 @@ function parseJsonLogic(
         field = second.var;
         value = first;
       } else if (isRQBJsonLogicVar(first) && isRQBJsonLogicVar(second)) {
-        field = first.var;
-        value = second.var;
+        // `in` operands are reversed: [needle, haystack]
+        [field, value] = isJsonLogicInString(logic)
+          ? [second.var, first.var]
+          : [first.var, second.var];
         valueSource = 'field';
       } else {
         return false;
@@ -337,17 +341,14 @@ function parseJsonLogic(
       field = logic['<'][1].var;
       const values = [logic['<'][0], logic['<'][2]];
       // v8 ignore else
-      if (
-        values.every(v => isRQBJsonLogicVar(v)) ||
-        values.every(el => typeof el === 'string') ||
-        values.every(el => typeof el === 'number') ||
-        values.every(el => typeof el === 'boolean')
-      ) {
-        return (
-          processLogic({
-            and: [{ '>': [{ var: field }, values[0]] }, { '<': [{ var: field }, values[1]] }],
-          }) || /* v8 ignore start -- @preserve */ false /* v8 ignore stop -- @preserve */
+      if (values.every(v => isRQBJsonLogicVar(v)) || areJsonLogicLiteralBounds(values)) {
+        const range = processLogic(
+          { and: [{ '>': [{ var: field }, values[0]] }, { '<': [{ var: field }, values[1]] }] },
+          false,
+          inSubquery
         );
+        // Drop if both bounds were rejected; an empty group could change the query's meaning
+        return range && isRuleGroup(range) && range.rules.length === 0 ? false : range;
       }
     } else if (isJsonLogicBetweenInclusive(logic) && isRQBJsonLogicVar(logic['<='][1])) {
       field = logic['<='][1].var;
@@ -372,11 +373,7 @@ function parseJsonLogic(
         value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
       } else {
         // v8 ignore else
-        if (
-          values.every(el => typeof el === 'string') ||
-          values.every(el => typeof el === 'number') ||
-          values.every(el => typeof el === 'boolean')
-        ) {
+        if (areJsonLogicLiteralBounds(values)) {
           value = listsAsArrays
             ? values
             : joinWith(
@@ -415,12 +412,7 @@ function parseJsonLogic(
           .filter(sf => fieldIsValid(field, operator, sf));
         value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
       } else {
-        if (
-          fieldIsValid(field, operator) &&
-          (logic.in[1].every(el => typeof el === 'string') ||
-            logic.in[1].every(el => typeof el === 'number') ||
-            logic.in[1].every(el => typeof el === 'boolean'))
-        ) {
+        if (fieldIsValid(field, operator) && logic.in[1].every(el => isJsonLogicListLiteral(el))) {
           value = listsAsArrays
             ? logic.in[1]
             : joinWith(
