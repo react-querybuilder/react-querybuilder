@@ -42,6 +42,8 @@ export const getDatetimeRuleProcessorSPARQL =
     const { context = {} } = opts;
 
     if (
+      // Date processing doesn't apply to subqueries
+      rule.match?.mode ||
       isNonDateValueSource(rule.valueSource) ||
       !processIsDateField(context.isDateField, rule, opts)
     ) {

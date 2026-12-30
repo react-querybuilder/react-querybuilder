@@ -25,6 +25,9 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
     validationMap,
   } = options;
 
+  // Groups dropped because all they contained was unsupported/invalid match mode rules
+  const omittedGroups = new Set<RuleGroupTypeAny>();
+
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
       !isRuleOrGroupValid(
@@ -40,6 +43,7 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
     const processedRules = [];
     let precedingCombinator = '';
     let firstRule = true;
+    let hasOmission = false;
 
     for (const rule of rg.rules) {
       // Independent combinators
@@ -58,6 +62,8 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
           }
           firstRule = false;
           processedRules.push(processedGroup);
+        } else if (omittedGroups.has(rule)) {
+          hasOmission = true;
         }
         continue;
       }
@@ -90,7 +96,15 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
         }
         firstRule = false;
         processedRules.push(processedRule);
+      } else if (rule.match?.mode) {
+        hasOmission = true;
       }
+    }
+
+    // The fallback would match everything, e.g. `a OR (1 = 1)`
+    if (hasOmission && processedRules.length === 0 && !outermost) {
+      omittedGroups.add(rg);
+      return '';
     }
 
     const expression = processedRules.join(

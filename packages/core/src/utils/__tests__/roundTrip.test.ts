@@ -256,7 +256,7 @@ const parametersAsFields: LossyEntry = [
 const fieldComparisons = valueSourceCases.filter(c => c.name.endsWith('(field)')).map(c => c.name);
 const matchModes = matchModeCases.map(c => c.name);
 const matchModesIgnored: LossyEntry = [
-  'Match modes are not supported; the subquery is exported as a string',
+  'Match modes are either omitted by the formatter or rejected by the parser',
   matchModes,
 ];
 
@@ -362,12 +362,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     numericBounds,
     parametersAsLiterals,
     ['Comparison with `null` is a null check', cases(['=', '!='], ['null'])],
-    ['The parser ignores bigint bounds', cases(ranges, ['bigint'])],
-    ['The parser ignores lists of mixed types', cases(operatorsOfKind('list'), ['mixed types'])],
-    [
-      'The parser assumes the first `var` is the field, but it is the second for `in`',
-      ['contains (field)', 'doesNotContain (field)'],
-    ],
     [
       'The parser does not support threshold match modes',
       ['match atLeast 2', 'match atMost 2', 'match exactly 2'],
