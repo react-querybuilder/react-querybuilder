@@ -82,7 +82,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
         return {
           [mode]: [
             { var: field },
-            value.rules.length === 1 && !isRuleGroup(value.rules[0])
+            !value.not && value.rules.length === 1 && !isRuleGroup(value.rules[0])
               ? defaultRuleProcessorJsonLogic(value.rules[0], options)
               : defaultRuleGroupProcessorJsonLogic(value, options as FormatQueryFinalOptions),
           ],
@@ -98,7 +98,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
             {
               filter: [
                 { var: field },
-                value.rules.length === 1 && !isRuleGroup(value.rules[0])
+                !value.not && value.rules.length === 1 && !isRuleGroup(value.rules[0])
                   ? defaultRuleProcessorJsonLogic(value.rules[0], options)
                   : defaultRuleGroupProcessorJsonLogic(value, options as FormatQueryFinalOptions),
               ],

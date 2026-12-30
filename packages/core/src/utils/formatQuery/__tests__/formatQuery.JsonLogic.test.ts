@@ -4,6 +4,7 @@ import {
 } from '../../../defaults';
 import type {
   FormatQueryOptions,
+  MatchConfig,
   RQBJsonLogic,
   RuleGroupType,
   RuleProcessor,
@@ -482,6 +483,50 @@ it('handles match modes', () => {
       },
     ],
   });
+});
+
+it('negates match mode subqueries with a single rule', () => {
+  const getQuery = (match: MatchConfig): RuleGroupType => ({
+    combinator: 'and',
+    rules: [
+      {
+        field: 'arr',
+        operator: '=',
+        match,
+        value: { combinator: 'and', not: true, rules: [{ field: 'q', operator: '=', value: 1 }] },
+      },
+    ],
+  });
+  const negated = { '!': { and: [{ '==': [{ var: 'q' }, 1] }] } };
+
+  for (const mode of ['all', 'none', 'some'] as const) {
+    expect(formatQuery(getQuery({ mode }), 'jsonlogic')).toEqual({
+      and: [{ [mode]: [{ var: 'arr' }, negated] }],
+    });
+  }
+
+  for (const [mode, op] of [
+    ['atLeast', '>='],
+    ['atMost', '<='],
+    ['exactly', '=='],
+  ] as const) {
+    expect(formatQuery(getQuery({ mode, threshold: 2 }), 'jsonlogic')).toEqual({
+      and: [
+        {
+          [op]: [
+            {
+              reduce: [
+                { filter: [{ var: 'arr' }, negated] },
+                { '+': [1, { var: 'accumulator' }] },
+                0,
+              ],
+            },
+            2,
+          ],
+        },
+      ],
+    });
+  }
 });
 
 it('handles matches/doesNotMatch', () => {
