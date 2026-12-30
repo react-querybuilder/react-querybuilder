@@ -831,6 +831,37 @@ Output (string):
 n.firstName = 'Steve' AND n.lastName = 'Vai'
 ```
 
+Rules with [match modes](../tips/subqueries) are exported to "cypher" as list predicates (`all()`, `any()`, `none()`) or, for modes with a threshold, as the `size()` of a filtered list. In subqueries on object properties, field names in rules with `valueSource: "field"` refer to properties of the same list element. GQL has no equivalent syntax, so these rules are omitted from "gql".
+
+```ts
+formatQuery(
+  {
+    combinator: 'and',
+    rules: [
+      {
+        field: 'n.tags',
+        operator: '=',
+        match: { mode: 'some' },
+        value: { combinator: 'and', rules: [{ field: '', operator: 'beginsWith', value: 'a' }] },
+      },
+      {
+        field: 'n.scores',
+        operator: '=',
+        match: { mode: 'atLeast', threshold: 2 },
+        value: { combinator: 'and', rules: [{ field: '', operator: '>', value: 90 }] },
+      },
+    ],
+  },
+  'cypher'
+);
+```
+
+Output (string):
+
+```
+any(elem_alias IN n.tags WHERE elem_alias STARTS WITH 'a') AND size([elem_alias IN n.scores WHERE elem_alias > 90]) >= 2
+```
+
 ### SPARQL
 
 Generate [SPARQL](https://www.w3.org/TR/sparql11-query/) `FILTER` expressions using the "sparql" format:

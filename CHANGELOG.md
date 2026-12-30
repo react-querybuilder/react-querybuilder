@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [#1188] `formatQuery` supports all match modes in the "cypher" format, using `all()`, `any()`, `none()`, and `size()`.
 - [#1182] Support for Prisma ORM 8+ with the new "prisma_orm" format for `formatQuery`. It generates a function for the `.where()` method: `db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all()`. The "prisma" format is unchanged and still targets Prisma 7 and earlier.
   - `@react-querybuilder/datetime`: `datetimeRuleProcessorPrismaORM` and `getDatetimeRuleProcessorPrismaORM`.
   - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
@@ -19,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1188] `formatQuery` omits rules with match modes in the "gql", "gremlin", and "sparql" formats, which don't support them. Previously the subquery was exported as a string (e.g. `f = '[object Object]'`).
+- [#1188] `@react-querybuilder/datetime`: the Cypher/GQL and SPARQL rule processors handle match modes on date fields the same way as `formatQuery`. Previously the rule was always omitted or, with duration operators, the subquery was exported as a string.
 - [#1215] `parseJsonLogic` fixes:
   - `in` operations with two fields (e.g. `{ in: [{ var: 'f2' }, { var: 'f1' }] }`) use the second operand as the `field` and the first as the `value`, matching the output of `formatQuery` for `contains` and `doesNotContain` rules. Previously they were swapped.
   - `in` lists containing a mix of strings, numbers, `bigint`s, and booleans are imported. Previously the rule was ignored.
@@ -2861,6 +2864,7 @@ _TL;DR: These are probably not breaking changes._
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
+[#1188]: https://github.com/react-querybuilder/react-querybuilder/issues/1188
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213

@@ -132,3 +132,25 @@ test('escapes durations', () => {
   );
   expect(fq('withinDuration')).toBe(String.raw`NOW() - ?birthdate <= "P1D\"\\\n\r"^^xsd:duration`);
 });
+
+it('defers to the default processor for match modes on date fields', () => {
+  const [, apiFns] = dateLibraryFunctions[0];
+  for (const operator of ['=', 'olderThanDuration']) {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        {
+          field: 'dates',
+          operator,
+          match: { mode: 'some' },
+          value: { combinator: 'and', rules: [{ field: '', operator: '=', value: '2020-01-01' }] },
+        },
+      ],
+    };
+    const options = {
+      fields: [{ name: 'dates', label: 'Dates', datatype: 'date' }],
+      ruleProcessor: getDatetimeRuleProcessorSPARQL(apiFns),
+    };
+    expect(formatQuery(query, { ...options, format: 'sparql' })).toBe('1 = 1');
+  }
+});
