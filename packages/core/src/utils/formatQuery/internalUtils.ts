@@ -101,12 +101,15 @@ export const orderBetweenValues = (
 ): [unknown, unknown] => {
   const [first, second] = values;
   if (preserveValueOrder) return [first, second];
-  const toNum = (v: unknown): number | bigint =>
-    typeof v === 'bigint'
-      ? v
-      : typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)
-        ? parseNumber(v, { parseNumbers: 'strict', bigIntOnOverflow: true })
-        : Number.NaN;
+  const toNum = (v: unknown): number | bigint => {
+    if (typeof v === 'number' || typeof v === 'bigint') return v;
+    if (!shouldRenderAsNumber(v, parseNumbers)) return Number.NaN;
+    const literal = toNumericLiteral(v);
+    // Only integers can be parsed as bigint without losing digits
+    return /^[+-]?\d+$/.test(`${literal}`)
+      ? parseNumber(literal, { parseNumbers: 'strict', bigIntOnOverflow: true })
+      : Number(literal);
+  };
   return toNum(second) < toNum(first) ? [second, first] : [first, second];
 };
 
