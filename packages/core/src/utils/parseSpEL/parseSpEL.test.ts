@@ -212,6 +212,17 @@ it('handles "between" operators', () => {
   expect(parseSpEL('f1 between {f2,f4}', { listsAsArrays: true })).toEqual(
     wrapRule({ field: 'f1', operator: 'between', value: ['f2', 'f4'], valueSource: 'field' })
   );
+  // SpEL requires exactly two operands; a longer list is a protocol error there,
+  // so the rule is dropped rather than read as its first two values.
+  expect(parseSpEL('f1 between {1}')).toEqual({ combinator: 'and', rules: [] });
+  expect(parseSpEL('f1 between {1,2,3}')).toEqual({ combinator: 'and', rules: [] });
+  expect(parseSpEL('f1 between {f2,f3,f4}')).toEqual({ combinator: 'and', rules: [] });
+  // A rejected rule leaves no empty group behind: an AND branch with nothing
+  // left in it is dropped, as an OR operand already was.
+  expect(parseSpEL('f1 between {1,2,3} and f2 between {4,5,6} or f3 == 7')).toEqual({
+    combinator: 'or',
+    rules: [{ field: 'f3', operator: '=', value: 7 }],
+  });
 });
 
 it('handles negative numbers', () => {
