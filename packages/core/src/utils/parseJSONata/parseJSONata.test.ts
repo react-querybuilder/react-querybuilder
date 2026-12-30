@@ -482,6 +482,17 @@ it('handles "in" operator', () => {
   );
 });
 
+it('handles empty lists', () => {
+  const rule: DefaultRuleType = { field: 'f1', operator: 'in', value: [] };
+  expectParseJSONata('f1 in []', wrapRule(rule));
+  expectParseJSONata('$not(f1 in [])', { ...wrapRule(rule), not: true });
+  expect(parseJSONata('f1 in []', { independentCombinators: true })).toEqual(wrapRuleIC(rule));
+
+  const fields: Field[] = [{ name: 'f1', label: 'F1' }];
+  expectParseJSONata('f1 in []', wrapRule(rule), { fields });
+  expectParseJSONata('f2 in []', wrapRule(), { fields });
+});
+
 it('handles multiple negations', () => {
   expectParseJSONata('$not($not($not($contains(f1, "Test"))))', {
     combinator: 'and',
