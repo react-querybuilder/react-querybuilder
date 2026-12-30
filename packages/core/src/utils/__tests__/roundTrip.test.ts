@@ -398,7 +398,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     quotedNullish,
     roundedBigints,
     parametersAsLiterals,
-    ['Empty lists are imported as lists of fields', cases(operatorsOfKind('list'), ['empty list'])],
     ['The parser does not support `$substring`', ['beginsWith (field)', 'endsWith (field)']],
     ['The parser does not support match modes', matchModes],
   ],

@@ -338,7 +338,9 @@ function parseJSONata(
         // v8 ignore else
         if (
           field &&
-          value.every(v => fieldIsValid(field, 'in', valueSource === 'field' ? v : undefined))
+          (valueSource === 'field'
+            ? value.every(v => fieldIsValid(field, 'in', v))
+            : fieldIsValid(field, 'in'))
         ) {
           return { field, operator: 'in', value, ...(valueSource ? { valueSource } : {}) };
         }
