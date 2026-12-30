@@ -389,6 +389,7 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       // oxlint-disable-next-line typescript/no-explicit-any
       let value: any = undefined;
       let valueSource: ValueSource | undefined = undefined;
+      let valueFields: string[] = [];
       let flip = false;
       const left = foldCELNonFinite(expr.left);
       const right = foldCELNonFinite(expr.right);
@@ -483,6 +484,7 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
         if (isCELIdentifierOrChain(right)) {
           value = getCELIdentifierFromChain(right);
           valueSource = 'field';
+          valueFields = [value];
         } else if (isCELLiteral(right)) {
           value = evalCELLiteralValue(right);
         }
@@ -506,7 +508,8 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
         } else {
           if (right.value.value.every(v => isCELIdentifierOrChain(v))) {
             valueSource = 'field';
-            value = right.value.value.map(id => getCELIdentifierFromChain(id));
+            valueFields = right.value.value.map(id => getCELIdentifierFromChain(id));
+            value = valueFields;
           }
         }
         if (value && !listsAsArrays) {
@@ -531,7 +534,9 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       }
       if (
         field !== null &&
-        fieldIsValid(field, operator, valueSource === 'field' ? value : undefined) &&
+        (valueSource === 'field'
+          ? valueFields.every(f => fieldIsValid(field, operator, f))
+          : fieldIsValid(field, operator)) &&
         value !== undefined
       ) {
         return valueSource ? { field, operator, value, valueSource } : { field, operator, value };

@@ -104,6 +104,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1173] `prepareRule` and `prepareRuleGroup` return the same object when a rule with a match mode is already prepared.
 - [#1173] Undo/redo history from `react-querybuilder/history` no longer merges a change into the previous undo step when the system clock has moved backwards, matching `QueryManager`.
 - [#1213] `parseJSONata` no longer sets `valueSource: "field"` on rules with an empty list (e.g. `f in []`), and validates the field against the `fields` option.
+- [#1235] `parseCEL` validates each field of a list (e.g. `a in [b, c]`) against the `fields` option. Previously the list was treated as a single field name, so the rule was ignored.
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2865,6 +2866,7 @@ _TL;DR: These are probably not breaking changes._
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 [#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
+[#1235]: https://github.com/react-querybuilder/react-querybuilder/issues/1235
 
 <!-- #endregion -->
 

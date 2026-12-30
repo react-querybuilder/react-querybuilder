@@ -441,6 +441,40 @@ describe('fields and getValueSources', () => {
     );
   });
 
+  it('validates each field in a list', () => {
+    const lists: [string, string[]][] = [
+      ['f3 in [f1]', ['f1']],
+      ['f3 in [f1, f2]', ['f1', 'f2']],
+    ];
+    for (const [cel, value] of lists) {
+      expectParseCEL(
+        parseCEL(cel, { fields }),
+        wrapRule({ field: 'f3', operator: 'in', value: value.join(','), valueSource: 'field' })
+      );
+      expectParseCEL(
+        parseCEL(cel, { fields, listsAsArrays: true }),
+        wrapRule({ field: 'f3', operator: 'in', value, valueSource: 'field' })
+      );
+    }
+    expectParseCEL(
+      parseCEL('!(f10 in [f7, f8])', { fields, getValueSources }),
+      wrapRule({ field: 'f10', operator: 'notIn', value: 'f7,f8', valueSource: 'field' })
+    );
+    // `f99` is not in the field list
+    expectParseCEL(parseCEL('f3 in [f1, f99]', { fields }), wrapRule());
+    // A field cannot be compared to itself
+    expectParseCEL(parseCEL('f3 in [f1, f3]', { fields }), wrapRule());
+    // `f1` implicitly forbids the valueSource "field"
+    expectParseCEL(parseCEL('f1 in [f2, f3]', { fields }), wrapRule());
+    // `f7` is a valid subordinate field of `f10`, but `f5` is not
+    expectParseCEL(parseCEL('f10 in [f7, f5]', { fields, getValueSources }), wrapRule());
+    // Lists of values are not affected
+    expectParseCEL(
+      parseCEL('f1 in ["a", "b"]', { fields }),
+      wrapRule({ field: 'f1', operator: 'in', value: 'a,b' })
+    );
+  });
+
   it('ignores invalid fields', () => {
     // `firstName` is not in the field list
     expectParseCEL(parseCEL(`firstName == 'Steve'`, { fields }), wrapRule());
