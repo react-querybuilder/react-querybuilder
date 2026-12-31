@@ -53,15 +53,24 @@ export const jsonLogicRegexOperator: Record<
   },
 };
 
-/** Subquery condition; a lone rule isn't wrapped in a group */
+/** Subquery condition; a lone rule isn't wrapped in a group unless negated */
 const processSubquery = (rg: RuleGroupType, options: Parameters<RuleProcessor>[1] = {}) => {
   const [rule] = rg.rules;
-  return rg.rules.length === 1 && !isRuleGroup(rule)
+  return rg.rules.length === 1 && !rg.not && !isRuleGroup(rule)
     ? (options.ruleProcessor ?? defaultRuleProcessorJsonLogic)(rule, {
         ...options,
         fieldData: getOption(options.fields ?? [], rule.field),
       })
-    : defaultRuleGroupProcessorJsonLogic(rg, options as FormatQueryFinalOptions);
+    : defaultRuleGroupProcessorJsonLogic(rg, {
+        // Defaults for direct calls w/ partial options (formatQuery supplies all of these)
+        fields: [],
+        validationMap: {},
+        validateRule: () => [undefined, undefined] as const,
+        getParseNumberBoolean: () =>
+          typeof options.parseNumbers === 'boolean' ? options.parseNumbers : undefined,
+        ruleProcessor: defaultRuleProcessorJsonLogic,
+        ...options,
+      } as FormatQueryFinalOptions);
 };
 
 /**
