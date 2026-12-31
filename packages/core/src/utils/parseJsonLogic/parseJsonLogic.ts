@@ -71,6 +71,10 @@ export interface ParseJsonLogicOptions extends ParserCommonOptions {
 
 const emptyRuleGroup: DefaultRuleGroupType = { combinator: 'and', rules: [] };
 
+// Unary operands may be wrapped in an array; `json-logic-js` only evaluates the first item
+const unwrapOperand = (operand: unknown) =>
+  (Array.isArray(operand) ? operand[0] : operand) as RQBJsonLogic;
+
 /**
  * Converts a JsonLogic object into a query suitable for the
  * {@link react-querybuilder!QueryBuilder QueryBuilder} component's `query` or `defaultQuery` props
@@ -173,7 +177,7 @@ function parseJsonLogic(
         )[],
       };
     } else if (isJsonLogicNegation(logic)) {
-      const rule = processLogic(logic['!'], false, inSubquery);
+      const rule = processLogic(unwrapOperand(logic['!']), false, inSubquery);
       if (rule) {
         if (
           !isRuleGroupType(rule) &&
@@ -197,7 +201,7 @@ function parseJsonLogic(
       }
       return false;
     } else if (isJsonLogicDoubleNegation(logic)) {
-      const rule = processLogic(logic['!!'], false, inSubquery);
+      const rule = processLogic(unwrapOperand(logic['!!']), false, inSubquery);
       return rule || false;
     }
 

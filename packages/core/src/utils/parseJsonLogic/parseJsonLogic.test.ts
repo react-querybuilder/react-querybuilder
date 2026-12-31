@@ -1018,3 +1018,23 @@ describe('fields in subqueries (#1219)', () => {
     }
   });
 });
+
+describe('array operands of unary operators (#1239)', () => {
+  const eq = { '==': [{ var: 'a' }, 1] };
+  const rule = { field: 'a', operator: '=', value: 1 };
+  const parse = (logic: object) => parseJsonLogic(logic as RQBJsonLogic);
+
+  it.each([
+    [{ '!': [eq] }, { combinator: 'and', not: true, rules: [rule] }],
+    [{ '!!': [eq] }, { combinator: 'and', rules: [rule] }],
+    [
+      { '!': [{ '!': [eq] }] },
+      { combinator: 'and', not: true, rules: [{ combinator: 'and', not: true, rules: [rule] }] },
+    ],
+    [{ '!': [eq, false] }, { combinator: 'and', not: true, rules: [rule] }],
+    [{ '!': [] }, { combinator: 'and', rules: [] }],
+    [{ '!!': [] }, { combinator: 'and', rules: [] }],
+  ])('imports %j', (logic, expected) => {
+    expect(parse(logic)).toEqual(expected);
+  });
+});
