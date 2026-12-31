@@ -24,9 +24,14 @@ import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import type { FormatCapabilities } from './formatCapabilities';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
 import type { SubfieldGetter } from './internalUtils';
-import { containsNonFinite, createSubfieldGetter, toNonFinite } from './internalUtils';
+import { createSubfieldGetter, toNonFinite } from './internalUtils';
 import { negateRule } from './negation';
-import { isRegexRuleInvalid, regexFallbackRule, shouldRenderAsNumber } from './utils';
+import {
+  isRegexRuleInvalid,
+  regexFallbackRule,
+  shouldRenderAsNumber,
+  containsNonFinite,
+} from './utils';
 
 const numericInputTypes = new Set(['number', 'range', 'bigint']);
 const betweenOps = new Set(['between', 'notbetween']);

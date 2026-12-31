@@ -680,3 +680,14 @@ export const isRegexRuleInvalid = (rule: RuleType): boolean =>
   isRegexOperator(rule.operator) &&
   (rule.valueSource ?? 'value') === 'value' &&
   !isValidRegex(rule.value, rule.regexFlags);
+
+/**
+ * Whether a value is, or contains, `NaN` or `±Infinity`. `JSON.stringify` writes those as
+ * `null`, which would change the meaning of a query.
+ *
+ * @group Export
+ */
+export const containsNonFinite = (v: unknown): boolean =>
+  typeof v === 'number'
+    ? !Number.isFinite(v)
+    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));

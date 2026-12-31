@@ -1,7 +1,6 @@
 import type { RuleProcessor } from '../../types';
 import { defaultRuleProcessorMongoDBQuery } from './defaultRuleProcessorMongoDBQuery';
-import { containsNonFinite } from './internalUtils';
-import { stringifyWithBigInts } from './utils';
+import { stringifyWithBigInts, containsNonFinite } from './utils';
 
 /**
  * Default rule processor used by {@link formatQuery} for "mongodb" format.

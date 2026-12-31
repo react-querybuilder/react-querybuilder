@@ -266,16 +266,6 @@ export const getNonFiniteLiteral = (
 };
 
 /**
- * Whether a rule processor result contains a `NaN`/`±Infinity` number at any depth.
- *
- * @internal
- */
-export const containsNonFinite = (v: unknown): boolean =>
-  typeof v === 'number'
-    ? !Number.isFinite(v)
-    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));
-
-/**
  * Returns the ` escape '\'` clause for `LIKE` expressions when `escapeLikeWildcards` is set and
  * the rule is a string-match operator w/ a literal value (`valueSource` "value"), else `''`.
  * MySQL string literals need the backslash doubled.

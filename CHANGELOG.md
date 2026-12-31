@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The "diagnostics" format checks for non-finite values accordingly.
 - `formatQuery` with the "postgresql" preset no longer reuses parameters across subqueries. With the "parameterized" format, placeholders in subqueries are numbered along with the rest of the query (e.g. `"a" = $1 and exists (... $2) and "a" = $3`). Previously numbering restarted at `$1` in each subquery, so values were bound to the wrong placeholders. With the "parameterized_named" format, names are unique across subqueries. Previously values from one subquery could overwrite those from another.
 - [#1227] `formatQuery` with the "prisma" format no longer rounds `bigint` values outside the safe range of the `number` type; they remain `bigint`s in the generated object. Those within the safe range are converted to `number`s, including "between" bounds. `JSON.stringify` throws an error on objects containing `bigint`s, so use `stringifyWithBigInts` if values may be outside the safe range.
+- [#1228] `@react-querybuilder/expr`'s "mongodb_query" and "mongodb" rule processors, and `serializeMongoAgg`, convert `bigint`s to `number`s like other rules do, unless they're outside the safe range of the `number` type but fit in a 64-bit integer. Previously they were passed through, and the MongoDB driver silently wrapped those too large for a 64-bit integer (e.g. `2n ** 70n` became `0`).
+  - The "mongodb" rule processors from `@react-querybuilder/expr` and `@react-querybuilder/datetime` omit rules with non-finite numbers (e.g. `bigint`s too large for a `number`), like the default one. Previously they were exported as `null`.
+  - Added `isInt64Only` and `containsNonFinite` to `@react-querybuilder/core`.
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
 - [#1190] Comparisons between fields are imported with `valueSource: "field"`, and are validated per the `fields` and `getValueSources` options:
   - `parseCypher`/`parseGQL`: property references to the right of an operator, including dotted ones (e.g. `n.a = m.b`, which previously caused the entire query to be dropped), all items in a list, or both bounds of `between`. Lists with both properties and literal values are ignored. Previously property names were imported as strings.
@@ -2928,6 +2931,7 @@ _TL;DR: These are probably not breaking changes._
 [#1225]: https://github.com/react-querybuilder/react-querybuilder/issues/1225
 [#1226]: https://github.com/react-querybuilder/react-querybuilder/issues/1226
 [#1227]: https://github.com/react-querybuilder/react-querybuilder/issues/1227
+[#1228]: https://github.com/react-querybuilder/react-querybuilder/issues/1228
 [#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234
 [#1238]: https://github.com/react-querybuilder/react-querybuilder/issues/1238
 [#1245]: https://github.com/react-querybuilder/react-querybuilder/issues/1245

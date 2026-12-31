@@ -10,7 +10,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultMongoDBSerializers } from '../functions/mongodb';
 import { getRuleExpressions } from '../registry';
 import type { MongoAggSerializerRegistry } from '../types';
-import { coerceLeafValue } from '../utils/leafValue';
+import { coerceLeafValue, toMongoNumber } from '../utils/leafValue';
 import { serializeMongoAgg } from '../utils/serializeMongoAgg';
 import { validateExpression } from '../utils/validateExpression';
 
@@ -126,7 +126,9 @@ export const getExpressionRuleProcessorMongoDBQuery =
       // Both bounds are required; an incomplete expression between omits the rule.
       if (!expr.rhs || !expr.rhs2) return '';
       const bound = (n: NonNullable<typeof expr.rhs>) =>
-        n.kind === 'value' ? literal(coerceLeafValue(n)) : serializeMongoAgg(n, serial, opts);
+        n.kind === 'value'
+          ? literal(toMongoNumber(coerceLeafValue(n)))
+          : serializeMongoAgg(n, serial, opts);
       const from = bound(expr.rhs);
       const to = bound(expr.rhs2);
       return operator === 'notbetween'
@@ -139,8 +141,8 @@ export const getExpressionRuleProcessorMongoDBQuery =
       : rule.valueSource === 'field'
         ? `$${rule.value}`
         : shouldRenderAsNumber(rule.value, opts.parseNumbers)
-          ? parseNumber(rule.value, { parseNumbers: opts.parseNumbers })
-          : literal(rule.value);
+          ? toMongoNumber(parseNumber(rule.value, { parseNumbers: opts.parseNumbers }))
+          : literal(toMongoNumber(rule.value));
     if (stringMatch) {
       return renderStringMatch(stringMatch.kind, stringMatch.negate, lhs, rhs);
     }

@@ -461,7 +461,7 @@ Output (JSON object):
 { "$and": [{ "firstName": "Steve" }, { "lastName": "Vai" }] }
 ```
 
-`bigint` values outside the safe range of the `number` type are kept as `bigint`s, which the MongoDB driver sends as 64-bit integers. Those within the safe range, or too large for a 64-bit integer, are converted to `number`.
+`bigint` values outside the safe range of the `number` type are kept as `bigint`s, which the MongoDB driver sends as 64-bit integers. Those within the safe range, or too large for a 64-bit integer, are converted to `number`. The `@react-querybuilder/expr` rule processor does the same with `bigint`s in expressions.
 
 `JSON.stringify` throws an error if the query object contains a `bigint`. To write them as JSON numbers with all of their digits (as the "mongodb" format does), use `stringifyWithBigInts`:
 

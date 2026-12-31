@@ -1,6 +1,6 @@
 import type { ValueProcessorOptions } from '@react-querybuilder/core';
 import type { ExpressionNode, MongoAggSerializerRegistry } from '../types';
-import { coerceLeafValue } from './leafValue';
+import { coerceLeafValue, toMongoNumber } from './leafValue';
 
 /**
  * Recursively serializes an expression node to a MongoDB aggregation-expression value.
@@ -21,7 +21,7 @@ export const serializeMongoAgg = (
     return node.parameter;
   }
   if (node.kind === 'value') {
-    return coerceLeafValue(node);
+    return toMongoNumber(coerceLeafValue(node));
   }
   const serializer = serializers[node.fn];
   if (!serializer) {

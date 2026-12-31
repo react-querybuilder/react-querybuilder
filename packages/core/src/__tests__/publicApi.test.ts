@@ -201,6 +201,8 @@ const publicApi: string[] = [
   'isFullOptionGroupArray',
   'isOptionGroupArray',
   'isPojo',
+  'isInt64Only',
+  'containsNonFinite',
   'isRuleGroup',
   'isRuleGroupType',
   'isRuleGroupTypeIC',

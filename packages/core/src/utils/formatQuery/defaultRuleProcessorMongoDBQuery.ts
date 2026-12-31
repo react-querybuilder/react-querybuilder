@@ -18,8 +18,13 @@ import {
 // `$where` is server-side JS; non-identifier path segments → bracket access
 const jsRef = (f: unknown) => getJSPropertyAccessor(`${f}`);
 
-/** Unsafe integers that fit in `int64` stay `bigint`s. BSON drivers wrap anything larger. */
-const isInt64Only = (value: unknown): value is bigint =>
+/**
+ * Whether a value is a `bigint` outside the safe range of `number` that fits in an `int64`. Those
+ * stay `bigint`s in MongoDB queries; BSON drivers wrap anything larger.
+ *
+ * @group Export
+ */
+export const isInt64Only = (value: unknown): value is bigint =>
   typeof value === 'bigint' &&
   !Number.isSafeInteger(Number(value)) &&
   BigInt.asIntN(64, value) === value;
