@@ -77,7 +77,9 @@ export const restoreJSONataBigInts = (expr: Any, source: string): void => {
     let start = expr.position!;
     while (/\d/.test(source.charAt(start - 1))) start--;
     const digits = source.slice(start, expr.position);
-    // Digits of a fraction or exponent don't match the value
+    // Decimal places can match the rounded value
+    if (/\d\./.test(source.slice(Math.max(start - 2, 0), start))) return;
+    // Exponents can't
     if (Number(digits) === Math.abs(num)) expr.value = num < 0 ? -BigInt(digits) : BigInt(digits);
   } else if (isJSONataExprNode(expr)) {
     for (const key of ['lhs', 'rhs', 'arguments', 'expressions'] as const) {

@@ -883,10 +883,44 @@ it('stringifyWithBigInts matches JSON.stringify other than bigints', () => {
   );
   // Strings resembling the internal marker
   expect(stringifyWithBigInts({ '#1': ['#1', '##2', 3n] })).toBe('{"#1":["#1","##2",3]}');
+  for (const s of ['#', '##', '#1', '#-1', '##1', 'x"#1', '"#1"', '\\', '\\"#1', '#\n', '#1":']) {
+    for (const v of [s, { [s]: s }, [s, s], new String(s)]) {
+      expect(stringifyWithBigInts(v)).toBe(JSON.stringify(v));
+      expect(stringifyWithBigInts([v, -1n, v])).toBe(
+        `[${JSON.stringify(v)},-1,${JSON.stringify(v)}]`
+      );
+    }
+  }
+  expect(stringifyWithBigInts(undefined)).toBeUndefined();
+  expect(stringifyWithBigInts(1n)).toBe('1');
   class C {
     x = 2n ** 60n;
   }
   expect(stringifyWithBigInts([new C(), { toJSON: () => ({ a: 1n }) }])).toBe(
     '[{"x":1152921504606846976},{"a":1}]'
   );
+});
+
+it('stringifyWithBigInts handles long runs of the internal prefix', () => {
+  const s = '#'.repeat(100_000);
+  expect(stringifyWithBigInts({ s, n: 1n })).toBe(`{"s":"${s}","n":1}`);
+});
+
+it('stringifyWithBigInts handles long runs of escaped characters', () => {
+  const s = '\\'.repeat(10_000_000);
+  // Not `toBe`, to avoid printing the strings
+  expect(stringifyWithBigInts({ s, n: 1n }) === `{"s":"${s}${s}","n":1}`).toBe(true);
+});
+
+it('stringifyWithBigInts only evaluates getters and toJSON once', () => {
+  const calls = { get: 0, toJSON: 0 };
+  const value = {
+    n: 1n,
+    get g() {
+      return ++calls.get === 1 ? 'ok' : '#123';
+    },
+    j: { toJSON: () => (++calls.toJSON === 1 ? 'ok' : '#123') },
+  };
+  expect(stringifyWithBigInts(value)).toBe('{"n":1,"g":"ok","j":"ok"}');
+  expect(calls).toEqual({ get: 1, toJSON: 1 });
 });

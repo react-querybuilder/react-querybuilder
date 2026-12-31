@@ -81,6 +81,40 @@ it('only generates bigints for integers', () => {
   expect(parse('0.0')).toBe(0);
 });
 
+it('checks for non-integers the same way they are parsed', () => {
+  const parse = (v: string, parseNumbers: 'strict' | 'enhanced' = 'strict') =>
+    parseNumber(v, { parseNumbers, bigIntOnOverflow: true });
+  // Ignored suffixes
+  for (const v of ['_.5', ',.5', '__5', '_e-1', '_/2', ' .5', '.', '/', 'e', ' 1']) {
+    expect(parse(`9007199254740993${v}`, 'enhanced')).toBe(9007199254740993n);
+  }
+  expect(parse('9007199254740992.5_.5', 'enhanced')).toBe(9007199254740992);
+  // Non-ASCII digits and fractions
+  for (const v of [
+    '900719925474099.3e١',
+    '٩٠٠٧١٩٩٢٥٤٧٤٠٩٩٣',
+    '９００７１９９２５４７４０９９３.０',
+    '¹⁸⁰¹⁴³⁹⁸⁵⁰⁹⁴⁸¹⁹⁸⁶⁄₂',
+    '9007199254740992²⁄₂',
+    '9,007,199,254,740,993.0_0',
+    '900719925474099.3e0_1',
+  ]) {
+    expect(parse(v)).toBe(9007199254740993n);
+  }
+  for (const v of [
+    '9007199254740992.٥',
+    '90071992547409925e-١',
+    '¹⁸⁰¹⁴³⁹⁸⁵⁰⁹⁴⁸¹⁹⁸⁵⁄₂',
+    '9007199254740992¹⁄₂',
+    '9007199254740992 ⅟2',
+  ]) {
+    expect(parse(v)).toBe(9007199254740992);
+  }
+  expect(parse('9007199254740993/0')).toBe(Infinity);
+  expect(isFractional('abc')).toBe(false);
+  expect(isFractional('.5')).toBe(true);
+});
+
 it('checks for non-integers in linear time', () => {
   const n = 200_000;
   const start = performance.now();

@@ -549,19 +549,21 @@ export const getSubqueryElementAlias = (subqueryDepth = 0): string =>
  * @group Export
  */
 export const stringifyWithBigInts = (value: unknown): string => {
-  let hasBigInt = false;
-  const json = JSON.stringify(value, (_key, v: unknown) => {
-    if (typeof v !== 'bigint') return v;
-    hasBigInt = true;
-    return 0;
-  });
-  if (!hasBigInt) return json;
-  // Mark bigints w/ a prefix that doesn't occur elsewhere, then unquote them
-  let marker = '#';
-  while (json.includes(marker)) marker += marker;
-  return JSON.stringify(value, (_key, v: unknown) =>
-    typeof v === 'bigint' ? `${marker}${v}` : v
-  ).replaceAll(new RegExp(`"${marker}(-?\\d+)"`, 'g'), '$1');
+  // Write bigints as "#123". Strings that already look like that get an extra "#". Single pass
+  // since getters and `toJSON` can return something different each time.
+  const json = JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === 'bigint' ||
+    // Includes boxed strings
+    (Object.prototype.toString.call(v) === '[object String]' && /^#+-?\d+$/.test(v as string))
+      ? `#${v}`
+      : v
+  );
+  // Quotes within strings follow a backslash, and keys precede a colon, so neither match. `json`
+  // can be `undefined` despite its type.
+  return json?.replaceAll(
+    /(^|[,:[])"#(#*-?\d+)"(?!:)/g,
+    (_match, before: string, text: string) => before + (text.startsWith('#') ? `"${text}"` : text)
+  );
 };
 
 /**

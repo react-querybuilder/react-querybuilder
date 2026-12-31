@@ -1,18 +1,45 @@
+import {
+  normalizeDigits,
+  numericRegexWithTrailingInvalid,
+  superSubDigitsRegex,
+  superSubDigitToAsciiMap,
+  vulgarFractionsRegex,
+  vulgarFractionToAsciiMap,
+} from 'numeric-quantity';
+
+type SuperSubDigit = keyof typeof superSubDigitToAsciiMap;
+type VulgarFraction = keyof typeof vulgarFractionToAsciiMap;
+
+// Same normalization as `numericQuantity`
+const normalize = (s: string) =>
+  normalizeDigits(
+    s
+      .replaceAll(vulgarFractionsRegex, vf => ` ${vulgarFractionToAsciiMap[vf as VulgarFraction]}`)
+      .replaceAll(/(\p{Nd})([⁰¹²³⁴⁵⁶⁷⁸⁹]+\s*[/⁄])/gu, '$1 $2')
+      .replaceAll(superSubDigitsRegex, d => superSubDigitToAsciiMap[d as SuperSubDigit])
+      .replace('⁄', '/')
+      .trim()
+  );
+
 /**
  * Whether a numeric string represents a non-integer (`1.5`, `15e-1`, `3/2`, but not `1.0` or
- * `4/2`). Checks the text since large non-integers round to integers as `number`s.
+ * `4/2`). Checks the text since large non-integers round to integers as `number`s. Ignores the
+ * same trailing characters as `numericQuantity`.
  *
  * @internal
  */
 export const isFractional = (s: string): boolean => {
-  const str = s.trim().replaceAll(/[,_]/g, '');
-  if (/^[+-]?\s*(?:\d+\s*)?[¼-¾⅐-⅞]/.test(str)) return true;
-  const fraction = /^[+-]?\s*(?:\d+\s+)?(\d+)\s*[/⁄]\s*(0*[1-9]\d*)/.exec(str);
-  if (fraction) return !!(BigInt(fraction[1]) % BigInt(fraction[2]));
-  // Always matches (every part is optional)
-  const [, int, decimals = '', exponent = '0'] = /^[+-]?\s*(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?/i.exec(
-    str
-  )!;
+  const match = numericRegexWithTrailingInvalid.exec(normalize(s));
+  if (!match) return false;
+  // Separators are only removed from the part that gets parsed
+  const [int, tail] = [match[2], match[3] ?? ''].map(p => p.replaceAll(/[,_]/g, ''));
+  if (tail.includes('/')) {
+    const [numerator, denominator] = tail.split('/').map(p => p.trim());
+    const d = BigInt(denominator);
+    // The whole part of a mixed number doesn't matter
+    return !!d && !!(BigInt(numerator || int) % d);
+  }
+  const [decimals, exponent = '0'] = tail.replace('.', '').split(/e/i);
   const digits = int + decimals;
   // Loop instead of `/0+$/`, which is quadratic for long runs of zeros
   let significantLength = digits.length;

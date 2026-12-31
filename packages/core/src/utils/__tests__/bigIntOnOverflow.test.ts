@@ -135,6 +135,13 @@ it('finds JSONata literals in the source', () => {
   expect(valueOf(`--${big}`)).toBe(BigInt(big));
   expect(valueOf('0.9007199254740993e16')).toBe(9007199254740992);
   expect(valueOf('1e20')).toBe(1e20);
+  // Decimal places match the rounded value
+  expect(valueOf(`9007199254740992.${big}`)).toBe(rounded);
+  expect(valueOf(`-9007199254740992.${big}`)).toBe(-rounded);
+  expect(parseJSONata(`f in [9007199254740992.${big}, ${big}]`, options).rules[0]).toHaveProperty(
+    'value',
+    [rounded, BigInt(big)]
+  );
 });
 
 it('does not treat parenthesized JSONata integers as non-finite', () => {
