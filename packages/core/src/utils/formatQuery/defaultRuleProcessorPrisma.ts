@@ -11,8 +11,8 @@ import {
 } from './utils';
 
 const processNumber = <T>(value: unknown, fallback: T, parseNumbers?: ParseNumbersPropConfig) =>
-  shouldRenderAsNumber(value, !!parseNumbers || typeof value === 'bigint')
-    ? Number(parseNumber(value, { parseNumbers: !!parseNumbers }))
+  shouldRenderAsNumber(value, !!parseNumbers)
+    ? parseNumber(value, { parseNumbers: !!parseNumbers })
     : fallback;
 
 /**
