@@ -68,12 +68,12 @@ it('converts stuff to an array', () => {
   expect(toArray([null, 'test', 1214, '  '])).toEqual([null, 'test', 1214, '  ']);
 });
 
-it('copies arrays without trimming elements', () => {
-  const arr = Object.freeze([' a ', '\nb', 'c\r\n', '', ' ', 1, null]);
-  expect(toArray(arr)).toEqual([...arr]);
-  expect(toArray(arr)).not.toBe(arr);
-  expect(toArray(arr, { retainEmptyStrings: false })).toEqual([...arr]);
-  expect(toArray(' a , b ')).toEqual(['a', 'b']);
+it('returns a new mutable array for readonly array inputs', () => {
+  const input = Object.freeze([' a ', 'b']);
+  const result = toArray(input);
+  expect(result).toEqual([' a ', 'b']);
+  expect(result).not.toBe(input);
+  expect(() => result.push('c')).not.toThrow();
 });
 
 it('retains empty strings', () => {

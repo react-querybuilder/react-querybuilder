@@ -84,13 +84,12 @@ function toArray(
 ): unknown[];
 ```
 
-Converts a value to an array. Strings are split by `splitChar` (default `","`; escaped separators are respected, see `splitBy`) and each element is trimmed. Arrays are copied, and their elements are left as is (not trimmed). Empty (or whitespace-only) strings from splitting are removed unless `retainEmptyStrings` is `true`. Numbers are wrapped in an array; other values return an empty array.
+Converts a value to an array. Strings are split by `splitChar` (default `","`; escaped separators are respected, see `splitBy`) and each element is trimmed. Arrays are returned as a shallow copy with their elements left unchanged, since those elements are distinct values rather than pieces of a delimited string. Empty (or whitespace-only) strings from splitting are removed unless `retainEmptyStrings` is `true`. Numbers are wrapped in an array; other values return an empty array.
 
 ```ts
 toArray('a, b, ,c'); // ['a', 'b', 'c']
 toArray('a | b', { splitChar: '|' }); // ['a', 'b']
 toArray('a,,b', { retainEmptyStrings: true }); // ['a', '', 'b']
-toArray([' a ', 'b']); // [' a ', 'b']
 ```
 
 ### `getDatatypeCategory`

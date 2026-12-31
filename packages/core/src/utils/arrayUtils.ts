@@ -84,7 +84,7 @@ type ToArrayResult<T> =
   IsUnknown<T> extends true
     ? string[]
     : T extends readonly (infer U)[]
-      ? Trimmed<U>[]
+      ? U[]
       : T extends string
         ? string[]
         : T extends number
@@ -92,8 +92,9 @@ type ToArrayResult<T> =
           : never[];
 
 /**
- * Splits a string by comma (or `splitChar`) then trims each element. Arrays are shallow-copied,
- * with elements left as is.
+ * Splits a string by comma (or `splitChar`) then trims each element. Arrays are returned
+ * as a shallow copy, since their elements are distinct values rather than pieces of a
+ * delimited string.
  */
 export const toArray = <T>(
   a: T,

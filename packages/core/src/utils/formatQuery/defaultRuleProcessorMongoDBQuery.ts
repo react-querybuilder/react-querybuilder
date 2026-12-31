@@ -1,5 +1,5 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
-import { toArray } from '../arrayUtils';
+import { toArray, trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
@@ -18,18 +18,10 @@ import {
 // `$where` is server-side JS; non-identifier path segments → bracket access
 const jsRef = (f: unknown) => getJSPropertyAccessor(`${f}`);
 
-/** Unsafe integers that fit in `int64` stay `bigint`s. BSON drivers wrap anything larger. */
-const isInt64Only = (value: unknown): value is bigint =>
-  typeof value === 'bigint' &&
-  !Number.isSafeInteger(Number(value)) &&
-  BigInt.asIntN(64, value) === value;
-
 const processNumber = <T>(value: unknown, fallback: T, parseNumbers = false) =>
-  isInt64Only(value)
-    ? value
-    : shouldRenderAsNumber(value, parseNumbers || typeof value === 'bigint')
-      ? Number(parseNumber(value, { parseNumbers: 'strict' }))
-      : fallback;
+  shouldRenderAsNumber(value, parseNumbers || typeof value === 'bigint')
+    ? Number(parseNumber(value, { parseNumbers: 'strict' }))
+    : fallback;
 
 // `$regexMatch` errors on non-string (non-null) input; non-strings never match
 const regexMatch = (field: string, regex: unknown, neg: boolean, options?: string) => {
@@ -47,7 +39,10 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
   // v8 ignore next
   options = {}
 ) => {
-  const { field, operator, value, valueSource } = rule;
+  const { field, operator, valueSource } = rule;
+  // A parameter name is a reference, not user data, so surrounding whitespace
+  // is not part of it.
+  const value = valueSource === 'parameter' ? trimIfString(rule.value) : rule.value;
   const { parseNumbers, preserveValueOrder, context } = options;
   const valueIsField = valueSource === 'field';
 
