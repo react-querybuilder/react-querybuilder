@@ -1382,6 +1382,25 @@ describe('formatQuery("diagnostics")', () => {
       expect(result.stats).toMatchObject({ validRules: 0, invalidRules: 1 });
     });
 
+    it('trims value field references like the CEL formatter', () => {
+      const query: DefaultRuleGroupType = {
+        id: 'g-root',
+        combinator: 'and',
+        rules: [
+          { id: 'r-1', field: 'age', operator: '=', value: ' otherAge ', valueSource: 'field' },
+        ],
+      };
+      const result = formatQuery(query, {
+        format: 'diagnostics',
+        fields: [
+          { name: 'age', label: 'Age', inputType: 'number' },
+          { name: 'otherAge', label: 'Other Age', inputType: 'number' },
+        ],
+      });
+      expect(result.diagnostics.filter(d => d.code === 'UNDEFINED_FIELD')).toHaveLength(0);
+      expect(result.stats).toMatchObject({ validRules: 1, invalidRules: 0 });
+    });
+
     it('does not flag fields that are in the config', () => {
       const result = formatQuery(validQuery, {
         format: 'diagnostics',

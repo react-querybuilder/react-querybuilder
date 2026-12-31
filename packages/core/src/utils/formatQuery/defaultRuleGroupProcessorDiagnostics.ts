@@ -56,7 +56,7 @@ const getValueList = (rule: RuleType): unknown[] =>
 /** Referenced field names in a `valueSource: "field"` rule not defined in config. */
 const getUndefinedValueFields = (rule: RuleType, fieldsByName: Map<string, FullField>) =>
   rule.valueSource === 'field'
-    ? toArray(rule.value).filter(f => typeof f !== 'string' || !fieldsByName.has(f))
+    ? toArray(rule.value).filter(f => typeof f !== 'string' || !fieldsByName.has(f.trim()))
     : [];
 
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
