@@ -249,6 +249,43 @@ In unsupported formats, rules with valid `match` properties are treated as inval
 
 :::
 
+### Field configuration during export
+
+Pass `fields` to `formatQuery` to apply configuration like `validator`, `inputType` (see [`parseNumbers`](../utils/export#parse-numbers)), and `datatype` to rules in subqueries. The configuration for a rule's `field` comes from the first match in this order:
+
+1. The `subproperties` of the array field.
+2. An entry in `fields` with the full name, e.g. `nestedObjectArray.firstName`.
+3. An entry in `fields` with the same name, e.g. `firstName`.
+
+Rules with an empty `field` (for primitive arrays) use the configuration of the array field, except for its `validator`.
+
+```ts
+const query: RuleGroupType = {
+  combinator: 'and',
+  rules: [
+    {
+      field: 'items',
+      operator: '=',
+      match: { mode: 'all' },
+      value: { combinator: 'and', rules: [{ field: 'price', operator: '<', value: '5' }] },
+    },
+  ],
+};
+
+formatQuery(query, {
+  format: 'cel',
+  parseNumbers: 'strict-limited',
+  fields: [
+    {
+      name: 'items',
+      label: 'Items',
+      subproperties: [{ name: 'price', label: 'Price', inputType: 'number' }],
+    },
+  ],
+});
+// `items.all(elem_alias, elem_alias.price < 5)`
+```
+
 [^1]: JsonLogic was the original inspiration for this feature.
 
 [^2]: SQL-based formats only support primitive value arrays when `preset` is "postgresql". Other RDBMS platforms lack support for nested tables or have overly complex implementations.

@@ -25,7 +25,7 @@ import type {
 import type { SetOptional } from '../../types/typeUtils';
 import { getParseNumberMethod } from '../getParseNumberMethod';
 import { lc } from '../misc';
-import { getOption, toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
+import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
 import { defaultRuleGroupProcessorChroma } from './defaultRuleGroupProcessorChroma';
 import { defaultRuleGroupProcessorCypher } from './defaultRuleGroupProcessorCypher';
@@ -83,6 +83,7 @@ import { defaultRuleProcessorTanStackDB } from './defaultRuleProcessorTanStackDB
 import { defaultRuleProcessorWeaviate } from './defaultRuleProcessorWeaviate';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
 import { defaultValueProcessorNL } from './defaultValueProcessorNL';
+import { getFieldData, getSubqueryRuleInfo } from './internalUtils';
 import {
   bigIntJsonStringifyReplacer,
   getQuoteFieldNamesWithArray,
@@ -672,19 +673,16 @@ function formatQuery(
     if (rule.id) {
       validationResult = validationMap[rule.id];
     }
-    if (uniqueFields.length > 0) {
-      const fieldArr = uniqueFields.filter(f => f.name === rule.field);
-      if (fieldArr.length > 0) {
-        const field = fieldArr[0];
-        // v8 ignore else
-        if (typeof field.validator === 'function') {
-          fieldValidator = field.validator as RuleValidator;
-        }
-      }
+    const subqueryRule = getSubqueryRuleInfo(rule);
+    const field = subqueryRule
+      ? subqueryRule.fieldData
+      : uniqueFields.find(f => f.name === rule.field);
+    if (typeof field?.validator === 'function') {
+      fieldValidator = field.validator as RuleValidator;
     }
     // Invalidate rules referencing an unknown named parameter
     if (rule.valueSource === 'parameter' && typeof optObj.getParameters === 'function') {
-      const fieldData = getOption(fields, rule.field) as FullField;
+      const fieldData = getFieldData(rule, fields) as FullField;
       const validParamNames = new Set(
         toFlatOptionArray(
           toFullOptionList(optObj.getParameters(rule.field, rule.operator, { fieldData }))

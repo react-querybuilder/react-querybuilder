@@ -5,6 +5,7 @@ import type {
   DiagnosticsStats,
   FullField,
   FullOperator,
+  FullOptionList,
   RuleGroupDiagnosticsResult,
   RuleGroupICDiagnosticsArray,
   RuleGroupICDiagnosticsResult,
@@ -22,14 +23,10 @@ import { lc, numericRegex } from '../misc';
 import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import type { FormatCapabilities } from './formatCapabilities';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
-import { containsNonFinite, toNonFinite } from './internalUtils';
+import type { SubfieldGetter } from './internalUtils';
+import { containsNonFinite, createSubfieldGetter, toNonFinite } from './internalUtils';
 import { negateRule } from './negation';
-import {
-  isRegexRuleInvalid,
-  processMatchMode,
-  regexFallbackRule,
-  shouldRenderAsNumber,
-} from './utils';
+import { isRegexRuleInvalid, regexFallbackRule, shouldRenderAsNumber } from './utils';
 
 const numericInputTypes = new Set(['number', 'range', 'bigint']);
 const betweenOps = new Set(['between', 'notbetween']);
@@ -248,27 +245,6 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
     );
   };
 
-  // Mirrors nested field lookup in the exporters that support match modes and skip non-finite
-  // values. Qdrant uses the bare name; "mongodb" and "elasticsearch" use the full path.
-  const getNestedField: NestedFieldGetter = (name, fullName, parentFieldDef) => {
-    if (target === 'qdrant') return fieldsByName.get(name);
-    if (target === 'mongodb' || target === 'elasticsearch') return fieldsByName.get(fullName);
-    if (!name) return parentFieldDef;
-    return (
-      toFlatOptionArray(toFullOptionList<FullField>(parentFieldDef?.subproperties ?? [])).find(
-        f => f.name === name
-      ) ??
-      fieldsByName.get(fullName) ??
-      fieldsByName.get(name)
-    );
-  };
-
-  // "mongodb" prefixes nested fields w/ `$item` in modes other than `some`/`none`
-  const getNestedPath: NestedPathGetter = (rule, fullName) => {
-    const mode = target === 'mongodb' && processMatchMode(rule);
-    return mode && mode.mode !== 'some' && mode.mode !== 'none' ? '$item' : fullName;
-  };
-
   const processRuleGroup = (
     rg: RuleGroupTypeAny,
     path: number[],
@@ -366,10 +342,9 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
         collectNestedNonFiniteDiagnostics(
           rule.value,
           childPath,
-          getNestedPath(rule, rule.field),
-          fieldsByName.get(rule.field),
-          getNestedField,
-          getNestedPath,
+          rule.field,
+          createSubfieldGetter(fieldsByName.get(rule.field), fieldsOption),
+          fieldsOption,
           hasNonFiniteOperand,
           diagnostics
         );
@@ -659,12 +634,6 @@ const collectRuleDiagnostics = (
 };
 
 type NonFiniteChecker = (rule: RuleType, fieldDef?: FullField) => boolean;
-type NestedFieldGetter = (
-  name: string,
-  fullName: string,
-  parentFieldDef?: FullField
-) => FullField | undefined;
-type NestedPathGetter = (rule: RuleType, fullName: string) => string;
 
 /** Values used by the rule's operator: none for `null`/`notNull`, first two for `between`. */
 const getOperands = (rule: RuleType): unknown[] => {
@@ -700,18 +669,15 @@ const collectNonFiniteDiagnostics = (
 };
 
 /**
- * Non-finite value check for a match-mode rule's `value` group. Unless the target format resolves
- * nested fields differently, they resolve to the parent field's `subproperties`, then
- * `parent.child`, then the bare name. Rules w/ an empty field (primitive array elements) resolve
- * to the parent field.
+ * Non-finite value check for a match-mode rule's `value` group. See {@link createSubfieldGetter}
+ * for how nested fields are resolved.
  */
 const collectNestedNonFiniteDiagnostics = (
   rg: RuleGroupTypeAny,
   path: number[],
   parentField: string,
-  parentFieldDef: FullField | undefined,
-  getNestedField: NestedFieldGetter,
-  getNestedPath: NestedPathGetter,
+  getSubfieldData: SubfieldGetter,
+  fields: FullOptionList<FullField>,
   hasNonFiniteOperand: NonFiniteChecker,
   diagnostics: DiagnosticEntry[]
 ): void => {
@@ -719,25 +685,24 @@ const collectNestedNonFiniteDiagnostics = (
   for (const [i, rule] of rg.rules.entries()) {
     if (typeof rule === 'string' || rule.muted) continue;
     const childPath = [...path, i];
-    const walk = (group: RuleGroupTypeAny, field: string, fieldDef: FullField | undefined) =>
+    const walk = (group: RuleGroupTypeAny, field: string, getter: SubfieldGetter) =>
       collectNestedNonFiniteDiagnostics(
         group,
         childPath,
         field,
-        fieldDef,
-        getNestedField,
-        getNestedPath,
+        getter,
+        fields,
         hasNonFiniteOperand,
         diagnostics
       );
     if (isRuleGroup(rule)) {
-      walk(rule, parentField, parentFieldDef);
+      walk(rule, parentField, getSubfieldData);
       continue;
     }
     const fullName = rule.field ? `${parentField}.${rule.field}` : parentField;
-    const fieldDef = getNestedField(rule.field, fullName, parentFieldDef);
+    const fieldDef = getSubfieldData(rule.field, fullName);
     if (rule.match?.mode && isRuleGroup(rule.value)) {
-      walk(rule.value, getNestedPath(rule, fullName), fieldDef);
+      walk(rule.value, fullName, createSubfieldGetter(fieldDef, fields));
       continue;
     }
     collectNonFiniteDiagnostics(rule, childPath, fieldDef, hasNonFiniteOperand, diagnostics);

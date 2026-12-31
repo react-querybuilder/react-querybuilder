@@ -1,17 +1,29 @@
 /* @vitest-environment node */
 
-import type { RuleGroupType, RuleProcessor, RuleType } from '@react-querybuilder/core';
+import type {
+  ExportFormat,
+  FormatQueryOptions,
+  RuleGroupType,
+  RuleProcessor,
+  RuleType,
+} from '@react-querybuilder/core';
 import {
   defaultRuleProcessorMongoDBQuery,
   defaultRuleProcessorSQL,
   formatQuery,
 } from '@react-querybuilder/core';
+import type { SQL } from 'drizzle-orm';
+import { getOperators } from 'drizzle-orm';
+import { date, PgDialect, pgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 import { datetimeRuleProcessorJsonLogic } from '../datetimeRuleProcessorJsonLogic';
 import { getDatetimeRuleProcessorCEL } from '../getDatetimeRuleProcessorCEL';
+import { getDatetimeRuleProcessorCypher } from '../getDatetimeRuleProcessorCypher';
+import { getDatetimeRuleProcessorDrizzle } from '../getDatetimeRuleProcessorDrizzle';
 import { getDatetimeRuleProcessorJSONata } from '../getDatetimeRuleProcessorJSONata';
 import { getDatetimeRuleProcessorMongoDBQuery } from '../getDatetimeRuleProcessorMongoDBQuery';
 import { getDatetimeRuleProcessorNL } from '../getDatetimeRuleProcessorNL';
+import { getDatetimeRuleProcessorQdrant } from '../getDatetimeRuleProcessorQdrant';
 import { getDatetimeRuleProcessorSQL } from '../getDatetimeRuleProcessorSQL';
 import { rqbDateTimeLibraryAPI as apiFns } from '../rqbDateTimeLibraryAPI.jsdate';
 import { processIsDateField } from '../utils';
@@ -115,6 +127,115 @@ describe('match modes on date fields', () => {
       ruleProcessor,
       fields: [{ name: 'f', label: 'F', datatype: 'date' }],
     });
-    expect(seen).toEqual(['f', undefined]);
+    expect(seen).toEqual(['f', 'f']);
+  });
+});
+
+describe('`isDateField` conditions in subqueries', () => {
+  const x: RuleType = { field: 'x', operator: '>', value: '2020-01-01' };
+  const some = (field: string, ...rules: RuleType[]): RuleType => ({
+    field,
+    operator: '=',
+    match: { mode: 'some' },
+    value: { combinator: 'and', rules },
+  });
+  const sub = { name: 'x', label: 'x', datatype: 'date' };
+  const f = { name: 'f', label: 'f' };
+  const g = { name: 'g', label: 'g' };
+
+  const processors: [ExportFormat, RuleProcessor][] = [
+    ['sql', getDatetimeRuleProcessorSQL(apiFns)],
+    ['cel', getDatetimeRuleProcessorCEL(apiFns)],
+    ['jsonata', getDatetimeRuleProcessorJSONata(apiFns)],
+    ['jsonlogic', datetimeRuleProcessorJsonLogic],
+    ['cypher', getDatetimeRuleProcessorCypher(apiFns)],
+    ['natural_language', getDatetimeRuleProcessorNL(apiFns)],
+    ['qdrant', getDatetimeRuleProcessorQdrant(apiFns)],
+  ];
+  const getRunner =
+    (format: ExportFormat, ruleProcessor: RuleProcessor) =>
+    (rule: RuleType, fields: FormatQueryOptions['fields'], isDateField?: unknown): unknown =>
+      formatQuery({ combinator: 'and', rules: [rule] }, {
+        format,
+        preset: 'postgresql',
+        ruleProcessor,
+        fields,
+        context: { isDateField },
+      } as FormatQueryOptions);
+
+  it.each(processors)('match the field data of subfields (%s)', (format, ruleProcessor) => {
+    const run = getRunner(format, ruleProcessor);
+    const nested = some('f', some('g', x));
+
+    const cases = [
+      [some('f', x), [{ ...f, subproperties: [sub] }]],
+      [some('f', x), [f, { ...sub, name: 'f.x' }]],
+      [nested, [{ ...f, subproperties: [{ ...g, subproperties: [sub] }] }]],
+    ] as [RuleType, FormatQueryOptions['fields']][];
+    for (const [rule, fields] of cases) {
+      const expected = run(rule, fields, true);
+      expect(run(rule, fields, false)).not.toEqual(expected);
+      for (const isDateField of [
+        undefined,
+        { datatype: 'date' },
+        { label: 'x' },
+        [{ name: 'f.x' }, { name: 'x' }],
+      ]) {
+        expect(run(rule, fields, isDateField)).toEqual(expected);
+      }
+      expect(run(rule, fields, { name: 'f' })).toEqual(run(rule, fields, false));
+    }
+  });
+
+  // "qdrant" doesn't support primitive array elements
+  it.each(processors.filter(([format]) => format !== 'qdrant'))(
+    'match the field data of the array for elements w/o properties (%s)',
+    (format, ruleProcessor) => {
+      const run = getRunner(format, ruleProcessor);
+      const element = some('f', { ...x, field: '' });
+      const fields = [{ ...f, label: 'Dates', datatype: 'date' }];
+      expect(run(element, fields)).toEqual(run(element, fields, true));
+      expect(run(element, fields, { label: 'Dates' })).toEqual(run(element, fields, true));
+      expect(run(element, fields)).not.toEqual(run(element, fields, false));
+    }
+  );
+
+  it.each<[string, string, unknown, unknown[]]>([
+    ['date', '=', '2021-01-01', ['2021-01-01']],
+    ['date', '=', new Date(2021, 0, 1), ['2021-01-01']],
+    ['date', 'in', '2021-01-01, 2021-01-02', ['2021-01-01', '2021-01-02']],
+    ['date', 'between', '2021-01-02,2021-01-01', ['2021-01-01', '2021-01-02']],
+    ['date', '=', 'invalid', ['invalid']],
+    ['timestamp', '=', '2021-01-01', ['2021-01-01']],
+    ['timestamp', '>', '2021-01-01T12:00', ['2021-01-01T12:00']],
+    ['timestamp', '=', new Date(0), ['1970-01-01T00:00:00.000Z']],
+    ['timestamp', 'in', [new Date(0), '2021-01-01'], ['1970-01-01T00:00:00.000Z', '2021-01-01']],
+  ])('produce strings (drizzle, %s, %s, %o)', (datatype, operator, value, params) => {
+    const table = pgTable('t', { f: date('f').array() });
+    const where = formatQuery(
+      { combinator: 'and', rules: [some('f', { field: '', operator, value })] },
+      {
+        format: 'drizzle',
+        preset: 'postgresql',
+        fields: [{ ...f, datatype }],
+        ruleProcessor: getDatetimeRuleProcessorDrizzle(apiFns),
+      }
+    );
+    const sql = where(table, getOperators()) as SQL;
+    expect(new PgDialect().sqlToQuery(sql).params).toEqual(params);
+  });
+
+  it("don't repeat the label of the array (natural_language)", () => {
+    expect(
+      formatQuery(
+        { combinator: 'and', rules: [some('f', { ...x, field: '' })] },
+        {
+          format: 'natural_language',
+          ruleProcessor: getDatetimeRuleProcessorNL(apiFns),
+          fields: [{ ...f, label: 'Dates', datatype: 'date' }],
+          context: { locales: 'en-US' },
+        }
+      )
+    ).toBe('(at least one item in Dates is after Wednesday, January 1, 2020)');
   });
 });

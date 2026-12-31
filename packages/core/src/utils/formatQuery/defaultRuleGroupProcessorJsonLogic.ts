@@ -7,8 +7,7 @@ import type {
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getOption } from '../optGroupUtils';
-import { normalizeCombinator } from './internalUtils';
+import { getFieldData, normalizeCombinator } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "jsonlogic" format.
@@ -57,7 +56,7 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
         ) {
           return false;
         }
-        const fieldData = getOption(fields, rule.field);
+        const fieldData = getFieldData(rule, fields);
         return ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),

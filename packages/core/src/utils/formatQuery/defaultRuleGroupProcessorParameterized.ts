@@ -8,8 +8,7 @@ import type {
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { isPojo } from '../misc';
-import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { getFieldData, trackOmissions } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "parameterized" and
@@ -70,7 +69,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
       return '';
     }
 
-    const fieldData = getOption(fields, rule.field);
+    const fieldData = getFieldData(rule, fields);
 
     const fieldParamNames = Object.fromEntries(
       ([...fieldParams.entries()] as [string, Set<string>][]).map(([f, s]) => [f, [...s]])

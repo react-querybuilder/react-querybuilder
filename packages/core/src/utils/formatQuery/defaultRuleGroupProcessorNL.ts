@@ -3,8 +3,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup, isRuleGroupType, isRuleGroupTypeIC } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
-import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { getFieldData, trackOmissions } from './internalUtils';
 import { getNLTranslataion } from './utils';
 
 /**
@@ -98,7 +97,7 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
       // Parameter names are exported as string literals
       const escapeQuotes = rule.valueSource !== 'field';
 
-      const fieldData = getOption(fields, rule.field);
+      const fieldData = getFieldData(rule, fields);
 
       const processedRule = ruleProcessor(rule, {
         ...options,

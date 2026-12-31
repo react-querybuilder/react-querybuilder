@@ -2,12 +2,16 @@ import { defaultPlaceholderFieldName, defaultPlaceholderOperatorName } from '../
 import type {
   FormatQueryFinalOptions,
   FormatQueryValidateRule,
+  FullField,
+  FullOptionList,
   RuleGroupType,
   RuleGroupTypeAny,
+  RuleProcessor,
   RuleType,
   ValueProcessorOptions,
 } from '../../types';
 import { lc } from '../misc';
+import { getOption, toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { getLikeWildcards, isRegexRuleInvalid, shouldRenderAsNumber } from './utils';
@@ -48,16 +52,73 @@ export const trackOmissions = (root: RuleGroupTypeAny, subqueryDepth?: number) =
   };
 };
 
-/** Subquery rules mapped to their unscoped counterparts */
-const unscopedRules = new WeakMap<RuleType, RuleType>();
+/**
+ * Returns a function that finds the configuration of a field within a subquery: the parent field's
+ * `subproperties`, then the full name (`parent.child`), then the bare name. Rules w/ an empty field
+ * (primitive array elements) use the parent field's configuration.
+ *
+ * @internal
+ */
+export const createSubfieldGetter = (
+  parentFieldData: FullField | undefined,
+  fields: FullOptionList<FullField>
+): SubfieldGetter => {
+  const subfields = new Map<string, FullField>();
+  const subproperties = toFullOptionList<FullField>(parentFieldData?.subproperties ?? []);
+  for (const f of toFlatOptionArray(subproperties)) {
+    for (const id of [f.value, f.name]) {
+      if (!subfields.has(id)) subfields.set(id, f);
+    }
+  }
+  return (name, fullName) =>
+    subfields.get(name) ??
+    (name ? (getOption(fields, fullName) ?? getOption(fields, name)) : parentFieldData);
+};
+
+/** @internal */
+export type SubfieldGetter = (name: string, fullName: string) => FullField | undefined;
+
+interface SubqueryRuleInfo {
+  /** Rule w/ its original field name */
+  unscoped: RuleType;
+  /** Original field name prefixed w/ those of the outer match mode rules */
+  fullName: string;
+  fieldData?: FullField;
+  /** Top-level `fields` */
+  fields: FullOptionList<FullField>;
+}
+
+// Keyed by both the scoped and unscoped rules
+const subqueryRules = new WeakMap<RuleType, SubqueryRuleInfo>();
+
+// Rule processor option w/ details about the rule, since custom processors might copy the rule
+const subqueryRuleInfo = Symbol('subqueryRuleInfo');
+type ScopedOptions = ValueProcessorOptions & { [subqueryRuleInfo]?: SubqueryRuleInfo };
+
+/** Returns details about a rule prepared by {@link scopeSubquery}, else `undefined`. */
+export const getSubqueryRuleInfo = (rule: RuleType): SubqueryRuleInfo | undefined =>
+  subqueryRules.get(rule);
+
+/**
+ * Finds the configuration of a rule's field, including rules in subqueries.
+ *
+ * @internal
+ */
+export const getFieldData = (
+  rule: RuleType,
+  fields: FullOptionList<FullField>
+): FullField | undefined => {
+  const info = subqueryRules.get(rule);
+  return info ? info.fieldData : getOption(fields, rule.field);
+};
 
 /**
  * Prepares the subquery of a match mode rule. Returns arguments for a rule group processor.
  *
  * `scopeRule` points a rule's field at the current array element, e.g. `x` to `elem_alias.x`.
  * Placeholder rules aren't scoped since they must remain recognizable, and validation applies to
- * the unscoped rule. `defaults` fill in options
- * missing from direct calls (`formatQuery` supplies all of them).
+ * the unscoped rule. `defaults` fill in options missing from direct calls (`formatQuery` supplies
+ * all of them).
  *
  * @internal
  */
@@ -76,13 +137,20 @@ export const scopeSubquery = (
     validationMap: {},
     validateRule: r => [
       isRegexRuleInvalid(r) ? false : options.validationMap[`${r.id}`],
-      undefined,
+      getFieldData(r, options.fields)?.validator,
     ],
     ...defaults,
     ...(opts as Partial<FormatQueryFinalOptions>),
     subqueryDepth: (opts.subqueryDepth ?? 0) + 1,
   } as FormatQueryFinalOptions;
   const { placeholderFieldName, placeholderOperatorName, placeholderValueName } = options;
+
+  const parent = (opts as ScopedOptions)[subqueryRuleInfo] ?? subqueryRules.get(rule);
+  const parentName = parent?.fullName ?? rule.field;
+  const fields = parent?.fields ?? options.fields;
+  // The parent field's validator doesn't apply to its elements
+  const parentFieldData = opts.fieldData && { ...opts.fieldData, validator: undefined };
+  const getSubfieldData = createSubfieldGetter(parentFieldData, fields);
 
   const isPlaceholder = (r: RuleType) =>
     r.field === placeholderFieldName ||
@@ -93,18 +161,33 @@ export const scopeSubquery = (
     omitPath: true,
     ruleProcessor: r => {
       const scoped = isPlaceholder(r) ? r : scopeRule(r);
-      unscopedRules.set(scoped, r);
+      const fullName = r.field ? `${parentName}.${r.field}` : parentName;
+      const fieldData = getSubfieldData(r.field, fullName);
+      const info: SubqueryRuleInfo = { unscoped: r, fullName, fieldData, fields };
+      subqueryRules.set(r, info);
+      subqueryRules.set(scoped, info);
       return scoped;
     },
   });
 
   const validateRule: FormatQueryValidateRule = r => {
-    const unscoped = unscopedRules.get(r) ?? r;
+    const unscoped = subqueryRules.get(r)?.unscoped ?? r;
     const [result, validator] = options.validateRule(unscoped);
     return [result, validator && (() => validator(unscoped))];
   };
 
-  return [query, { ...options, validateRule }];
+  const ruleProcessor: RuleProcessor = (r, o, meta) =>
+    options.ruleProcessor(
+      r,
+      {
+        ...o,
+        ruleProcessor: options.ruleProcessor,
+        [subqueryRuleInfo]: subqueryRules.get(r),
+      } as ScopedOptions,
+      meta
+    );
+
+  return [query, { ...options, fields, ruleProcessor, validateRule }];
 };
 
 // Integers, mixed numbers/fractions, and decimals w/ all-zero fractional digits (no separators)

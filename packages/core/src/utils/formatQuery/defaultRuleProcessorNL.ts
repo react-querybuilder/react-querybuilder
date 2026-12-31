@@ -1,12 +1,13 @@
 import type {
   DefaultOperatorName,
   ExportOperatorMap,
+  FullField,
   FullOption,
   RuleProcessor,
 } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { getOption, toFullOptionList } from '../optGroupUtils';
+import { getOption, toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import { defaultRuleGroupProcessorNL } from './defaultRuleGroupProcessorNL';
 import { defaultValueProcessorNL } from './defaultValueProcessorNL';
 import { scopeSubquery } from './internalUtils';
@@ -133,7 +134,8 @@ export const defaultRuleProcessorNL: RuleProcessor = (rule, opts) => {
   } = opts ?? /* v8 ignore start -- @preserve */ {}; /* v8 ignore stop -- @preserve */
 
   const processedField = getQuotedFieldName(
-    fieldData?.label ?? field,
+    // Array elements w/o properties use the array's field data, but its label isn't repeated
+    fieldData && (field || !fieldData.name) ? fieldData.label : field,
     {
       quoteFieldNamesWith,
       fieldIdentifierSeparator,
@@ -148,18 +150,21 @@ export const defaultRuleProcessorNL: RuleProcessor = (rule, opts) => {
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
 
-    const nestedArrayFilter = defaultRuleGroupProcessorNL(
-      ...scopeSubquery(
-        rule,
-        {
-          ...opts,
-          fields: toFullOptionList(fieldData?.subproperties ?? []),
-          // Post-process once, at top level only
-          nlPostProcessor: undefined,
-        },
-        { ruleProcessor: defaultRuleProcessorNL, fallbackExpression: '1 is 1', translations: {} }
-      )
-    );
+    const [subquery, subqueryOptions] = scopeSubquery(rule, opts ?? {}, {
+      ruleProcessor: defaultRuleProcessorNL,
+      fallbackExpression: '1 is 1',
+      translations: {},
+    });
+    const nestedArrayFilter = defaultRuleGroupProcessorNL(subquery, {
+      ...subqueryOptions,
+      // For labels of fields used as values
+      fields: [
+        ...toFlatOptionArray(toFullOptionList<FullField>(fieldData?.subproperties ?? [])),
+        ...toFlatOptionArray(subqueryOptions.fields),
+      ],
+      // Post-process once, at top level only
+      nlPostProcessor: undefined,
+    });
     // Every subquery rule was omitted
     if (!nestedArrayFilter) return '';
 

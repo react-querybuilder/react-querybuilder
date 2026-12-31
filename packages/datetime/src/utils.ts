@@ -1,5 +1,5 @@
 import type { FullField, RuleProcessor, ValueSource } from '@react-querybuilder/core';
-import { getDatatypeCategory, trimIfString } from '@react-querybuilder/core';
+import { getDatatypeCategory, lc, toArray, trimIfString } from '@react-querybuilder/core';
 import type {
   IsDateField,
   IsDateFieldFunction,
@@ -19,6 +19,20 @@ export const getCalendarDate = (v: unknown): string | null => {
   const utc = new Date(date);
   return !Number.isNaN(utc.getTime()) && utc.toISOString().startsWith(date) ? date : null;
 };
+
+/** Date-only ISO string for a date value. Values that can't be converted are returned as is. */
+export const toCalendarDate = (apiFns: RQBDateTimeLibraryAPI, v: unknown): unknown =>
+  getCalendarDate(v) ?? (apiFns.toISOStringDateOnly(v as string | Date) || v);
+
+const listOperators = new Set(['in', 'notin', 'between', 'notbetween']);
+
+/** Splits comma-separated lists so each date is converted. */
+export const splitDateList = (
+  ...[rule, opts]: Parameters<RuleProcessor>
+): Parameters<RuleProcessor>[0] =>
+  typeof rule.value === 'string' && listOperators.has(lc(resolveDatetimeOperator(rule, opts)))
+    ? { ...rule, value: toArray(rule.value) }
+    : rule;
 
 /**
  * Whether a rule's value source is one that datetime processors must NOT materialize as a

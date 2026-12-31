@@ -1,7 +1,6 @@
-import type { FullField, RuleProcessor, RuleType } from '../../types';
+import type { RuleProcessor, RuleType } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
-import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import { defaultRuleGroupProcessorCypher } from './defaultRuleGroupProcessorCypher';
 import { orderBetweenValues, renderNumber, scopeSubquery } from './internalUtils';
 import {
@@ -33,21 +32,6 @@ const scopeToElement = (rule: RuleType, alias: string): RuleType => {
 };
 
 /**
- * Field definitions for the list element bound to `alias` and its properties. Only `value` is
- * aliased, so `fieldData` conditions based on `name` still apply.
- */
-const getElementFields = (fieldData: FullField | undefined, alias: string): FullField[] => {
-  if (!fieldData) return [];
-  const { matchModes: _mm, subproperties, ...elementData } = fieldData;
-  return [
-    { ...elementData, value: alias },
-    ...toFlatOptionArray(toFullOptionList<FullField>(subproperties ?? [])).map(f =>
-      Object.assign({}, f, { value: `${alias}.${f.value}` })
-    ),
-  ];
-};
-
-/**
  * Default rule processor used by {@link formatQuery} for "cypher" and "gql" formats.
  *
  * Rules with a `match` mode are only supported for "cypher". They are omitted for "gql".
@@ -73,17 +57,8 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     const elementAlias = getSubqueryElementAlias(opts.subqueryDepth);
 
     const elementFilter = defaultRuleGroupProcessorCypher(
-      ...scopeSubquery(
-        rule,
-        {
-          ...opts,
-          fields: [
-            ...toFlatOptionArray(toFullOptionList<FullField>(opts.fields ?? [])),
-            ...getElementFields(opts.fieldData, elementAlias),
-          ],
-        },
-        { ruleProcessor: defaultRuleProcessorCypher },
-        r => scopeToElement(r, elementAlias)
+      ...scopeSubquery(rule, opts, { ruleProcessor: defaultRuleProcessorCypher }, r =>
+        scopeToElement(r, elementAlias)
       )
     );
 
