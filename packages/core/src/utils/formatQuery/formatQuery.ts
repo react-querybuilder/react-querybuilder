@@ -224,6 +224,7 @@ type MostFormatQueryOptions = SetOptional<
   | 'valueProcessor'
   | 'placeholderValueName'
   | 'parseNumbers'
+  | 'bigIntOnOverflow'
   | 'getParameters'
   | 'diagnosticsTargetFormat'
   | 'nlPostProcessor'

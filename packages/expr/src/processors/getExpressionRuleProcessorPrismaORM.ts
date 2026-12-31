@@ -3,9 +3,9 @@ import {
   betweenOperators,
   defaultRuleProcessorPrismaORM,
   lc,
-  parseNumber,
   processMatchMode,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from '../functions/meta';
 import { defaultPrismaORMSerializers } from '../functions/prismaORM';
@@ -146,7 +146,10 @@ export const getExpressionRuleProcessorPrismaORM =
           ? `${rule.value}`.replaceAll(/[\\%_]/g, String.raw`\$&`)
           : bindValue(
               shouldRenderAsNumber(rule.value, opts.parseNumbers)
-                ? parseNumber(rule.value, { parseNumbers: opts.parseNumbers })
+                ? parseNumberForFormat(rule.value, {
+                    parseNumbers: opts.parseNumbers,
+                    bigIntOnOverflow: opts.bigIntOnOverflow,
+                  })
                 : rule.value
             );
     return compare(raw, lhs, rhs);

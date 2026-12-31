@@ -1,7 +1,6 @@
 import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorParameterized } from './defaultRuleGroupProcessorParameterized';
 import { defaultOperatorProcessorSQL } from './defaultRuleProcessorSQL';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
@@ -18,6 +17,7 @@ import {
   stripParamPrefix,
   withParamPrefix,
   wrapLikeFragment,
+  parseNumberForFormat,
 } from './utils';
 
 /**
@@ -32,6 +32,7 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
     fieldData,
     format,
     getNextNamedParam,
+    bigIntOnOverflow,
     parseNumbers,
     paramPrefix,
     paramsKeepPrefix,
@@ -216,7 +217,11 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
     const splitValue = toArray(rule.value);
     if (parameterized) {
       for (const v of splitValue) {
-        params.push(shouldRenderAsNumber(v, parseNumbers) ? parseNumber(v, { parseNumbers }) : v);
+        params.push(
+          shouldRenderAsNumber(v, parseNumbers)
+            ? parseNumberForFormat(v, { parseNumbers, bigIntOnOverflow })
+            : v
+        );
       }
       return finalize(
         `${ruleField} ${sqlOperator} (${splitValue
@@ -236,7 +241,7 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
         v,
         parseNumbers
       )
-        ? parseNumber(v, { parseNumbers })
+        ? parseNumberForFormat(v, { parseNumbers, bigIntOnOverflow })
         : v;
     }
     return finalize(`${ruleField} ${sqlOperator} (${inParams.join(', ')})`);
@@ -244,7 +249,11 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
     const valueAsArray = toArray(rule.value, { retainEmptyStrings: true });
     const bounds: unknown[] = valueAsArray
       .slice(0, 2)
-      .map(v => (shouldRenderAsNumber(v, parseNumbers) ? parseNumber(v, { parseNumbers }) : v));
+      .map(v =>
+        shouldRenderAsNumber(v, parseNumbers)
+          ? parseNumberForFormat(v, { parseNumbers, bigIntOnOverflow })
+          : v
+      );
     // Params are bound as values, so compare values instead of rendered text
     const isSwapped =
       !opts?.preserveValueOrder &&
@@ -276,7 +285,7 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
     rule.value !== undefined;
   if (isLike || typeof rule.value === 'string') {
     if (!isLike && shouldRenderAsNumber(rule.value, parseNumbers)) {
-      paramValue = parseNumber(rule.value, { parseNumbers });
+      paramValue = parseNumberForFormat(rule.value, { parseNumbers, bigIntOnOverflow });
     } else {
       // Note that we're using `value` here, which has been processed through
       // a `valueProcessor`, as opposed to `rule.value` which has not

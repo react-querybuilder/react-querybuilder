@@ -20,6 +20,7 @@ import { getParseNumberMethod } from '../getParseNumberMethod';
 import { isRuleGroup } from '../isRuleGroup';
 import { isPojo, lc, numericRegex } from '../misc';
 import { getOption } from '../optGroupUtils';
+import type { ParseNumberOptions } from '../parseNumber';
 import { parseNumber } from '../parseNumber';
 
 /**
@@ -213,13 +214,18 @@ export const numerifyValues = (
     });
 
     if (Array.isArray(r.value)) {
-      return { ...r, value: r.value.map(v => parseNumber(v, { parseNumbers })) };
+      return {
+        ...r,
+        value: r.value.map(v =>
+          parseNumberForFormat(v, { parseNumbers, bigIntOnOverflow: options.bigIntOnOverflow })
+        ),
+      };
     }
 
     const valAsArray = toArray(r.value, { retainEmptyStrings: true }).map(v =>
-      parseNumber(v, { parseNumbers })
+      parseNumberForFormat(v, { parseNumbers, bigIntOnOverflow: options.bigIntOnOverflow })
     );
-    if (valAsArray.every(v => typeof v === 'number')) {
+    if (valAsArray.every(v => typeof v === 'number' || typeof v === 'bigint')) {
       // v8 ignore else
       if (valAsArray.length > 1) {
         return { ...r, value: valAsArray };
@@ -257,6 +263,41 @@ export const shouldRenderAsNumber = (value: unknown, parseNumbers?: boolean): bo
     (typeof value === 'string' &&
       numericRegex.test(value) &&
       typeof parseNumber(value, { parseNumbers: 'strict' }) === 'number'));
+
+// `parseFloat`'s grammar, minus `Infinity`
+const nativeNumberRegex = /^\s*[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?/i;
+const eNotationRegex = /^\s*[+-]?[\p{Nd},_.]+e[+-]?\p{Nd}/iu;
+
+/**
+ * {@link parseNumber} as {@link formatQuery} applies it: with `bigIntOnOverflow`, integers outside
+ * the safe range of `number` become `bigint`s, for all `parseNumbers` methods. E notation and
+ * strings that overflow to `±Infinity` are `number`s, as they are without the option.
+ *
+ * @group Export
+ */
+export const parseNumberForFormat = (
+  val: unknown,
+  { parseNumbers, bigIntOnOverflow }: ParseNumberOptions = {}
+  // oxlint-disable-next-line typescript/no-explicit-any
+): any => {
+  const n = parseNumber(val, { parseNumbers });
+  if (
+    !bigIntOnOverflow ||
+    typeof val !== 'string' ||
+    !Number.isFinite(n) ||
+    Number.isSafeInteger(n)
+  ) {
+    return n;
+  }
+  const native = parseNumbers === 'native';
+  const source = native ? (nativeNumberRegex.exec(val)?.[0] ?? '') : val;
+  if (eNotationRegex.test(source)) return n;
+  const exact = parseNumber(source, {
+    parseNumbers: native ? true : parseNumbers,
+    bigIntOnOverflow,
+  });
+  return typeof exact === 'bigint' ? exact : n;
+};
 
 /**
  * Used by {@link formatQuery} to determine whether the given value processor is a

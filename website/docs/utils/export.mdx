@@ -1204,6 +1204,29 @@ formatQuery(query, { format: 'sql', parseNumbers: true });
 */
 ```
 
+#### Large integers
+
+Integer strings outside the safe range of the `number` type (beyond `Number.MAX_SAFE_INTEGER` or `Number.MIN_SAFE_INTEGER`) are rounded in formats that generate objects or parameter values, like "parameterized", "mongodb_query", and "prisma". To generate `bigint`s for them instead, use the `bigIntOnOverflow` option.
+
+```ts
+const query = {
+  combinator: 'and',
+  rules: [{ field: 'id', operator: '=', value: '9007199254740993' }],
+};
+
+formatQuery(query, { format: 'parameterized', parseNumbers: true });
+// { sql: '(id = ?)', params: [9007199254740992] }
+
+formatQuery(query, { format: 'parameterized', parseNumbers: true, bigIntOnOverflow: true });
+// { sql: '(id = ?)', params: [9007199254740993n] }
+```
+
+The option only affects values that are parsed as numbers (see above; "between"/"notBetween" values are parsed by default in some formats). E notation (like "1e20") and strings too large for a `number` (which become `±Infinity`) are unaffected. Text formats like "sql" don't round integers either way. In `@react-querybuilder/expr` expressions, "sql" and "sequelize" don't either, but the other text formats (like "cel", "spel", and "cypher") require the option.
+
+The "jsonlogic" expression rule processor doesn't apply the option to strings in function arguments, which remain (rounded) `number`s, since JsonLogic arithmetic throws on a mix of `bigint`s and `number`s. Actual `bigint` values are passed through. "mongodb_query" still converts integers too large for 64 bits to `number`s. Vector database formats like "qdrant" and "milvus" are unaffected.
+
+`JSON.stringify` throws an error on objects containing `bigint`s, so use `stringifyWithBigInts` if necessary. The "json" and "json_without_ids" formats write them as `{"$bigint":"9007199254740993"}`.
+
 #### Preserve value order
 
 `formatQuery` sorts "between"/"notBetween" values in ascending order when `parseNumbers` renders them as numbers. Disable with `preserveValueOrder`:

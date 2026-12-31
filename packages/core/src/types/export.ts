@@ -263,6 +263,15 @@ export interface FormatQueryOptions {
    */
   parseNumbers?: ParseNumbersPropConfig;
   /**
+   * When numbers are parsed (see `parseNumbers`; "between" values are parsed by default in some
+   * formats), integers outside the safe range of the `number` type become `bigint`s instead of
+   * being rounded. Text formats like "sql" don't round them either way. Note that
+   * `JSON.stringify` throws an error on objects containing `bigint`s.
+   *
+   * @default false
+   */
+  bigIntOnOverflow?: boolean;
+  /**
    * Any rules where the field is equal to this value will be ignored.
    *
    * @default '~'
@@ -395,6 +404,7 @@ export interface FormatQueryFinalOptions extends Required<
     | 'placeholderValueName'
     | 'ruleGroupProcessor'
     | 'parseNumbers'
+    | 'bigIntOnOverflow'
     | 'getParameters'
     | 'diagnosticsTargetFormat'
     | 'nlPostProcessor'
@@ -406,6 +416,7 @@ export interface FormatQueryFinalOptions extends Required<
   fields: FullOptionList<FullField>;
   getParseNumberBoolean: (inputType?: InputType | null) => boolean | undefined;
   parseNumbers?: ParseNumbersPropConfig | undefined;
+  bigIntOnOverflow?: boolean | undefined;
   placeholderValueName?: string | undefined;
   valueProcessor: ValueProcessorByRule;
   validator?: QueryValidator;

@@ -97,6 +97,8 @@ export * from './formatCapabilities';
 export * from './formatQuery';
 export * from './negation';
 export * from './utils';
+export { toSpELNumber } from './defaultRuleProcessorSpEL';
+export { toCELNumber } from './defaultRuleProcessorCEL';
 export {
   defaultRuleProcessorCEL,
   defaultRuleProcessorMongoDB,

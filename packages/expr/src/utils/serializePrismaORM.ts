@@ -32,7 +32,11 @@ export const serializePrismaORM = (
     return node.parameter;
   }
   if (node.kind === 'value') {
-    const value = coerceLeafValue(node, options.parseNumbers ? true : undefined);
+    const value = coerceLeafValue(
+      node,
+      options.parseNumbers ? true : undefined,
+      options.bigIntOnOverflow
+    );
     return ctx.bindValue ? ctx.bindValue(value) : value;
   }
   const serializer = serializers[node.fn];

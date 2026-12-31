@@ -1,5 +1,5 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
-import { defaultRuleProcessorCEL } from '@react-querybuilder/core';
+import { defaultRuleProcessorCEL, toCELNumber } from '@react-querybuilder/core';
 import { defaultCELSerializers } from '../functions/cel';
 import type { SQLSerializerRegistry } from '../types';
 import { quoteLeaf } from '../utils/serializeInfix';
@@ -10,7 +10,7 @@ const factory = makeStringExprProcessor({
   fallback: defaultRuleProcessorCEL,
   dialect: {
     renderField: field => field,
-    renderLeaf: (node, opts) => quoteLeaf(node, `"`, opts, 'backslash-newlines'),
+    renderLeaf: (node, opts) => quoteLeaf(node, `"`, opts, 'backslash-newlines', toCELNumber),
     renderParameter: parameter => parameter,
   },
   compare: { '=': '==', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>=' },

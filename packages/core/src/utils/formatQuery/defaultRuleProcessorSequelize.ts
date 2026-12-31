@@ -3,7 +3,6 @@ import type { RuleProcessor } from '../../types';
 import type { Simplify } from '../../types/typeUtils';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { getSQLRegexPatternValue } from './sqlRegex';
 import {
   isRegexOperator,
@@ -13,6 +12,7 @@ import {
   sanitizeRegexFlags,
   shouldRenderAsNumber,
   toInlineFlagsRegex,
+  parseNumberForFormat,
 } from './utils';
 
 // Presets w/o `Op.regexp` support in Sequelize
@@ -32,7 +32,7 @@ export const defaultRuleProcessorSequelize: RuleProcessor = (
   // v8 ignore next
   opts = {}
 ): Record<string, unknown> | undefined => {
-  const { parseNumbers, preserveValueOrder, context = {} } = opts;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder, context = {} } = opts;
   const {
     sequelizeOperators: Op,
     sequelizeCol: col,
@@ -103,7 +103,7 @@ export const defaultRuleProcessorSequelize: RuleProcessor = (
                 [sequelizeOperator]: valueIsField
                   ? col!(value)
                   : shouldRenderAsNumber(value, parseNumbers)
-                    ? parseNumber(value, { parseNumbers: 'strict' })
+                    ? parseNumberForFormat(value, { parseNumbers: 'strict', bigIntOnOverflow })
                     : value,
               },
       };
@@ -189,7 +189,7 @@ export const defaultRuleProcessorSequelize: RuleProcessor = (
             valueIsField
               ? col!(val)
               : shouldRenderAsNumber(val, parseNumbers)
-                ? parseNumber(val, { parseNumbers: 'strict' })
+                ? parseNumberForFormat(val, { parseNumbers: 'strict', bigIntOnOverflow })
                 : val
           ),
         },
@@ -210,10 +210,10 @@ export const defaultRuleProcessorSequelize: RuleProcessor = (
       const [first, second] = valueAsArray;
 
       const firstNum = shouldRenderAsNumber(first, parseNumbers)
-        ? parseNumber(first, { parseNumbers: 'strict' })
+        ? parseNumberForFormat(first, { parseNumbers: 'strict', bigIntOnOverflow })
         : Number.NaN;
       const secondNum = shouldRenderAsNumber(second, parseNumbers)
-        ? parseNumber(second, { parseNumbers: 'strict' })
+        ? parseNumberForFormat(second, { parseNumbers: 'strict', bigIntOnOverflow })
         : Number.NaN;
       const firstValue = Number.isNaN(firstNum) ? first : firstNum;
       const secondValue = Number.isNaN(secondNum) ? second : secondNum;
@@ -233,7 +233,9 @@ export const defaultRuleProcessorSequelize: RuleProcessor = (
           [operatorLC === 'between' ? Op.between : Op.notBetween]: valueIsField
             ? valsOneAndTwoOnly.map(v => col!(v))
             : valsOneAndTwoOnly.every(v => shouldRenderAsNumber(v, parseNumbers))
-              ? valsOneAndTwoOnly.map(v => parseNumber(v, { parseNumbers: 'strict' }))
+              ? valsOneAndTwoOnly.map(v =>
+                  parseNumberForFormat(v, { parseNumbers: 'strict', bigIntOnOverflow })
+                )
               : valsOneAndTwoOnly,
         },
       };

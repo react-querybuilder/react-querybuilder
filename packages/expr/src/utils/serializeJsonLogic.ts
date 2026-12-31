@@ -12,6 +12,13 @@ export const serializeJsonLogic = (
   node: ExpressionNode,
   serializers: JsonLogicSerializerRegistry,
   options: ValueProcessorOptions = {}
+): unknown => serialize(node, serializers, options, false);
+
+const serialize = (
+  node: ExpressionNode,
+  serializers: JsonLogicSerializerRegistry,
+  options: ValueProcessorOptions,
+  isArgument: boolean
 ): unknown => {
   if (node.kind === 'field') {
     return { var: node.field };
@@ -20,12 +27,14 @@ export const serializeJsonLogic = (
     return node.parameter;
   }
   if (node.kind === 'value') {
-    return coerceLeafValue(node);
+    // json-logic-js throws on arithmetic mixing `bigint`s and `number`s, so don't create
+    // `bigint`s in arguments. Actual `bigint` values are still passed through.
+    return coerceLeafValue(node, undefined, !isArgument && options.bigIntOnOverflow);
   }
   const serializer = serializers[node.fn];
   if (!serializer) {
     throw new Error(`No "jsonLogic" serializer for expression function "${node.fn}"`);
   }
-  const args = node.args.map(arg => serializeJsonLogic(arg, serializers, options));
+  const args = node.args.map(arg => serialize(arg, serializers, options, true));
   return typeof serializer === 'function' ? serializer(options, ...args) : { [serializer]: args };
 };

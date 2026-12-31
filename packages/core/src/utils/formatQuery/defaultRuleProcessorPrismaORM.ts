@@ -1,9 +1,14 @@
 import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import type { PrismaORMFunctionsLike } from './defaultRuleGroupProcessorPrismaORM';
-import { isValidValue, processMatchMode, regexFallbackRule, shouldRenderAsNumber } from './utils';
+import {
+  isValidValue,
+  processMatchMode,
+  regexFallbackRule,
+  shouldRenderAsNumber,
+  parseNumberForFormat,
+} from './utils';
 
 type PrismaORMFieldLike = Record<string, (value?: unknown) => PrismaORMFieldLike>;
 
@@ -17,7 +22,13 @@ export const defaultRuleProcessorPrismaORM: RuleProcessor = (
   // v8 ignore next
   options = {}
 ) => {
-  const { parseNumbers, preserveValueOrder, escapeLikeWildcards, context = {} } = options;
+  const {
+    bigIntOnOverflow,
+    parseNumbers,
+    preserveValueOrder,
+    escapeLikeWildcards,
+    context = {},
+  } = options;
   const { prismaModel, prismaFns } = context as {
     prismaModel?: Record<string, PrismaORMFieldLike>;
     prismaFns?: PrismaORMFunctionsLike;
@@ -37,7 +48,7 @@ export const defaultRuleProcessorPrismaORM: RuleProcessor = (
     valueIsField
       ? prismaModel[v as string]
       : parseNumbers && shouldRenderAsNumber(v, true)
-        ? parseNumber(v, { parseNumbers: true })
+        ? parseNumberForFormat(v, { parseNumbers: true, bigIntOnOverflow })
         : v;
 
   const like = (prefix: string, suffix: string, negate = false) => {
@@ -105,8 +116,14 @@ export const defaultRuleProcessorPrismaORM: RuleProcessor = (
         shouldRenderAsNumber(first, shouldParseNumbers) &&
         shouldRenderAsNumber(second, shouldParseNumbers)
       ) {
-        const firstNum = parseNumber(first, { parseNumbers: shouldParseNumbers });
-        const secondNum = parseNumber(second, { parseNumbers: shouldParseNumbers });
+        const firstNum = parseNumberForFormat(first, {
+          parseNumbers: shouldParseNumbers,
+          bigIntOnOverflow,
+        });
+        const secondNum = parseNumberForFormat(second, {
+          parseNumbers: shouldParseNumbers,
+          bigIntOnOverflow,
+        });
         const swap = !preserveValueOrder && secondNum < firstNum;
         from = swap ? secondNum : firstNum;
         to = swap ? firstNum : secondNum;

@@ -2,9 +2,9 @@ import type { ExpressionNode, RuleType, ValueProcessorOptions } from '@react-que
 import {
   lc,
   nullOrUndefinedOrEmpty,
-  parseNumber,
   shouldRenderAsNumber,
   toArray,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from './functions/meta';
 import type { ExpressionFunctionMetaRegistry, ResolvedExpressions } from './types';
@@ -27,9 +27,10 @@ export const mergeFunctionMeta = (
 const getLiteralBetweenBounds = (
   rule: RuleType,
   {
+    bigIntOnOverflow,
     parseNumbers,
     preserveValueOrder,
-  }: Pick<ValueProcessorOptions, 'parseNumbers' | 'preserveValueOrder'>
+  }: Pick<ValueProcessorOptions, 'bigIntOnOverflow' | 'parseNumbers' | 'preserveValueOrder'>
 ): Pick<ResolvedExpressions, 'rhs' | 'rhs2'> => {
   const values = toArray(rule.value);
   if (values.length < 2 || nullOrUndefinedOrEmpty(values[0]) || nullOrUndefinedOrEmpty(values[1])) {
@@ -53,7 +54,10 @@ const getLiteralBetweenBounds = (
   const numeric = shouldRenderAsNumber(a, parse) && shouldRenderAsNumber(b, parse);
   let [from, to] = (
     numeric
-      ? [parseNumber(a, { parseNumbers: parse }), parseNumber(b, { parseNumbers: parse })]
+      ? [
+          parseNumberForFormat(a, { parseNumbers: parse, bigIntOnOverflow }),
+          parseNumberForFormat(b, { parseNumbers: parse, bigIntOnOverflow }),
+        ]
       : [a, b]
   ) as [unknown, unknown];
   if (numeric && !preserveValueOrder && (to as number | bigint) < (from as number | bigint)) {
@@ -73,7 +77,10 @@ const getLiteralBetweenBounds = (
  */
 export const getRuleExpressions = (
   rule: RuleType,
-  options: Pick<ValueProcessorOptions, 'parseNumbers' | 'preserveValueOrder'> = {}
+  options: Pick<
+    ValueProcessorOptions,
+    'bigIntOnOverflow' | 'parseNumbers' | 'preserveValueOrder'
+  > = {}
 ): ResolvedExpressions | undefined => {
   const lhs = rule.lhs;
   const operator = lc(rule.operator);
