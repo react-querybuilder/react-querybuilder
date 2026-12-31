@@ -537,7 +537,7 @@ Generate objects for JsonLogic `apply` function (see https://jsonlogic.com/):
 formatQuery(query, 'jsonlogic');
 ```
 
-For the "contains", "beginsWith", and "endsWith" operators and their negations, arrays containing only strings, numbers, booleans, and `bigint`s are joined with commas. Arrays containing `null`, `undefined`, objects, or arrays are not joined, except with `valueSource: "field"`, where the value is always converted to a string.
+For the "contains", "beginsWith", and "endsWith" operators and their negations, arrays containing only strings, numbers, booleans, and `bigint`s are joined with commas. Arrays containing `null`, `undefined`, objects, or arrays are not joined, except with `valueSource: "field"`, where the value is always converted to a string. With `parseNumbers`, a single-element array is parsed like its element would be as a string (e.g. `['12']` is exported as `12`).
 
 Output (JSON object):
 
