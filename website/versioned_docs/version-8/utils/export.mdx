@@ -242,6 +242,8 @@ console.log(where);
 const users = await prisma.users.findMany({ where });
 ```
 
+`bigint` values within the safe range of the `number` type are converted to `number`s, which Prisma accepts for both `Int` and `BigInt` fields. Those outside it remain `bigint`s to avoid losing precision. `JSON.stringify` throws an error if the object contains one, so use `stringifyWithBigInts` if necessary.
+
 #### Drizzle ORM
 
 ##### Relational Queries API

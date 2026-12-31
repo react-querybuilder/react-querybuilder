@@ -10,10 +10,16 @@ import {
   shouldRenderAsNumber,
 } from './utils';
 
+// Prisma rejects `bigint`s for `Int` fields, but `number`s can't hold unsafe integers
+const toSafeNumber = (value: unknown) =>
+  typeof value === 'bigint' && Number.isSafeInteger(Number(value)) ? Number(value) : value;
+
 const processNumber = <T>(value: unknown, fallback: T, parseNumbers?: ParseNumbersPropConfig) =>
-  shouldRenderAsNumber(value, !!parseNumbers || typeof value === 'bigint')
-    ? Number(parseNumber(value, { parseNumbers: !!parseNumbers }))
-    : fallback;
+  typeof value === 'bigint'
+    ? toSafeNumber(value)
+    : shouldRenderAsNumber(value, !!parseNumbers)
+      ? Number(parseNumber(value, { parseNumbers: !!parseNumbers }))
+      : fallback;
 
 /**
  * Default rule processor used by {@link formatQuery} for "prisma" format.
@@ -94,7 +100,7 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
         isValidValue(valueAsArray[0]) &&
         isValidValue(valueAsArray[1])
       ) {
-        const [first, second] = valueAsArray;
+        const [first, second] = valueAsArray.map(v => toSafeNumber(v));
         // For backwards compatibility, default to parsing numbers for between operators
         // unless parseNumbers is explicitly set to false
         const shouldParseNumbers = !(parseNumbers === false);
