@@ -37,7 +37,10 @@ export const getDatetimeRuleProcessorDrizzle =
     if (context.useRawFields) {
       // Values compared w/ raw SQL (e.g. array elements) aren't encoded per the column type, and
       // some drivers reject `Date`s
-      const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), opts);
+      const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), {
+        ...opts,
+        preserveValueOrder: true,
+      });
       const dateOnly = isDateOnlyDatatype(opts.fieldData?.datatype);
       const toDriverValue = (v: unknown) =>
         dateOnly
@@ -45,14 +48,19 @@ export const getDatetimeRuleProcessorDrizzle =
           : v instanceof Date || (typeof v === 'string' && hasTime.test(v) && apiFns.isValid(v))
             ? apiFns.toISOString(v)
             : v;
-      return defaultRuleProcessorDrizzle(
-        {
-          ...rule,
-          operator,
-          value: Array.isArray(value) ? value.map(toDriverValue) : toDriverValue(value),
-        },
-        opts
-      );
+      const driverValue = Array.isArray(value) ? value.map(toDriverValue) : toDriverValue(value);
+      // Order bounds as the database compares them (date-only = midnight UTC, not local)
+      if (!opts.preserveValueOrder && /^(?:not)?between$/i.test(operator)) {
+        const [first, second] = Array.isArray(driverValue) ? driverValue : [];
+        if (
+          apiFns.isValid(first) &&
+          apiFns.isValid(second) &&
+          Date.parse(second) < Date.parse(first)
+        ) {
+          (driverValue as unknown[]).splice(0, 2, second, first);
+        }
+      }
+      return defaultRuleProcessorDrizzle({ ...rule, operator, value: driverValue }, opts);
     }
 
     const { operator, value } = materializeForExport(apiFns, rule, opts, true);

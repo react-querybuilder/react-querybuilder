@@ -2,6 +2,7 @@
 // ignore runtime `process.env.TZ` changes, so time zones can't be switched in-process.
 import type { FullField } from '@react-querybuilder/core';
 import { dateLibraryFunctions } from '../dbqueryTestUtils';
+import { getDatetimeRuleProcessorDrizzle } from '../getDatetimeRuleProcessorDrizzle';
 import { getDatetimeRuleProcessorPrismaORM } from '../getDatetimeRuleProcessorPrismaORM';
 import type { RelativeDateTimeValue } from '../types';
 import { materializeRelativeValues } from '../utils';
@@ -38,6 +39,7 @@ export interface TimezoneResults {
   skippedDayPrismaORM: unknown[];
   skippedDayOrder: boolean[];
   dateOnlyVsLocalTimeOrder: boolean[];
+  drizzleSubqueryBounds: unknown[];
 }
 
 /** Results per library; values must not depend on the local time zone. */
@@ -107,6 +109,27 @@ export const getTimezoneResults = (): Record<string, TimezoneResults> =>
             apiFns.isBefore('2025-06-11', '2025-06-11T00:30:00'),
             apiFns.isAfter('2025-06-11T00:30:00', '2025-06-11'),
           ],
+          drizzleSubqueryBounds: [
+            { value: ['2021-01-02', '2021-01-02T03:00+09:00'] },
+            { value: '2021-01-02T03:00+09:00,2021-01-02' },
+            { value: ['2021-01-02', '2021-01-02T03:00+09:00'], preserveValueOrder: true },
+          ].map(({ value, preserveValueOrder }) =>
+            getDatetimeRuleProcessorDrizzle(apiFns)(
+              { field: 'd', operator: 'between', value },
+              {
+                fieldData: { ...dateField, datatype: 'timestamp' },
+                preserveValueOrder,
+                context: {
+                  useRawFields: true,
+                  columns: {},
+                  drizzleOperators: {
+                    between: (_: unknown, a: unknown, b: unknown) => [a, b],
+                    sql: Object.assign(echo, { raw: (s: string) => s }),
+                  },
+                },
+              }
+            )
+          ),
         },
       ];
     })
