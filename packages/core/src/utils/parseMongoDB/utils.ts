@@ -8,6 +8,13 @@ export const getRegExStr = (re: string | RegExp): string =>
 export const isPrimitive = (v: unknown): v is string | number | bigint | boolean =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean';
 
+/**
+ * Whether a value can be a list item, range bound, or `$expr` operand. (Direct comparisons like
+ * `$eq` also accept arrays and objects.)
+ */
+export const isMongoDbComparable = (v: unknown): boolean =>
+  !(Array.isArray(v) || isPojo(v) || v instanceof RegExp);
+
 export const mongoDbToRqbOperatorMap: Partial<
   Record<MongoDbSupportedOperators, DefaultOperatorName>
 > = {

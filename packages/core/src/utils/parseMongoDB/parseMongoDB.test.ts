@@ -1061,3 +1061,146 @@ describe('ranges with one invalid bound (#1253)', () => {
     ).toEqual([]);
   });
 });
+
+describe('unsupported values (#1254)', () => {
+  const g = { field: 'g', operator: '=', value: 1 };
+  const bad: [string, unknown][] = [
+    ['regex', /^x/],
+    ['object', { $abs: '$f2' }],
+    ['array', ['$f2']],
+  ];
+
+  describe.each(bad)('%s', (_, v) => {
+    it.each<[string, Record<string, unknown>]>([
+      ['$in', { f1: { $in: [v, 'y'] } }],
+      ['$nin', { f1: { $nin: [v] } }],
+      ['$expr $eq', { $expr: { $eq: ['$f1', v] } }],
+      ['$expr $in', { $expr: { $in: ['$f1', [v, 1]] } }],
+      ['$expr $nin', { $expr: { $nin: ['$f1', [v]] } }],
+    ])('is ignored in %s', (_, query) => {
+      for (const listsAsArrays of [false, true]) {
+        expect(parseMongoDB(query, { listsAsArrays }).rules).toEqual([]);
+        expect(parseMongoDB({ $or: [query, { g: 1 }] }, { listsAsArrays }).rules).toEqual([]);
+        expect(parseMongoDB({ $nor: [query, { g: 1 }] }, { listsAsArrays })).toEqual({
+          combinator: 'and',
+          not: true,
+          rules: [g],
+        });
+        expect(parseMongoDB({ $and: [query, { g: 1 }] }, { listsAsArrays }).rules).toEqual([g]);
+      }
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+      ['compact', { f1: { $gte: v, $lte: 5 } }, '<='],
+      ['$and', { $and: [{ f1: { $gte: v } }, { f1: { $lte: 5 } }] }, '<='],
+      ['$or', { $or: [{ f1: { $lt: 5 } }, { f1: { $gt: v } }] }, ''],
+    ])('is not used as a bound in %s ranges', (_, query, remaining) => {
+      const result = JSON.stringify(parseMongoDB(query));
+      expect(result).not.toContain('between');
+      if (!(v instanceof RegExp)) return;
+      expect(parseMongoDB(query).rules).toEqual(
+        remaining ? [{ field: 'f1', operator: remaining, value: 5 }] : []
+      );
+      expect(parseMongoDB({ $or: [query, { g: 1 }] }).rules).toEqual([]);
+    });
+  });
+
+  it('ignores nested arrays within `$expr`', () => {
+    expect(parseMongoDB({ $expr: { $eq: ['$f1', [['$f2']]] } }).rules).toEqual([]);
+    expect(parseMongoDB({ $expr: { $eq: ['$f1', [1, 2]] } }).rules).toEqual([]);
+  });
+
+  it('ignores them as literals compared to expressions', () => {
+    const getExpression = () => ({ kind: 'value' as const, value: 1 });
+    const expr = { $abs: '$f' };
+    for (const operands of [
+      [expr, [['$f2']]],
+      [[1], expr],
+      [expr, /x/],
+    ]) {
+      const query = { $or: [{ $expr: { $eq: operands } }, { g: 1 }] };
+      expect(parseMongoDB(query, { getExpression }).rules).toEqual([]);
+    }
+  });
+
+  it('handles null and class instances', () => {
+    const date = new Date(0);
+    expect(parseMongoDB({ f: { $in: [null, 'a'] } }).rules).toEqual([]);
+    expect(parseMongoDB({ f: { $in: [date] } }).rules).toEqual([]);
+    expect(parseMongoDB({ f: { $in: [null, date] } }, { listsAsArrays: true }).rules).toEqual([
+      { field: 'f', operator: 'in', value: [null, date] },
+    ]);
+    // Bounds that can't be joined are imported separately
+    expect(parseMongoDB({ f: { $gte: date, $lte: null } }).rules).toEqual([
+      { field: 'f', operator: '>=', value: date },
+      { field: 'f', operator: '<=', value: null },
+    ]);
+  });
+});
+
+describe('objects and arrays in direct comparisons (#1254)', () => {
+  const date = { $date: '2024-01-01T00:00:00Z' };
+
+  it.each<[string, string, unknown]>([
+    ['$gte', '>=', date],
+    ['$eq', '=', [1, 2]],
+    ['$eq', '=', { a: 1 }],
+    ['$ne', '!=', []],
+    ['$lt', '<', ['$f2']],
+  ])('keeps them: %s %s %j', (mdbOperator, operator, value) => {
+    expect(parseMongoDB({ f: { [mdbOperator]: value } }).rules).toEqual([
+      { field: 'f', operator, value },
+    ]);
+  });
+
+  it.each(['$eq', '$ne', '$gt', '$gte', '$lt', '$lte'])('rejects regexes: %s', op => {
+    expect(parseMongoDB({ $or: [{ f: { [op]: /x/ } }, { g: 1 }] }).rules).toEqual([]);
+  });
+
+  it.each([false, true])('keeps object bounds as separate rules (%s)', listsAsArrays => {
+    const rules = [
+      { field: 'f', operator: '>=', value: date },
+      { field: 'f', operator: '<=', value: date },
+    ];
+    for (const query of [
+      { f: { $gte: date, $lte: date } },
+      { $and: [{ f: { $gte: date } }, { f: { $lte: date } }] },
+    ]) {
+      expect(parseMongoDB(query, { listsAsArrays })).toEqual({ combinator: 'and', rules });
+    }
+  });
+});
+
+describe('literal bounds beside expression bounds (#1254)', () => {
+  const getExpression = () => ({ kind: 'value' as const, value: 1 });
+  const expr = { $abs: '$g' };
+
+  it.each<[string, unknown]>([
+    ['array', [['$h']]],
+    ['regex', /x/],
+  ])('rejects %s', (_, v) => {
+    for (const [op, lo, hi] of [
+      ['$and', '$gte', '$lte'],
+      ['$or', '$lt', '$gt'],
+    ]) {
+      for (const [from, to] of [
+        [expr, v],
+        [v, expr],
+      ]) {
+        const range = { $expr: { [op]: [{ [lo]: ['$f', from] }, { [hi]: ['$f', to] }] } };
+        expect(parseMongoDB({ $or: [range, { g: 1 }] }, { getExpression }).rules).toEqual([]);
+      }
+    }
+  });
+});
+
+describe('null bounds (#1254)', () => {
+  it.each<[string, Record<string, unknown>, string, unknown[]]>([
+    ['$and', { $and: [{ f: { $gte: null } }, { f: { $lte: 5 } }] }, 'between', [null, 5]],
+    ['$or', { $or: [{ f: { $gt: null } }, { f: { $lt: -5 } }] }, 'notBetween', [-5, null]],
+  ])('keeps them in %s ranges', (_, query, operator, value) => {
+    const result = parseMongoDB(query, { listsAsArrays: true });
+    expect(JSON.stringify(result)).not.toContain('undefined');
+    expect(result.rules).toEqual([{ field: 'f', operator, value }]);
+  });
+});

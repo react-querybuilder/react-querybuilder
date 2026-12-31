@@ -694,6 +694,12 @@ parseSQL('a = 1 or 1 = 1');
 // { combinator: 'or', rules: [{ field: 'a', operator: '=', value: 1 }, { combinator: 'and', rules: [] }] }
 ```
 
+:::note
+
+Without `listsAsArrays`, `parseMongoDB` ignores `$in`/`$nin` lists containing values like `null`, `ObjectId`s, or `Date`s, since they would be converted to strings. Use `listsAsArrays: true` to import them.
+
+:::
+
 ### Large integers
 
 By default, integers outside the safe range of the `number` type (beyond `Number.MAX_SAFE_INTEGER` or `Number.MIN_SAFE_INTEGER`) are rounded. To generate `bigint` values for them instead, use the `bigIntOnOverflow` option.

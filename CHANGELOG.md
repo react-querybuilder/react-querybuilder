@@ -170,6 +170,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1234] `parseJSONata` ignores parenthesized blocks with multiple expressions (e.g. `(a = 1; false)`) or modifiers (e.g. `(a = 1)[false]`). Previously only the first expression was imported.
 - [#1234] `parseSQL`, `parseSpEL`, `parseJSONata`, `parseCEL`, and `parseJsonLogic` drop nested `and` groups (and `parseJsonLogic` nested `or` groups) containing only unsupported conditions. Previously they were imported as empty groups, which match everything.
 - [#1253] `parseMongoDB` validates the field of `{ $gte, $lte }` ranges against the `fields` and `getValueSources` options. Previously such ranges were always imported as "between" rules. If only "between" is disallowed, the bounds are imported as separate rules. If either bound is disallowed, the whole range is ignored, including `$and`/`$or` pairs of bounds.
+- [#1254] `parseMongoDB` treats regular expressions compared with `$eq`, `$gt`, etc., non-primitive items in `$in`/`$nin` lists (e.g. `{ f1: { $in: [/^x/] } }`), and arrays, objects, or regular expressions used as operands within `$expr` (including nested arrays) as unsupported conditions. Previously they were converted to strings or imported with field paths as literal values. Without the `listsAsArrays` option, list items like `null`, `ObjectId`s, and `Date`s are also unsupported since they would be converted to strings; use `listsAsArrays: true` to keep them. `$gte`/`$lte` pairs with such values are imported as separate rules instead of "between". `expressionParserMongoDB` from `@react-querybuilder/expr` rejects regular expressions and nested arrays. Also, `null` bounds are no longer replaced with `undefined` in ranges.
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2960,6 +2961,7 @@ _TL;DR: These are probably not breaking changes._
 [#1245]: https://github.com/react-querybuilder/react-querybuilder/issues/1245
 [#1246]: https://github.com/react-querybuilder/react-querybuilder/issues/1246
 [#1253]: https://github.com/react-querybuilder/react-querybuilder/issues/1253
+[#1254]: https://github.com/react-querybuilder/react-querybuilder/issues/1254
 
 <!-- #endregion -->
 
