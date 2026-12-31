@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1228] `@react-querybuilder/expr`'s "mongodb_query" and "mongodb" rule processors, and `serializeMongoAgg`, convert `bigint`s to `number`s like other rules do, unless they're outside the safe range of the `number` type but fit in a 64-bit integer. Previously they were passed through, and the MongoDB driver silently wrapped those too large for a 64-bit integer (e.g. `2n ** 70n` became `0`).
   - The "mongodb" rule processors from `@react-querybuilder/expr` and `@react-querybuilder/datetime` omit rules with non-finite numbers (e.g. `bigint`s too large for a `number`), like the default one. Previously they were exported as `null`.
   - Added `isInt64Only` and `containsNonFinite` to `@react-querybuilder/core`.
+- [#1232] `formatQuery` with the "cypher", "gql", "gremlin", and "sparql" formats always quotes values for the "contains", "beginsWith", and "endsWith" operators and their negations. Previously numbers, numeric strings with `parseNumbers`, booleans, and `bigint`s were unquoted, as were IRIs and prefixed names (like `a:b` or `:30`) in "sparql". Only variables remain unquoted. "sparql" also joins array values with commas for these operators instead of exporting them as JSON.
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
 - [#1190] Comparisons between fields are imported with `valueSource: "field"`, and are validated per the `fields` and `getValueSources` options:
   - `parseCypher`/`parseGQL`: property references to the right of an operator, including dotted ones (e.g. `n.a = m.b`, which previously caused the entire query to be dropped), all items in a list, or both bounds of `between`. Lists with both properties and literal values are ignored. Previously property names were imported as strings.
@@ -2932,6 +2933,7 @@ _TL;DR: These are probably not breaking changes._
 [#1226]: https://github.com/react-querybuilder/react-querybuilder/issues/1226
 [#1227]: https://github.com/react-querybuilder/react-querybuilder/issues/1227
 [#1228]: https://github.com/react-querybuilder/react-querybuilder/issues/1228
+[#1232]: https://github.com/react-querybuilder/react-querybuilder/issues/1232
 [#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234
 [#1238]: https://github.com/react-querybuilder/react-querybuilder/issues/1238
 [#1245]: https://github.com/react-querybuilder/react-querybuilder/issues/1245

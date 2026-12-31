@@ -101,6 +101,11 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
+  // For string operators, which don't work with numbers etc.
+  const fmtStr = (v: unknown): string =>
+    valueIsField || v === null || v === undefined
+      ? fmtVal(v)
+      : `'${escapeSingleQuotes(v, escapeQuotes)}'`;
 
   switch (operatorTL) {
     case '=':
@@ -114,17 +119,17 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     case '>=':
       return `${field} ${operatorTL} ${fmtVal(value)}`;
     case 'contains':
-      return `${field} CONTAINS ${fmtVal(value)}`;
+      return `${field} CONTAINS ${fmtStr(value)}`;
     case 'doesnotcontain':
-      return `NOT ${field} CONTAINS ${fmtVal(value)}`;
+      return `NOT ${field} CONTAINS ${fmtStr(value)}`;
     case 'beginswith':
-      return `${field} STARTS WITH ${fmtVal(value)}`;
+      return `${field} STARTS WITH ${fmtStr(value)}`;
     case 'doesnotbeginwith':
-      return `NOT ${field} STARTS WITH ${fmtVal(value)}`;
+      return `NOT ${field} STARTS WITH ${fmtStr(value)}`;
     case 'endswith':
-      return `${field} ENDS WITH ${fmtVal(value)}`;
+      return `${field} ENDS WITH ${fmtStr(value)}`;
     case 'doesnotendwith':
-      return `NOT ${field} ENDS WITH ${fmtVal(value)}`;
+      return `NOT ${field} ENDS WITH ${fmtStr(value)}`;
     case 'matches':
     case 'doesnotmatch': {
       if (valueIsField) return defaultRuleProcessorCypher(regexFallbackRule(rule), opts);

@@ -85,7 +85,17 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     // Some parsers don't support escapes in IRIs
     const decoded = decodeCodepointEscapes(s);
     if (sparqlIRIRegex.test(decoded)) return decoded;
-    return `"${escapeDoubleQuotes(s, escapeQuotes)}"`;
+    return quote(s);
+  };
+
+  const quote = (s: string) => `"${escapeDoubleQuotes(s, escapeQuotes)}"`;
+
+  // String functions only accept string literals, not numbers, IRIs, etc. Arrays are comma-joined.
+  const fmtStr = (v: unknown): string => {
+    if (valueIsField || v === null || v === undefined) return fmtVal(v);
+    if (typeof v === 'object' && !Array.isArray(v)) return fmtVal(v);
+    const s = `${v}`;
+    return sparqlVarRegex.test(s) ? s : quote(s);
   };
 
   switch (operatorTL) {
@@ -99,17 +109,17 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     case '<>':
       return `${field} != ${fmtVal(value)}`;
     case 'contains':
-      return `CONTAINS(${field}, ${fmtVal(value)})`;
+      return `CONTAINS(${field}, ${fmtStr(value)})`;
     case 'doesnotcontain':
-      return `!CONTAINS(${field}, ${fmtVal(value)})`;
+      return `!CONTAINS(${field}, ${fmtStr(value)})`;
     case 'beginswith':
-      return `STRSTARTS(${field}, ${fmtVal(value)})`;
+      return `STRSTARTS(${field}, ${fmtStr(value)})`;
     case 'doesnotbeginwith':
-      return `!STRSTARTS(${field}, ${fmtVal(value)})`;
+      return `!STRSTARTS(${field}, ${fmtStr(value)})`;
     case 'endswith':
-      return `STRENDS(${field}, ${fmtVal(value)})`;
+      return `STRENDS(${field}, ${fmtStr(value)})`;
     case 'doesnotendwith':
-      return `!STRENDS(${field}, ${fmtVal(value)})`;
+      return `!STRENDS(${field}, ${fmtStr(value)})`;
     case 'matches':
     case 'doesnotmatch': {
       if (valueIsField) return defaultRuleProcessorSPARQL(regexFallbackRule(rule), opts);

@@ -896,7 +896,7 @@ Output (string):
 ?firstName = "Steve" && ?lastName = "Vai"
 ```
 
-String values are quoted unless the entire value is a variable (`?age`), an IRI in angle brackets (`<http://example.org/item>`), or a prefixed name (`ex:item`).
+String values are quoted unless the entire value is a variable (`?age`), an IRI in angle brackets (`<http://example.org/item>`), or a prefixed name (`ex:item`). String functions like `CONTAINS` only accept strings, so only variables are unquoted for the "contains", "beginsWith", and "endsWith" operators and their negations.
 
 ### Gremlin
 
@@ -1180,6 +1180,8 @@ Pass an object as the second argument for fine-grained output control:
 ### Parse numbers
 
 Render values as numbers instead of quoted strings using `parseNumbers: true`. See [Number parsing](./misc#number-parsing) for details.
+
+The "cypher", "gql", "gremlin", and "sparql" formats always quote values for the "contains", "beginsWith", and "endsWith" operators and their negations, since those operators only work with strings.
 
 Numeric strings that aren't plain number literals, like those with separators or fractions, are exported as the parsed number:
 
