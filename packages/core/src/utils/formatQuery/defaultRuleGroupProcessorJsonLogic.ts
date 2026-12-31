@@ -7,8 +7,7 @@ import type {
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getOption } from '../optGroupUtils';
-import { normalizeCombinator, trackOmissions } from './internalUtils';
+import { getFieldData, normalizeCombinator } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "jsonlogic" format.
@@ -29,10 +28,6 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
     validateRule,
     validationMap,
   } = options;
-
-  const query = convertFromIC(ruleGroup);
-
-  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, _outermost?: boolean): RQBJsonLogic => {
     if (
@@ -61,20 +56,17 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
         ) {
           return false;
         }
-        const fieldData = getOption(fields, rule.field);
-        const result = ruleProcessor(rule, {
+        const fieldData = getFieldData(rule, fields);
+        return ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),
           fieldData,
         });
-        omissions.rule(rule, result);
-        return result;
       })
       .filter(Boolean);
 
     if (processedRules.length === 0) {
-      // `null` tells the match mode rule processor to omit the rule
-      return omissions.group(rg) ? null : false;
+      return false;
     }
 
     const jsonRuleGroup: RQBJsonLogic = {
@@ -86,5 +78,5 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
     return rg.not ? { '!': jsonRuleGroup } : jsonRuleGroup;
   };
 
-  return processRuleGroup(query, true);
+  return processRuleGroup(convertFromIC(ruleGroup), true);
 };

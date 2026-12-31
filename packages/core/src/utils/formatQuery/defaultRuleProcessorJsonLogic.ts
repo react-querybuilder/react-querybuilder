@@ -1,16 +1,16 @@
 import type {
-  FormatQueryFinalOptions,
   JsonLogicVar,
   RQBJsonLogic,
-  RuleGroupType,
   RuleProcessor,
+  RuleType,
+  ValueProcessorOptions,
 } from '../../types';
 import { toArray } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import { lc } from '../misc';
-import { getOption } from '../optGroupUtils';
 import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorJsonLogic } from './defaultRuleGroupProcessorJsonLogic';
+import { scopeSubquery } from './internalUtils';
 import {
   isValidValue,
   processMatchMode,
@@ -54,28 +54,14 @@ export const jsonLogicRegexOperator: Record<
 };
 
 /** Subquery condition; a lone rule isn't wrapped in a group unless negated */
-const processSubquery = (rg: RuleGroupType, options: Parameters<RuleProcessor>[1] = {}) => {
-  const [rule] = rg.rules;
-  if (rg.rules.length === 1 && !rg.not && !isRuleGroup(rule)) {
-    const result = (options.ruleProcessor ?? defaultRuleProcessorJsonLogic)(rule, {
-      ...options,
-      fieldData: getOption(options.fields ?? [], rule.field),
-      subqueryDepth: (options.subqueryDepth ?? 0) + 1,
-    });
-    // `null` if omitted, like the group processor
-    return !result && rule.match?.mode ? null : result;
-  }
-  return defaultRuleGroupProcessorJsonLogic(rg, {
-    // Defaults for direct calls w/ partial options (formatQuery supplies all of these)
-    fields: [],
-    validationMap: {},
-    validateRule: () => [undefined, undefined] as const,
-    getParseNumberBoolean: () =>
-      typeof options.parseNumbers === 'boolean' ? options.parseNumbers : undefined,
+const processSubquery = (rule: RuleType, options: ValueProcessorOptions): RQBJsonLogic => {
+  const [rg, subqueryOptions] = scopeSubquery(rule, options, {
     ruleProcessor: defaultRuleProcessorJsonLogic,
-    ...options,
-    subqueryDepth: (options.subqueryDepth ?? 0) + 1,
-  } as FormatQueryFinalOptions);
+  });
+  const condition = defaultRuleGroupProcessorJsonLogic(rg, subqueryOptions);
+  return condition && rg.rules.length === 1 && !rg.not && !isRuleGroup(rg.rules[0])
+    ? (Object.values(condition)[0] as [RQBJsonLogic])[0]
+    : condition;
 };
 
 /**
@@ -101,9 +87,10 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
     return false;
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
-    const condition = processSubquery(value, options);
-    // Every subquery rule was omitted
-    if (condition === null) return false;
+    const condition = processSubquery(rule, options);
+    // Every subquery rule was omitted (or there are none). A `false` condition would make `none`
+    // match everything.
+    if (!condition) return false;
 
     switch (mode) {
       case 'all':

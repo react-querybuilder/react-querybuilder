@@ -3,8 +3,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
-import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { getFieldData, trackOmissions } from './internalUtils';
 
 /**
  * Default fallback object used by {@link formatQuery} for "mongodb_query" format.
@@ -75,7 +74,7 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
         ) {
           return false;
         }
-        const fieldData = getOption(fields, rule.field);
+        const fieldData = getFieldData(rule, fields);
         const result = ruleProcessor(
           rule,
           {

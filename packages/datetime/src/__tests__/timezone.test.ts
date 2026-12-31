@@ -76,6 +76,11 @@ for (const [tz, offset] of Object.entries(timeZones)) {
           ]);
         });
 
+        test('orders "drizzle" subquery bounds as converted', () => {
+          const ordered = ['2021-01-01T18:00:00.000Z', '2021-01-02'];
+          expect(r.drizzleSubqueryBounds).toEqual([ordered, ordered, ordered.toReversed()]);
+        });
+
         if (libName === 'JS Date') {
           test('keeps date-only string on a skipped local day', () => {
             expect(r.skippedDay).toBe('2011-12-30');

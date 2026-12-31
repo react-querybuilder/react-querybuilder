@@ -4,12 +4,22 @@ import type {
   RuleGroupProcessor,
   RuleGroupTypeAny,
   RuleType,
+  ValueProcessorOptions,
 } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { isPojo } from '../misc';
-import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { getFieldData, trackOmissions } from './internalUtils';
+
+interface NamedParams {
+  fieldParams: Map<string, Set<string>>;
+  usedParamNames: Set<string>;
+}
+
+// Rule processor option, so subqueries share names w/ the outer query (even if a custom processor
+// wraps `getNextNamedParam`)
+const namedParams = Symbol('namedParams');
+type NamedParamsOptions = ValueProcessorOptions & { [namedParams]?: NamedParams };
 
 /**
  * Rule group processor used by {@link formatQuery} for "parameterized" and
@@ -19,7 +29,7 @@ import { trackOmissions } from './internalUtils';
  */
 export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
   ParameterizedSQL | ParameterizedNamedSQL
-> = (ruleGroup, options) => {
+> = (ruleGroup, options, meta) => {
   const {
     format,
     fields,
@@ -39,12 +49,19 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
   const params: any[] = [];
   // oxlint-disable-next-line typescript/no-explicit-any
   const paramsNamed: Record<string, any> = {};
-  const fieldParams: Map<string, Set<string>> = new Map();
-  const usedParamNames = new Set<string>();
+  // Set for subqueries, which continue the outer query's params
+  const outerParams = Array.isArray(meta?.processedParams) ? meta.processedParams : [];
+  const { getNextNamedParam: outerGetNextNamedParam, [namedParams]: outerNamedParams } =
+    options as NamedParamsOptions;
+  const sharedParams = outerNamedParams ?? {
+    fieldParams: new Map<string, Set<string>>(),
+    usedParamNames: new Set<string>(),
+  };
+  const { fieldParams, usedParamNames } = sharedParams;
 
   // Non-word chars (e.g. `.` in `t.a`) are invalid in named params; replace w/ `_` and skip
   // names already taken (e.g. by field `t_a`)
-  const getNextNamedParam = (field: string) => {
+  const generateNamedParam = (field: string) => {
     if (!fieldParams.has(field)) {
       fieldParams.set(field, new Set());
     }
@@ -56,6 +73,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     usedParamNames.add(nextNamedParam);
     return nextNamedParam;
   };
+  const getNextNamedParam = outerGetNextNamedParam ?? generateNamedParam;
 
   const processRule = (rule: RuleType) => {
     const [validationResult, fieldValidator] = validateRule(rule);
@@ -70,7 +88,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
       return '';
     }
 
-    const fieldData = getOption(fields, rule.field);
+    const fieldData = getFieldData(rule, fields);
 
     const fieldParamNames = Object.fromEntries(
       ([...fieldParams.entries()] as [string, Set<string>][]).map(([f, s]) => [f, [...s]])
@@ -84,8 +102,9 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
         getNextNamedParam,
         fieldParamNames,
         fieldData,
-      },
-      { processedParams: params }
+        [namedParams]: sharedParams,
+      } as NamedParamsOptions,
+      { processedParams: outerParams.length > 0 ? [...outerParams, ...params] : params }
     );
 
     omissions.rule(rule, isPojo(processedRule) && processedRule.sql);

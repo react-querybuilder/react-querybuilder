@@ -150,7 +150,8 @@ export const getDatetimeRuleProcessorNL =
     }
 
     const processedField = getQuotedFieldName(
-      fieldData?.label ?? rule.field,
+      // Array elements w/o properties use the array's field data, but its label isn't repeated
+      fieldData && (rule.field || !fieldData.name) ? fieldData.label : rule.field,
       { quoteFieldNamesWith, fieldIdentifierSeparator },
       false
     );

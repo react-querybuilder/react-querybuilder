@@ -3,7 +3,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
-import { getOption } from '../optGroupUtils';
+import { getFieldData } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "qdrant" format. Produces a Qdrant
@@ -55,7 +55,7 @@ export const defaultRuleGroupProcessorQdrant: RuleGroupProcessor<Record<string, 
         ) {
           return false;
         }
-        const fieldData = getOption(fields, rule.field);
+        const fieldData = getFieldData(rule, fields);
         return ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),

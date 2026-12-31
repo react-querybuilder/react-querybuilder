@@ -1,8 +1,7 @@
 import type { RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { getFieldData, trackOmissions } from './internalUtils';
 
 /**
  * Default rule processor used by {@link formatQuery} for "spel" format.
@@ -73,7 +72,7 @@ export const defaultRuleGroupProcessorSpEL: RuleGroupProcessor<string> = (ruleGr
         continue;
       }
 
-      const fieldData = getOption(fields, rule.field);
+      const fieldData = getFieldData(rule, fields);
       const processedRule = ruleProcessor(rule, {
         ...options,
         parseNumbers: getParseNumberBoolean(fieldData?.inputType),

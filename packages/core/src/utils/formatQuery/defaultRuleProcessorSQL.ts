@@ -1,9 +1,8 @@
-import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleProcessor } from '../../types';
 import { lc } from '../misc';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSQL } from './defaultRuleGroupProcessorSQL';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
-import { getLikeEscapeClause } from './internalUtils';
+import { getLikeEscapeClause, scopeSubquery } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
   getQuotedFieldName,
@@ -51,14 +50,13 @@ export const defaultRuleProcessorSQL: RuleProcessor = (rule, opts = {}) => {
 
     const { mode, threshold } = matchEval;
 
-    const subqueryDepth = opts.subqueryDepth ?? 0;
-    const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
+    const arrayElementAlias = getSubqueryElementAlias(opts.subqueryDepth);
 
     const nestedArrayFilter = defaultRuleGroupProcessorSQL(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: arrayElementAlias }),
-      }),
-      { ...(opts as FormatQueryFinalOptions), subqueryDepth: subqueryDepth + 1 }
+      ...scopeSubquery(rule, opts, { ruleProcessor: defaultRuleProcessorSQL }, r => ({
+        ...r,
+        field: arrayElementAlias,
+      }))
     );
 
     // Every subquery rule was omitted

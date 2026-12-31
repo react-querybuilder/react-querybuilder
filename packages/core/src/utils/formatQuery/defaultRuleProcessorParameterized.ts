@@ -1,12 +1,11 @@
-import type { FormatQueryFinalOptions, FullField, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorParameterized } from './defaultRuleGroupProcessorParameterized';
 import { defaultOperatorProcessorSQL } from './defaultRuleProcessorSQL';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
-import { getLikeEscapeClause } from './internalUtils';
+import { getLikeEscapeClause, scopeSubquery } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
   getLikeWildcards,
@@ -71,18 +70,14 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
 
     const { mode, threshold } = matchEval;
 
-    const subqueryDepth = opts.subqueryDepth ?? 0;
-    const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
+    const arrayElementAlias = getSubqueryElementAlias(opts.subqueryDepth);
 
     const { sql: nestedSQL, params: nestedParams } = defaultRuleGroupProcessorParameterized(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: arrayElementAlias }),
-      }),
-      {
-        ...(opts as FormatQueryFinalOptions),
-        fields: [] as FullField[],
-        subqueryDepth: subqueryDepth + 1,
-      }
+      ...scopeSubquery(rule, opts, { ruleProcessor: defaultRuleProcessorParameterized }, r => ({
+        ...r,
+        field: arrayElementAlias,
+      })),
+      meta
     );
     // Ignore the "parameterized_named" case because PostgreSQL doesn't support named parameters
     if (Array.isArray(nestedParams)) {

@@ -1,9 +1,10 @@
-import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleGroupType, RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import { lc } from '../misc';
 import { defaultRuleGroupProcessorQdrant } from './defaultRuleGroupProcessorQdrant';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
+import { scopeSubquery } from './internalUtils';
 import { processMatchMode, regexFallbackRule } from './utils';
 import {
   coerceBoolean,
@@ -53,17 +54,9 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
     const sub = value as RuleGroupType;
     // `nested` keys are relative to array elements; element-level (empty field) rules unsupported
     if (sub.rules.some(r => typeof r !== 'string' && !isRuleGroup(r) && !r.field)) return false;
-    // Defaults for direct calls w/ partial options (formatQuery supplies all of these)
-    const subOptions = {
-      fields: [],
-      validationMap: {},
-      validateRule: () => [undefined, undefined] as const,
-      getParseNumberBoolean: () => (typeof parseNumbers === 'boolean' ? parseNumbers : undefined),
-      ruleProcessor: defaultRuleProcessorQdrant,
-      ...options,
-      subqueryDepth: (options.subqueryDepth ?? 0) + 1,
-    } as FormatQueryFinalOptions;
-    const filter = defaultRuleGroupProcessorQdrant(sub, subOptions);
+    const filter = defaultRuleGroupProcessorQdrant(
+      ...scopeSubquery(rule, options, { ruleProcessor: defaultRuleProcessorQdrant })
+    );
     if (Object.keys(filter).length === 0) return false;
     const nested = { nested: { key, filter } };
     return matchEval.mode === 'some' ? nested : { must_not: [nested] };

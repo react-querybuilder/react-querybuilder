@@ -1,8 +1,7 @@
 import type { RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { getFieldData, trackOmissions } from './internalUtils';
 
 /**
  * Default rule processor used by {@link formatQuery} for "sql" format.
@@ -75,7 +74,7 @@ export const defaultRuleGroupProcessorSQL: RuleGroupProcessor<string> = (ruleGro
 
       const escapeQuotes = (rule.valueSource ?? 'value') === 'value';
 
-      const fieldData = getOption(fields, rule.field);
+      const fieldData = getFieldData(rule, fields);
 
       const processedRule = ruleProcessor(rule, {
         ...options,

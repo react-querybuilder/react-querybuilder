@@ -4,7 +4,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
-import { getOption } from '../optGroupUtils';
+import { getFieldData } from './internalUtils';
 
 /**
  * Minimal structural shape of Drizzle's `Operators` object. Declared locally so the public type
@@ -94,7 +94,7 @@ export const defaultRuleGroupProcessorDrizzle: RuleGroupProcessor<DrizzleWhereCa
           ) {
             return undefined;
           }
-          const fieldData = getOption(fields, rule.field);
+          const fieldData = getFieldData(rule, fields);
           return ruleProcessor(rule, {
             ...options,
             parseNumbers: getParseNumberBoolean(fieldData?.inputType),

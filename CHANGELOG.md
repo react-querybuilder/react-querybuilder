@@ -23,11 +23,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - [#1222] `formatQuery` with the "ldap", "prisma", and "sequelize" formats omits every rule with a match mode, including invalid ones (a missing or negative `threshold`, or a `value` that isn't a rule group, e.g. `{ field: 'a', operator: '=', value: 'b', match: { mode: 'all' } }`). Previously those were exported as comparisons with `value`. "tanstack_db", which also doesn't support match modes, now omits these rules too.
-- [#1224] `@react-querybuilder/datetime` rule processors no longer treat the subquery of a rule with a match mode as a date. Rules within the subquery are processed individually, except that the "mongodb" and "mongodb_query" formats don't apply date handling to them, and most formats don't yet look up their field configuration (see `context.isDateField`).
+- [#1224] `@react-querybuilder/datetime` rule processors no longer treat the subquery of a rule with a match mode as a date. Rules within the subquery are processed individually, except that the "mongodb" and "mongodb_query" formats don't apply date handling to them.
   - With the "jsonlogic" format, a custom `ruleProcessor` now receives the rule of a single-rule subquery. Previously the default one always processed it.
 - [#1225] `formatQuery` no longer omits rules with a match mode if the `operator` is "matches" or "doesNotMatch". The subquery was being validated as a regular expression, and diagnostics reported it as an invalid one.
 - [#1238] `formatQuery` with the "jsonlogic" format no longer drops the negation of a subquery with a single rule.
 - [#1246] `formatQuery` omits nested groups in which every rule was omitted because of its match mode (unsupported by the format, or invalid), and rules whose subquery has nothing left for the same reason. Previously many formats exported such groups like empty ones (e.g. `(1 = 1)`), which matched everything within an `or` group, and "drizzle" generated invalid SQL for such subqueries. This affects the "sql", "parameterized", "parameterized_named", "mongodb", "mongodb_query", "cel", "spel", "jsonata", "jsonlogic", "natural_language", "ldap" (with a custom `fallbackExpression`), "prisma", "drizzle", and "tanstack_db" formats. "drizzle" also omits rules whose subquery is empty instead of generating invalid SQL.
+- [#1223] `formatQuery` ignores rules with a placeholder field in the subqueries of rules with a match mode. Previously they were exported with the array element's alias (e.g. `elem_alias.~ == "y"`) in the "sql", "parameterized", "parameterized_named", "mongodb", "mongodb_query", "cel", "jsonata", "elasticsearch", and "drizzle" formats.
+  - With the "jsonlogic" format, the rule of a single-rule subquery is now validated and ignored if it has a placeholder field, operator, or value. If a subquery has no rules left, or never had any, the rule with the match mode is omitted, as in the other formats without a fallback expression ("elasticsearch", "drizzle", and "qdrant"). Previously the condition was `false` (e.g. `{ none: [{ var: 'f' }, false] }`, which matches everything).
+- [#1245] `formatQuery` calls `getParameters` and validators with the original field name for rules in the subqueries of rules with a match mode. Previously the name included the array element's alias (e.g. `elem_alias.x` instead of `x`) in the "sql", "parameterized", "parameterized_named", "mongodb", "mongodb_query", "cel", "jsonata", "elasticsearch", "cypher", and "drizzle" formats, so rules with valid parameters were omitted.
+- [#1226] `formatQuery` uses the configuration of fields within the subqueries of rules with a match mode, including `validator`, `inputType` (which determines how `parseNumbers` applies), and `datatype` (used by `@react-querybuilder/datetime`). The field is looked up in the `subproperties` of the outer rule's field, then in `fields` by its full name (e.g. `parent.child`), then by its own name. This applies to every format that supports match modes.
+  - Previously `subproperties` were ignored except by "natural_language" and "cypher" (and neither used `validator`), and formats differed in which names they looked up in `fields`. A field in `fields` with the same name as a subproperty no longer takes precedence over it.
+  - Rules without a field name (for arrays of primitive values) use the configuration of the array field, except for its `validator`, which only applies to the rule with the match mode. Previously the "mongodb", "mongodb_query", and "elasticsearch" formats also applied it to those rules.
+  - The "jsonlogic" format no longer applies the `inputType` of the array field to the fields within single-rule subqueries.
+  - Custom rule processors should use `fieldData` for the configuration of fields in subqueries. In formats that prefix the rule's `field` (e.g. `elem_alias.x`, including "cypher"), `getOption(options.fields, rule.field)` returns `undefined`, and `fieldData.value` is the original name (`x`).
+  - `@react-querybuilder/datetime`: dates in subqueries are passed to the driver as strings in the "drizzle" format, since they aren't compared to a column. Date/times are converted to ISO 8601 in UTC.
+  - The "natural_language" format uses the labels of outer fields when they're the value of a rule within a subquery.
+  - The "diagnostics" format checks for non-finite values accordingly.
+- `formatQuery` with the "postgresql" preset no longer reuses parameters across subqueries. With the "parameterized" format, placeholders in subqueries are numbered along with the rest of the query (e.g. `"a" = $1 and exists (... $2) and "a" = $3`). Previously numbering restarted at `$1` in each subquery, so values were bound to the wrong placeholders. With the "parameterized_named" format, names are unique across subqueries. Previously values from one subquery could overwrite those from another.
 - [#1283] `formatQuery` with the "elasticsearch" and "qdrant" formats now increments `subqueryDepth` for the rules of a subquery.
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
 - [#1190] Comparisons between fields are imported with `valueSource: "field"`, and are validated per the `fields` and `getValueSources` options:
@@ -2911,10 +2923,13 @@ _TL;DR: These are probably not breaking changes._
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 [#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 [#1222]: https://github.com/react-querybuilder/react-querybuilder/issues/1222
+[#1223]: https://github.com/react-querybuilder/react-querybuilder/issues/1223
 [#1224]: https://github.com/react-querybuilder/react-querybuilder/issues/1224
 [#1225]: https://github.com/react-querybuilder/react-querybuilder/issues/1225
+[#1226]: https://github.com/react-querybuilder/react-querybuilder/issues/1226
 [#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234
 [#1238]: https://github.com/react-querybuilder/react-querybuilder/issues/1238
+[#1245]: https://github.com/react-querybuilder/react-querybuilder/issues/1245
 [#1246]: https://github.com/react-querybuilder/react-querybuilder/issues/1246
 
 <!-- #endregion -->

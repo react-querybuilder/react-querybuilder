@@ -1,14 +1,14 @@
-import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
 import { escapeRegexLiteral } from '../regexLiteral';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSpEL } from './defaultRuleGroupProcessorSpEL';
 import {
   getNonFiniteLiteral,
   isRenderedLess,
   parseExactNumber,
   renderNumber,
+  scopeSubquery,
 } from './internalUtils';
 import { processMatchMode, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
 
@@ -67,10 +67,12 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
     const { mode, threshold } = matchEval;
 
     const nestedArrayFilter = defaultRuleGroupProcessorSpEL(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field || '#this' }),
-      }),
-      { ...(opts as FormatQueryFinalOptions), subqueryDepth: (opts.subqueryDepth ?? 0) + 1 }
+      ...scopeSubquery(
+        rule,
+        opts,
+        { ruleProcessor: defaultRuleProcessorSpEL, fallbackExpression: '1 == 1' },
+        r => ({ ...r, field: r.field || '#this' })
+      )
     );
     // Every subquery rule was omitted
     if (!nestedArrayFilter) return '';

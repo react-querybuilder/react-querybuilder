@@ -1,10 +1,10 @@
 import type { Column, Operators, SQL, SQLWrapper } from 'drizzle-orm';
-import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorDrizzle } from './defaultRuleGroupProcessorDrizzle';
+import { scopeSubquery } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
   getSubqueryElementAlias,
@@ -78,18 +78,16 @@ export const defaultRuleProcessorDrizzle: RuleProcessor = (rule, _options): SQL 
 
     const { mode, threshold } = matchEval;
 
-    const subqueryDepth = opts.subqueryDepth ?? 0;
-    const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
+    const arrayElementAlias = getSubqueryElementAlias(opts.subqueryDepth);
 
-    const sqlQuery = transformQuery(rule.value as RuleGroupType, {
-      ruleProcessor: r => ({ ...r, field: arrayElementAlias }),
-    });
-
-    const nestedArrayFilter = defaultRuleGroupProcessorDrizzle(sqlQuery, {
-      ...(opts as FormatQueryFinalOptions),
-      context: { ...opts.context, useRawFields: true },
-      subqueryDepth: subqueryDepth + 1,
-    });
+    const nestedArrayFilter = defaultRuleGroupProcessorDrizzle(
+      ...scopeSubquery(
+        rule,
+        { ...opts, context: { ...opts.context, useRawFields: true } },
+        { ruleProcessor: defaultRuleProcessorDrizzle },
+        r => ({ ...r, field: arrayElementAlias })
+      )
+    );
 
     const filter = nestedArrayFilter({}, drizzleOperators);
     // Every subquery rule was omitted (or there are none)

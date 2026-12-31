@@ -1,7 +1,6 @@
-import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
 import {
   escapeNewlines,
@@ -9,6 +8,7 @@ import {
   isRenderedLess,
   parseExactNumber,
   renderNumber,
+  scopeSubquery,
 } from './internalUtils';
 import {
   getSubqueryElementAlias,
@@ -68,16 +68,16 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
 
-    const subqueryDepth = opts.subqueryDepth ?? 0;
-    const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
+    const arrayElementAlias = getSubqueryElementAlias(opts.subqueryDepth);
 
-    const celQuery = transformQuery(rule.value as RuleGroupType, {
-      ruleProcessor: r => ({ ...r, field: `${arrayElementAlias}${r.field ? `.${r.field}` : ''}` }),
-    });
-    const nestedArrayFilter = defaultRuleGroupProcessorCEL(celQuery, {
-      ...(opts as FormatQueryFinalOptions),
-      subqueryDepth: subqueryDepth + 1,
-    });
+    const nestedArrayFilter = defaultRuleGroupProcessorCEL(
+      ...scopeSubquery(
+        rule,
+        opts,
+        { ruleProcessor: defaultRuleProcessorCEL, fallbackExpression: '1 == 1' },
+        r => ({ ...r, field: `${arrayElementAlias}${r.field ? `.${r.field}` : ''}` })
+      )
+    );
 
     // Every subquery rule was omitted
     if (!nestedArrayFilter) return '';

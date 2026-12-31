@@ -556,41 +556,43 @@ describe('diagnostics', () => {
       return reported;
     };
 
-    const bareNumeric = [items, field('items.score', 'text'), field('score', 'number')];
+    const bareNumeric = [items, field('score', 'number')];
     const fullNumeric = [items, field('items.score', 'number'), field('score', 'text')];
-    const subNumeric = [{ ...items, subproperties: [field('score', 'number')] }];
+    const fullText = [items, field('items.score', 'text'), field('score', 'number')];
+    const subNumeric = [
+      { ...items, subproperties: [field('score', 'number')] },
+      field('items.score', 'text'),
+    ];
     const rule = nest('items', some, overflow);
     const grouped = nest('items', some, { combinator: 'or', rules: [overflow] });
-    for (const r of [rule, grouped]) {
-      expect(isReported(r, 'qdrant', bareNumeric)).toBe(true);
-      expect(isReported(r, 'qdrant', fullNumeric)).toBe(false);
-      expect(isReported(r, 'qdrant', subNumeric)).toBe(false);
-      for (const format of ['elasticsearch', 'mongodb'] as const) {
-        expect(isReported(r, format, bareNumeric)).toBe(false);
-        expect(isReported(r, format, fullNumeric)).toBe(true);
-        expect(isReported(r, format, subNumeric)).toBe(false);
-      }
-    }
-
-    // Multiple levels
     const deep = nest('items', some, nest('subs', some, overflow));
     const deepFields = [items, field('items.subs.score', 'number')];
-    expect(isReported(deep, 'qdrant', [items, field('score', 'number')])).toBe(true);
-    expect(isReported(deep, 'qdrant', deepFields)).toBe(false);
-    expect(isReported(deep, 'elasticsearch', deepFields)).toBe(true);
-    expect(isReported(deep, 'mongodb', deepFields)).toBe(true);
+    for (const format of ['qdrant', 'elasticsearch', 'mongodb'] as const) {
+      for (const r of [rule, grouped]) {
+        expect(isReported(r, format, bareNumeric)).toBe(true);
+        expect(isReported(r, format, fullNumeric)).toBe(true);
+        expect(isReported(r, format, subNumeric)).toBe(true);
+        expect(isReported(r, format, fullText)).toBe(false);
+      }
+
+      // Multiple levels
+      expect(isReported(deep, format, bareNumeric)).toBe(true);
+      expect(isReported(deep, format, deepFields)).toBe(true);
+      expect(isReported(deep, format, fullText)).toBe(true);
+      expect(isReported(deep, format, [items])).toBe(false);
+    }
 
     // Primitive array elements
     const element = nest('scores', some, { ...overflow, field: '' });
     expect(isReported(element, 'elasticsearch', [field('scores', 'number')])).toBe(true);
     expect(isReported(element, 'mongodb', [field('scores', 'number')])).toBe(true);
 
-    // "mongodb" doesn't look up nested fields in threshold modes
-    expect(isReported(nest('items', atLeast, overflow), 'mongodb', fullNumeric)).toBe(false);
+    // Threshold modes
+    expect(isReported(nest('items', atLeast, overflow), 'mongodb', fullNumeric)).toBe(true);
     const deepAtLeast = nest('items', some, nest('subs', atLeast, overflow));
-    expect(isReported(deepAtLeast, 'mongodb', deepFields)).toBe(false);
-    const oneOrMore = nest('items', { ...atLeast, threshold: 1 }, overflow);
-    expect(isReported(oneOrMore, 'mongodb', fullNumeric)).toBe(true);
+    expect(isReported(deepAtLeast, 'mongodb', deepFields)).toBe(true);
+    const deeper = nest('items', atLeast, nest('subs', atLeast, overflow));
+    expect(isReported(deeper, 'mongodb', deepFields)).toBe(true);
   });
 
   it('checks match mode subqueries', () => {

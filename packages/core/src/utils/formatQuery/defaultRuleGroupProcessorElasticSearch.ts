@@ -2,7 +2,7 @@ import type { RuleGroupProcessor, RuleGroupType } from '../../types';
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getOption } from '../optGroupUtils';
+import { getFieldData } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "elasticsearch" format.
@@ -52,7 +52,7 @@ export const defaultRuleGroupProcessorElasticSearch: RuleGroupProcessor<Record<s
         ) {
           return false;
         }
-        const fieldData = getOption(fields, rule.field);
+        const fieldData = getFieldData(rule, fields);
         return ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),
