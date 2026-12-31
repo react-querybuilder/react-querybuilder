@@ -384,6 +384,10 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
           value: ruleGroupValue,
         };
 
+        // An even number of negations cancels out
+        const negations = getCELIdentifierFromNegatedChain(expr.left).match(/^!+/)![0].length;
+        if (negations % 2 === 0) return subqueryRule;
+
         // Return a negated rule group containing the subquery
         return ic
           ? { not: true, rules: [subqueryRule] }

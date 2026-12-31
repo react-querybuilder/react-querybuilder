@@ -164,6 +164,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1219] `parseJsonLogic` no longer checks subquery rules against the `fields` option, which dropped `in` lists, inclusive `between` ranges, and expressions within `some`, `all`, and `none`.
 - [#1229] `parseCEL` supports hexadecimal integers (e.g. `0x5`, `-0x5`, and `0x5u`). Previously the entire query was dropped.
 - [#1235] `parseCEL` validates each field in a list (e.g. `a in [b, c]`) individually when the `fields` option is provided. Previously the whole list was validated as a single field name, so the rule was usually dropped. `parseSQL` and `parseJsonLogic` now ignore such a rule if any field in the list is invalid, instead of removing that field from the list (which could broaden `notIn`).
+- [#1237] `parseSQL` (e.g. `not (not (a = 1 and b = 2))`) and `parseMongoDB` (a `$not` within another `$not` inside a field) keep both of two nested negations by wrapping the negated group. Previously one was dropped, which inverted the query. `parseCEL` likewise no longer negates `all`/`exists` calls with an even number of `!`s.
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2951,6 +2952,7 @@ _TL;DR: These are probably not breaking changes._
 [#1246]: https://github.com/react-querybuilder/react-querybuilder/issues/1246
 [#1229]: https://github.com/react-querybuilder/react-querybuilder/issues/1229
 [#1235]: https://github.com/react-querybuilder/react-querybuilder/issues/1235
+[#1237]: https://github.com/react-querybuilder/react-querybuilder/issues/1237
 
 <!-- #endregion -->
 

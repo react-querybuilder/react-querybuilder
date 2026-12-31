@@ -13,7 +13,7 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import { fieldIsValidUtil, getFieldsArray, negateGroup, shouldParseRegex } from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { SQLParser } from './sqlParser';
 import type {
@@ -302,7 +302,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         /* instanbul ignore else */
         if (rule) {
           if (isRuleGroup(rule)) {
-            return { ...rule, not: true };
+            return negateGroup(rule);
           }
           return {
             rules: [rule],

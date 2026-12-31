@@ -1,6 +1,7 @@
 import type {
   DefaultOperatorName,
   DefaultRuleGroupType,
+  DefaultRuleGroupTypeAny,
   DefaultRuleType,
   FullField,
   ValueSource,
@@ -112,6 +113,12 @@ export const applyBigIntOnOverflow = (
   /^(?:[+-]?\d+|0x[\da-f]+|0o[0-7]+|0b[01]+)$/i.test(source)
     ? BigInt(source)
     : num;
+
+/** Negates a group. Already-negated groups are wrapped so neither negation is lost. */
+export const negateGroup = <RG extends DefaultRuleGroupTypeAny>(group: RG): RG =>
+  (group.not
+    ? { ...('combinator' in group && { combinator: 'and' }), not: true, rules: [group] }
+    : { ...group, not: true }) as RG;
 
 type RuleOrGroupNoIC = DefaultRuleType | DefaultRuleGroupType;
 

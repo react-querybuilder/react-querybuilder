@@ -16,7 +16,7 @@ import { convertToIC } from '../convertQuery';
 import { isRuleGroupType } from '../isRuleGroup';
 import { isPojo } from '../misc';
 import { objectKeys } from '../objectUtils';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import { fieldIsValidUtil, getFieldsArray, negateGroup, shouldParseRegex } from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { escapeRegexLiteral, regexToStringMatch } from '../regexLiteral';
 import type {
@@ -548,11 +548,7 @@ function parseMongoDB(
       if (isMatchAll(keyValue)) return { combinator: 'and', not: true, rules: [] };
       const ruleOrGroup = processMongoDbQueryObject(keyValue);
       if (ruleOrGroup && unsupportedCount === previouslyUnsupported) {
-        if (isRuleGroupType(ruleOrGroup)) {
-          return ruleOrGroup.not
-            ? { combinator: 'and', rules: [ruleOrGroup], not: true }
-            : { ...ruleOrGroup, not: true };
-        }
+        if (isRuleGroupType(ruleOrGroup)) return negateGroup(ruleOrGroup);
         return preventOperatorNegation
           ? { combinator: 'and', rules: [ruleOrGroup], not: true }
           : { ...ruleOrGroup, operator: defaultOperatorNegationMap[ruleOrGroup.operator] };
@@ -641,7 +637,7 @@ function parseMongoDB(
           const invertedNotRule = processMongoDbQueryObject({ [field]: keyValue.$not });
           if (invertedNotRule && unsupportedCount === previouslyUnsupported) {
             if (isRuleGroupType(invertedNotRule)) {
-              notRule = { ...invertedNotRule, not: true };
+              notRule = negateGroup(invertedNotRule);
             } else {
               notRule = preventOperatorNegation
                 ? { combinator: 'and', rules: [invertedNotRule], not: true }
