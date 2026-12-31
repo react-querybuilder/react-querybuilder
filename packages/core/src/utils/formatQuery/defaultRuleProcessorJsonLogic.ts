@@ -2,11 +2,13 @@ import type {
   FormatQueryFinalOptions,
   JsonLogicVar,
   RQBJsonLogic,
+  RuleGroupType,
   RuleProcessor,
 } from '../../types';
 import { toArray } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import { lc } from '../misc';
+import { getOption } from '../optGroupUtils';
 import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorJsonLogic } from './defaultRuleGroupProcessorJsonLogic';
 import {
@@ -51,6 +53,17 @@ export const jsonLogicRegexOperator: Record<
   },
 };
 
+/** Subquery condition; a lone rule isn't wrapped in a group */
+const processSubquery = (rg: RuleGroupType, options: Parameters<RuleProcessor>[1] = {}) => {
+  const [rule] = rg.rules;
+  return rg.rules.length === 1 && !isRuleGroup(rule)
+    ? (options.ruleProcessor ?? defaultRuleProcessorJsonLogic)(rule, {
+        ...options,
+        fieldData: getOption(options.fields ?? [], rule.field),
+      })
+    : defaultRuleGroupProcessorJsonLogic(rg, options as FormatQueryFinalOptions);
+};
+
 /**
  * Default rule processor used by {@link formatQuery} for "jsonlogic" format.
  *
@@ -80,12 +93,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
       case 'none':
       case 'some':
         return {
-          [mode]: [
-            { var: field },
-            value.rules.length === 1 && !isRuleGroup(value.rules[0])
-              ? defaultRuleProcessorJsonLogic(value.rules[0], options)
-              : defaultRuleGroupProcessorJsonLogic(value, options as FormatQueryFinalOptions),
-          ],
+          [mode]: [{ var: field }, processSubquery(value, options)],
         } as RQBJsonLogic;
 
       case 'atleast':
@@ -96,12 +104,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
         const filteredCount = {
           reduce: [
             {
-              filter: [
-                { var: field },
-                value.rules.length === 1 && !isRuleGroup(value.rules[0])
-                  ? defaultRuleProcessorJsonLogic(value.rules[0], options)
-                  : defaultRuleGroupProcessorJsonLogic(value, options as FormatQueryFinalOptions),
-              ],
+              filter: [{ var: field }, processSubquery(value, options)],
             },
             { '+': [1, { var: 'accumulator' }] },
             0,

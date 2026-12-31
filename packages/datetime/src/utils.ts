@@ -190,6 +190,9 @@ export const processIsDateField = (
   isDateField: IsDateField,
   ...[rule, opts]: Parameters<RuleProcessor>
 ): boolean => {
+  // Subqueries aren't dates; their rules are processed individually
+  if (rule.match?.mode) return false;
+
   if (typeof isDateField === 'boolean') {
     return isDateField;
   }
