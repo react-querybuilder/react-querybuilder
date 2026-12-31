@@ -144,7 +144,10 @@ const processRule = (
       transformQuery(rule.value as RuleGroupType, {
         ruleProcessor: r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
       }),
-      options as FormatQueryFinalOptions
+      {
+        ...(options as FormatQueryFinalOptions),
+        subqueryDepth: (options.subqueryDepth ?? 0) + 1,
+      }
     ) as ElasticSearchQuery | ElasticSearchRule;
 
     // If the subquery didn't produce valid output, return false

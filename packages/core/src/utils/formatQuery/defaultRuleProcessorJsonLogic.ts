@@ -60,6 +60,7 @@ const processSubquery = (rg: RuleGroupType, options: Parameters<RuleProcessor>[1
     const result = (options.ruleProcessor ?? defaultRuleProcessorJsonLogic)(rule, {
       ...options,
       fieldData: getOption(options.fields ?? [], rule.field),
+      subqueryDepth: (options.subqueryDepth ?? 0) + 1,
     });
     // `null` if omitted, like the group processor
     return !result && rule.match?.mode ? null : result;
