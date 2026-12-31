@@ -169,6 +169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1234] `parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` import match-all conditions like `1 = 1` or `1 == 1` (the default output of `formatQuery` for empty groups) as empty groups, and negated ones as negated groups containing an empty group (`formatQuery` ignores `not` on an empty group itself). Previously they were dropped (`parseSPARQL` dropped the whole `||`), so the imported query could match different records. This also applies to hand-written conditions, e.g. `WHERE 1 = 1 AND a = 2` now includes an empty group.
 - [#1234] `parseJSONata` ignores parenthesized blocks with multiple expressions (e.g. `(a = 1; false)`) or modifiers (e.g. `(a = 1)[false]`). Previously only the first expression was imported.
 - [#1234] `parseSQL`, `parseSpEL`, `parseJSONata`, `parseCEL`, and `parseJsonLogic` drop nested `and` groups (and `parseJsonLogic` nested `or` groups) containing only unsupported conditions. Previously they were imported as empty groups, which match everything.
+- [#1253] `parseMongoDB` validates the field of `{ $gte, $lte }` ranges against the `fields` and `getValueSources` options. Previously such ranges were always imported as "between" rules. If only "between" is disallowed, the bounds are imported as separate rules. If either bound is disallowed, the whole range is ignored, including `$and`/`$or` pairs of bounds.
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2947,6 +2948,7 @@ _TL;DR: These are probably not breaking changes._
 [#1226]: https://github.com/react-querybuilder/react-querybuilder/issues/1226
 [#1227]: https://github.com/react-querybuilder/react-querybuilder/issues/1227
 [#1228]: https://github.com/react-querybuilder/react-querybuilder/issues/1228
+[#1229]: https://github.com/react-querybuilder/react-querybuilder/issues/1229
 [#1231]: https://github.com/react-querybuilder/react-querybuilder/issues/1231
 [#1232]: https://github.com/react-querybuilder/react-querybuilder/issues/1232
 [#1233]: https://github.com/react-querybuilder/react-querybuilder/issues/1233
@@ -2957,7 +2959,7 @@ _TL;DR: These are probably not breaking changes._
 [#1239]: https://github.com/react-querybuilder/react-querybuilder/issues/1239
 [#1245]: https://github.com/react-querybuilder/react-querybuilder/issues/1245
 [#1246]: https://github.com/react-querybuilder/react-querybuilder/issues/1246
-[#1229]: https://github.com/react-querybuilder/react-querybuilder/issues/1229
+[#1253]: https://github.com/react-querybuilder/react-querybuilder/issues/1253
 
 <!-- #endregion -->
 

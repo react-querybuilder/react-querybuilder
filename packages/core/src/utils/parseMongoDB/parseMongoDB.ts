@@ -340,6 +340,26 @@ function parseMongoDB(
     return { field, operator, value, valueSource: 'field' };
   }
 
+  /**
+   * Whether two `$and`/`$or` clauses are a range of one field with an invalid bound. The whole range
+   * is dropped, since keeping half of it could change the query's meaning.
+   */
+  function isInvalidRange(
+    clauses: Record<string, unknown>[],
+    lowerOp: '$gte' | '$lt',
+    upperOp: '$lte' | '$gt'
+  ) {
+    const [[field, a], [otherField, b]] = clauses.map(c => Object.entries(c)[0]);
+    if (field !== otherField || field.startsWith('$') || !isPojo(a) || !isPojo(b)) return false;
+    const ops = [...objectKeys(a), ...objectKeys(b)];
+    const bounds = [lowerOp, upperOp];
+    return (
+      ops.length === 2 &&
+      bounds.every(op => ops.includes(op)) &&
+      !bounds.every(op => fieldIsValid(field, mongoDbToRqbOperatorMap[op]!))
+    );
+  }
+
   function processMongoDbQueryBooleanOperator(
     field: string,
     mdbOperator: MongoDbSupportedOperators,
@@ -448,6 +468,11 @@ function parseMongoDB(
         const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
         const fieldRange = processFieldRange('between', clauses.$gte, clauses.$lte);
         if (fieldRange !== undefined) return fieldRange;
+        if (isInvalidRange(keyValue, '$gte', '$lte')) {
+          // Still count unsupported values
+          keyValue.forEach(c => processMongoDbQueryObject(c));
+          return false;
+        }
         if (
           ruleKey1 === ruleKey2 &&
           !ruleKey1.startsWith('$') &&
@@ -493,6 +518,11 @@ function parseMongoDB(
         const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
         const fieldRange = processFieldRange('notBetween', clauses.$lt, clauses.$gt);
         if (fieldRange !== undefined) return fieldRange;
+        if (isInvalidRange(keyValue, '$lt', '$gt')) {
+          // Still count unsupported values
+          keyValue.forEach(c => processMongoDbQueryObject(c));
+          return false;
+        }
         if (
           ruleKey1 === ruleKey2 &&
           !ruleKey1.startsWith('$') &&
@@ -668,7 +698,8 @@ function parseMongoDB(
         );
         if (hasUnsupportedOperator) unsupported();
 
-        if ('$gte' in keyValue && '$lte' in keyValue) {
+        // If only "between" is disallowed, the bounds are imported separately
+        if ('$gte' in keyValue && '$lte' in keyValue && fieldIsValid(field, 'between')) {
           // This is (at least) a compact "between" clause
           betweenRule = {
             field,
@@ -679,19 +710,31 @@ function parseMongoDB(
           };
         }
 
+        // As in `isInvalidRange`
+        const dropBounds =
+          '$gte' in keyValue &&
+          '$lte' in keyValue &&
+          !(fieldIsValid(field, '>=') && fieldIsValid(field, '<='));
+
         const rules = operators
           // filter out $not
           .filter(op => !(notRule && op === '$not'))
           // filter out $gte and $lte if they were both present
           .filter(op => !(betweenRule && (op === '$gte' || op === '$lte')))
-          .map(op =>
-            op in additionalOperators && typeof additionalOperators[op] === 'function'
-              ? additionalOperators[op](field, op, keyValue[op], otherOptions)
-              : // Rejected `$not` conditions have already been counted if unsupported
-                op === '$not' && isPojo(keyValue.$not)
-                ? false
-                : processMongoDbQueryBooleanOperator(field, op, keyValue[op], keyValue.$options)
-          )
+          .map(op => {
+            if (op in additionalOperators && typeof additionalOperators[op] === 'function') {
+              return additionalOperators[op](field, op, keyValue[op], otherOptions);
+            }
+            // Rejected `$not` conditions have already been counted if unsupported
+            if (op === '$not' && isPojo(keyValue.$not)) return false;
+            const rule = processMongoDbQueryBooleanOperator(
+              field,
+              op,
+              keyValue[op],
+              keyValue.$options
+            );
+            return !(dropBounds && (op === '$gte' || op === '$lte')) && rule;
+          })
           .filter(Boolean) as (DefaultRuleGroupType | DefaultRuleType)[];
 
         if (notRule) {

@@ -1001,3 +1001,63 @@ it('decodes line terminators in string-match patterns', () => {
     { field: 'f', operator: 'endsWith', value: 'a\nb' },
   ]);
 });
+
+describe('fields in compact ranges (#1253)', () => {
+  const fields = [{ name: 'f1', label: 'f1' }];
+  const range = { $gte: 1, $lte: 5 };
+  const lower = { field: 'f1', operator: '>=', value: 1 };
+  const upper = { field: 'f1', operator: '<=', value: 5 };
+
+  it('ignores ranges of invalid fields', () => {
+    expect(parseMongoDB({ f2: range }, { fields }).rules).toEqual([]);
+    expect(parseMongoDB({ $or: [{ f2: range }, { f1: 1 }] }, { fields }).rules).toEqual([
+      { field: 'f1', operator: '=', value: 1 },
+    ]);
+    expect(parseMongoDB({ f1: range }, { fields }).rules).toEqual([
+      { field: 'f1', operator: 'between', value: '1,5' },
+    ]);
+  });
+
+  it('imports bounds separately if only "between" is disallowed', () => {
+    const getValueSources = (_f: string, operator: string): ValueSources =>
+      operator === 'between' ? ['field'] : ['value'];
+    for (const query of [{ f1: range }, { $and: [{ f1: { $gte: 1 } }, { f1: { $lte: 5 } }] }]) {
+      expect(parseMongoDB(query, { fields, getValueSources })).toEqual({
+        combinator: 'and',
+        rules: [lower, upper],
+      });
+    }
+  });
+});
+
+describe('ranges with one invalid bound (#1253)', () => {
+  const fields = [{ name: 'f', label: 'f' }];
+  const nine = { field: 'f', operator: '=', value: 9 };
+
+  describe.each(['>=', '<=', '>', '<'])('%s disallowed', disallowed => {
+    const getValueSources = (_f: string, operator: string): ValueSources =>
+      /between/i.test(operator) || operator === disallowed ? ['field'] : ['value'];
+    const options = { fields, getValueSources };
+    const ranges: Record<string, unknown>[] = disallowed.endsWith('=')
+      ? [
+          { f: { $gte: 1, $lte: 5 } },
+          { $and: [{ f: { $gte: 1 } }, { f: { $lte: 5 } }] },
+          { $and: [{ f: { $lte: 5 } }, { f: { $gte: 1 } }] },
+        ]
+      : [{ $or: [{ f: { $lt: 1 } }, { f: { $gt: 5 } }] }];
+
+    it.each(ranges)('drops all of %j', range => {
+      expect(parseMongoDB(range, options).rules).toEqual([]);
+      expect(parseMongoDB({ $not: range }, options).rules).toEqual([]);
+      expect(parseMongoDB({ $or: [range, { f: 9 }] }, options).rules).toEqual([nine]);
+    });
+  });
+
+  it('drops all of a negated compact range', () => {
+    const getValueSources = (_f: string, operator: string): ValueSources =>
+      operator === 'between' || operator === '<=' ? ['field'] : ['value'];
+    expect(
+      parseMongoDB({ f: { $not: { $gte: 1, $lte: 5 } } }, { fields, getValueSources }).rules
+    ).toEqual([]);
+  });
+});
