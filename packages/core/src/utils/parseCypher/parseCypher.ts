@@ -7,7 +7,12 @@ import type {
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
 import { isValidRegex } from '../formatQuery/utils';
-import { decodeStringEscapes, filterRulesByFields, shouldParseRegex } from '../parserUtils';
+import {
+  applyBigIntOnOverflow,
+  decodeStringEscapes,
+  filterRulesByFields,
+  shouldParseRegex,
+} from '../parserUtils';
 
 // ─── Lexer Tokens ────────────────────────────────────────────────────────────
 
@@ -425,6 +430,9 @@ let parserInstance: CypherCstParser | undefined;
 
 // ─── CST Visitor (CST → RuleGroupType) ──────────────────────────────────────
 
+/** `bigIntOnOverflow` option of the current `parseCypher` call. */
+let currentBigIntOnOverflow: boolean | undefined;
+
 /** Resolves a literal token to a JS value. */
 const tokenToValue = (token: IToken): unknown => {
   const img = token.image;
@@ -432,7 +440,7 @@ const tokenToValue = (token: IToken): unknown => {
     case StringLiteral:
       return decodeStringEscapes(img.slice(1, -1));
     case NumberLiteral:
-      return Number(img);
+      return applyBigIntOnOverflow(Number(img), img, currentBigIntOnOverflow);
     case NullLit:
       return null;
     case TrueLit:
@@ -662,7 +670,7 @@ const resolveRegexRules = (rules: RuleOrGroup[], options: ParseCypherOptions): R
  */
 export interface ParseCypherOptions extends Pick<
   ParserCommonOptions,
-  'fields' | 'getValueSources' | 'parseRegex'
+  'bigIntOnOverflow' | 'fields' | 'getValueSources' | 'parseRegex'
 > {
   independentCombinators?: boolean;
 }
@@ -706,6 +714,7 @@ export function parseCypher(
   const trimmed = cypher.trim();
   if (!trimmed) return { combinator: 'and', rules: [] };
 
+  currentBigIntOnOverflow = options.bigIntOnOverflow;
   cypherLexer ??= new Lexer(allTokens);
   parserInstance ??= new CypherCstParser();
   const parser = parserInstance;

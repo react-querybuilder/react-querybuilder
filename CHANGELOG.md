@@ -17,10 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
 - [#1174] `useReusedValue` hook, which returns the previous value, in whole or in part, when it is equivalent to the new one.
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
+- [#1189] `parseCEL`, `parseSpEL`, `parseJSONata`, `parseCypher`/`parseGQL`, and `parseGremlin` support the `bigIntOnOverflow` option. When `true`, integers outside the safe range of the `number` type are imported as `bigint`s. They are still rounded by default.
+- [#1189] `stringifyWithBigInts`, which is like `JSON.stringify` but writes `bigint` values as JSON numbers with all of their digits.
 
 ### Fixed
 
-- [#1225] `formatQuery` no longer omits rules with a match mode if the `operator` is "matches" or "doesNotMatch".
+- [#1189] `formatQuery` with the "mongodb_query" format no longer rounds `bigint` values outside the safe range of the `number` type. They remain `bigint`s in the generated object (unless they don't fit in a 64-bit integer), so use `stringifyWithBigInts` instead of `JSON.stringify` if the object might contain them. The "mongodb" format writes the same values with all of their digits. Both formats still round values that don't fit in a 64-bit integer.
+- [#1189] `parseMongoDB` no longer ignores `bigint` values.
+- [#1189] `parseSQL` with `bigIntOnOverflow`, `parseNumber` with `bigIntOnOverflow`, and `coerceBigIntValue` no longer round large non-integers to a `bigint` (e.g. `9007199254740992.5` became `9007199254740993n`). They're parsed as `number`s instead (`coerceBigIntValue` returns the original string if no parsing method is provided).
 - [#1199] `formatQuery` with `parseNumbers` exports numeric strings like `"1,234"`, `"1_234"`, and `"1 1/2"` as the parsed number in the "sql", "cypher", "gql", "gremlin", "sparql", "cel", "spel", "jsonata", "ldap", and "natural_language" formats. Previously they were exported verbatim, so `in ('1,234')` became `in (1,234)`.
   - Strings with a leading `+`, `.`, or `0` (e.g. `"+5"`, `".5"`, `"010"`) are also normalized since some of these languages reject or misinterpret them. Other plain numbers like `"1.50"` and `"1e3"` are unchanged.
   - "cypher", "gql", "gremlin", and "sparql" order "between" values that contain separators or fractions.
@@ -118,6 +122,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1173] `prepareRule` and `prepareRuleGroup` return the same object when a rule with a match mode is already prepared.
 - [#1173] Undo/redo history from `react-querybuilder/history` no longer merges a change into the previous undo step when the system clock has moved backwards, matching `QueryManager`.
 - [#1213] `parseJSONata` no longer sets `valueSource: "field"` on rules with an empty list (e.g. `f in []`), and validates the field against the `fields` option.
+- [#1225] `formatQuery` no longer omits rules with a match mode if the `operator` is "matches" or "doesNotMatch".
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2876,6 +2881,7 @@ _TL;DR: These are probably not breaking changes._
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
 [#1188]: https://github.com/react-querybuilder/react-querybuilder/issues/1188
+[#1189]: https://github.com/react-querybuilder/react-querybuilder/issues/1189
 [#1193]: https://github.com/react-querybuilder/react-querybuilder/issues/1193
 [#1196]: https://github.com/react-querybuilder/react-querybuilder/issues/1196
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197

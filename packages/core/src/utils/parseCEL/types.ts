@@ -55,11 +55,11 @@ export interface CELBytesLiteral extends CELExpression {
 }
 export interface CELIntegerLiteral extends CELExpression {
   type: 'IntegerLiteral';
-  value: number;
+  value: number | bigint;
 }
 export interface CELUnsignedIntegerLiteral extends CELExpression {
   type: 'UnsignedIntegerLiteral';
-  value: number;
+  value: number | bigint;
 }
 export interface CELFloatLiteral extends CELExpression {
   type: 'FloatLiteral';
