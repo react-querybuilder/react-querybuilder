@@ -3,8 +3,8 @@ import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../.
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorDrizzle } from './defaultRuleGroupProcessorDrizzle';
+import { scopeSubqueryRules } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
   getSubqueryElementAlias,
@@ -81,9 +81,11 @@ export const defaultRuleProcessorDrizzle: RuleProcessor = (rule, _options): SQL 
     const subqueryDepth = opts.subqueryDepth ?? 0;
     const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
 
-    const sqlQuery = transformQuery(rule.value as RuleGroupType, {
-      ruleProcessor: r => ({ ...r, field: arrayElementAlias }),
-    });
+    const sqlQuery = scopeSubqueryRules(
+      rule.value as RuleGroupType,
+      opts.placeholderFieldName,
+      r => ({ ...r, field: arrayElementAlias })
+    );
 
     const nestedArrayFilter = defaultRuleGroupProcessorDrizzle(sqlQuery, {
       ...(opts as FormatQueryFinalOptions),

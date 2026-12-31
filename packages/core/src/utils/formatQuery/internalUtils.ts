@@ -1,8 +1,26 @@
+import { defaultPlaceholderFieldName } from '../../defaults';
+import type { RuleGroupType, RuleType } from '../../types';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { transformQuery } from '../transformQuery';
 import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 
 // Internal helpers (not re-exported).
+
+/**
+ * Applies `scopeRule` to each rule of a match mode subquery except placeholder rules, which
+ * must keep their field name so the rule group processor can still recognize and omit them.
+ *
+ * @internal
+ */
+export const scopeSubqueryRules = (
+  subquery: RuleGroupType,
+  placeholderFieldName: string = defaultPlaceholderFieldName,
+  scopeRule: (rule: RuleType) => RuleType
+): RuleGroupType =>
+  transformQuery(subquery, {
+    ruleProcessor: r => (r.field === placeholderFieldName ? r : scopeRule(r)),
+  });
 
 /**
  * Lowercases default combinators for case-sensitive formats. Custom combinators are unchanged.

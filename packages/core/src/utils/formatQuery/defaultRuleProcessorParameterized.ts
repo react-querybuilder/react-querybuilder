@@ -2,11 +2,10 @@ import type { FormatQueryFinalOptions, FullField, RuleGroupType, RuleProcessor }
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorParameterized } from './defaultRuleGroupProcessorParameterized';
 import { defaultOperatorProcessorSQL } from './defaultRuleProcessorSQL';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
-import { getLikeEscapeClause } from './internalUtils';
+import { getLikeEscapeClause, scopeSubqueryRules } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
   getLikeWildcards,
@@ -75,9 +74,10 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
     const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
 
     const { sql: nestedSQL, params: nestedParams } = defaultRuleGroupProcessorParameterized(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: arrayElementAlias }),
-      }),
+      scopeSubqueryRules(rule.value as RuleGroupType, opts.placeholderFieldName, r => ({
+        ...r,
+        field: arrayElementAlias,
+      })),
       {
         ...(opts as FormatQueryFinalOptions),
         fields: [] as FullField[],

@@ -1,9 +1,8 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { lc } from '../misc';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSQL } from './defaultRuleGroupProcessorSQL';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
-import { getLikeEscapeClause } from './internalUtils';
+import { getLikeEscapeClause, scopeSubqueryRules } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
   getQuotedFieldName,
@@ -55,9 +54,10 @@ export const defaultRuleProcessorSQL: RuleProcessor = (rule, opts = {}) => {
     const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
 
     const nestedArrayFilter = defaultRuleGroupProcessorSQL(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: arrayElementAlias }),
-      }),
+      scopeSubqueryRules(rule.value as RuleGroupType, opts.placeholderFieldName, r => ({
+        ...r,
+        field: arrayElementAlias,
+      })),
       { ...(opts as FormatQueryFinalOptions), subqueryDepth: subqueryDepth + 1 }
     );
 

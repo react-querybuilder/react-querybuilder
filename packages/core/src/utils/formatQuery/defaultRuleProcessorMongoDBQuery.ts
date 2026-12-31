@@ -3,8 +3,8 @@ import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorMongoDBQuery } from './defaultRuleGroupProcessorMongoDBQuery';
+import { scopeSubqueryRules } from './internalUtils';
 import {
   getJSPropertyAccessor,
   isValidValue,
@@ -62,9 +62,10 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
 
     const totalCount = { $size: { $ifNull: [`$${field}`, []] } };
     const subQueryNoAggCtx = defaultRuleGroupProcessorMongoDBQuery(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
-      }),
+      scopeSubqueryRules(value as RuleGroupType, options.placeholderFieldName, r => ({
+        ...r,
+        field: r.field ? `${field}.${r.field}` : field,
+      })),
       {
         ...(options as FormatQueryFinalOptions),
         // We have to override `ruleProcessor` in case original `format` is "mongodb"
@@ -73,9 +74,10 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
       }
     );
     const subQueryWithAggCtx = defaultRuleGroupProcessorMongoDBQuery(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `$item.${r.field}` : '$item' }),
-      }),
+      scopeSubqueryRules(value as RuleGroupType, options.placeholderFieldName, r => ({
+        ...r,
+        field: r.field ? `$item.${r.field}` : '$item',
+      })),
       {
         ...(options as FormatQueryFinalOptions),
         // We have to override `ruleProcessor` in case original `format` is "mongodb"
