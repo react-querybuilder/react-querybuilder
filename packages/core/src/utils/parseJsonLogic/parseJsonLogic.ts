@@ -126,6 +126,9 @@ function parseJsonLogic(
     fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
 
+  // Subquery fields are relative to the matched field, so `fields` doesn't apply
+  const subqueryExprCtx: ParseJsonLogicExpressionContext = { fieldExists: () => true };
+
   function processLogic(
     logic: RQBJsonLogic,
     outermost?: boolean,
@@ -231,6 +234,7 @@ function parseJsonLogic(
         isJsonLogicGreaterThanOrEqual(logic) ||
         isJsonLogicLessThan(logic) ||
         isJsonLogicLessThanOrEqual(logic);
+      const ctx = inSubquery ? subqueryExprCtx : exprCtx;
       const firstIsExpr = isJsonLogicExpressionOperand(first);
       const secondIsExpr = isJsonLogicExpressionOperand(second);
 
@@ -245,8 +249,8 @@ function parseJsonLogic(
 
         if (firstIsExpr && secondIsExpr) {
           // expression <op> expression → both sides on lhs/value
-          const lhs = getExpression(first, exprCtx);
-          const rhs = getExpression(second, exprCtx);
+          const lhs = getExpression(first, ctx);
+          const rhs = getExpression(second, ctx);
           if (lhs && rhs) {
             rule = {
               field: '',
@@ -258,13 +262,13 @@ function parseJsonLogic(
           }
         } else if (firstIsExpr && !isPojo(second)) {
           // expression <op> literal → lhs = expression
-          const lhs = getExpression(first, exprCtx);
+          const lhs = getExpression(first, ctx);
           if (lhs) {
             rule = { field: '', operator: exprOperator, lhs, value: second };
           }
         } else if (isRQBJsonLogicVar(first) && secondIsExpr) {
           // field <op> expression → rhs expression
-          const node = getExpression(second, exprCtx);
+          const node = getExpression(second, ctx);
           if (node && (inSubquery || fieldIsValid(first.var, exprOperator))) {
             rule = {
               field: first.var,
@@ -362,9 +366,10 @@ function parseJsonLogic(
         (isJsonLogicExpressionOperand(values[0]) || isJsonLogicExpressionOperand(values[1]))
       ) {
         // field between expression and expression → expression-sourced bounds
-        const from = getExpression(values[0], exprCtx);
-        const to = getExpression(values[1], exprCtx);
-        if (from && to && fieldIsValid(field, operator)) {
+        const ctx = inSubquery ? subqueryExprCtx : exprCtx;
+        const from = getExpression(values[0], ctx);
+        const to = getExpression(values[1], ctx);
+        if (from && to && (inSubquery || fieldIsValid(field, operator))) {
           rule = { field, operator, value: [from, to], valueSource: 'expression' };
         }
         return rule ? (outermost ? { combinator: 'and', rules: [rule] } : rule) : false;
@@ -373,7 +378,7 @@ function parseJsonLogic(
         const fieldList = (values as RQBJsonLogicVar[]).map(el => el.var);
         valueSource = 'field';
         // Drop if either bound is invalid
-        if (fieldList.every(sf => fieldIsValid(field, operator, sf))) {
+        if (inSubquery || fieldList.every(sf => fieldIsValid(field, operator, sf))) {
           value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
         }
       } else {
@@ -389,7 +394,10 @@ function parseJsonLogic(
       }
 
       // Field bounds are already validated
-      if ((valueSource === 'field' || fieldIsValid(field, operator)) && value.length >= 2) {
+      if (
+        (inSubquery || valueSource === 'field' || fieldIsValid(field, operator)) &&
+        value.length >= 2
+      ) {
         rule = { field, operator, value, valueSource };
       }
     } else if (
@@ -415,10 +423,13 @@ function parseJsonLogic(
         valueSource = 'field';
         const fieldList = logic.in[1]
           .map(el => el.var)
-          .filter(sf => fieldIsValid(field, operator, sf));
+          .filter(sf => inSubquery || fieldIsValid(field, operator, sf));
         value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
       } else {
-        if (fieldIsValid(field, operator) && logic.in[1].every(el => isJsonLogicListLiteral(el))) {
+        if (
+          (inSubquery || fieldIsValid(field, operator)) &&
+          logic.in[1].every(el => isJsonLogicListLiteral(el))
+        ) {
           value = listsAsArrays
             ? logic.in[1]
             : joinWith(
