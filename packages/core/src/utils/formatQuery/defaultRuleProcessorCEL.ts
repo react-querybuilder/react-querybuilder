@@ -79,6 +79,9 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
       subqueryDepth: subqueryDepth + 1,
     });
 
+    // Every subquery rule was omitted
+    if (!nestedArrayFilter) return '';
+
     switch (mode) {
       case 'all':
         return `${field}.all(${arrayElementAlias}, ${nestedArrayFilter})`;

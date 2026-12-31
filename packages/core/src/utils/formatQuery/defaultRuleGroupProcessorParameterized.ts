@@ -9,6 +9,7 @@ import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { isPojo } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "parameterized" and
@@ -32,6 +33,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     validationMap,
   } = options;
 
+  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
   const parameterized = format === 'parameterized';
   // oxlint-disable-next-line typescript/no-explicit-any
   const params: any[] = [];
@@ -85,6 +87,8 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
       },
       { processedParams: params }
     );
+
+    omissions.rule(rule, isPojo(processedRule) && processedRule.sql);
 
     if (!isPojo(processedRule)) {
       return '';
@@ -164,7 +168,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     }
 
     if (processedRules.length === 0) {
-      return fallbackExpression;
+      return omissions.group(rg) ? '' : fallbackExpression;
     }
 
     return `${rg.not ? 'NOT ' : ''}(${processedRules.join(isRuleGroupType(rg) ? ` ${rg.combinator} ` : ' ')})`;

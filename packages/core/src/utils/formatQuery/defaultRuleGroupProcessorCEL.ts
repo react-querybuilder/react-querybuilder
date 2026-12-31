@@ -2,7 +2,7 @@ import type { DefaultCombinatorName, RuleGroupProcessor, RuleGroupTypeAny } from
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
-import { normalizeCombinator } from './internalUtils';
+import { normalizeCombinator, trackOmissions } from './internalUtils';
 import { celCombinatorMap } from './utils';
 
 /**
@@ -22,6 +22,8 @@ export const defaultRuleGroupProcessorCEL: RuleGroupProcessor<string> = (ruleGro
     validateRule,
     validationMap,
   } = options;
+
+  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
@@ -80,6 +82,8 @@ export const defaultRuleGroupProcessorCEL: RuleGroupProcessor<string> = (ruleGro
         fieldData,
       });
 
+      omissions.rule(rule, processedRule);
+
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
@@ -95,6 +99,8 @@ export const defaultRuleGroupProcessorCEL: RuleGroupProcessor<string> = (ruleGro
         ? ` ${celCombinatorMap[normalizeCombinator(rg.combinator) as DefaultCombinatorName]} `
         : ' '
     );
+
+    if (!expression && omissions.group(rg)) return '';
 
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? '!' : ''}(`, ')'] : ['', ''];
 

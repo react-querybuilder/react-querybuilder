@@ -1,3 +1,4 @@
+import type { RuleGroupTypeAny, RuleType } from '../../types';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { getLikeWildcards, shouldRenderAsNumber } from './utils';
@@ -11,6 +12,32 @@ import { getLikeWildcards, shouldRenderAsNumber } from './utils';
  */
 export const normalizeCombinator = (combinator: string): string =>
   /^(?:and|or)$/i.test(combinator) ? lc(combinator) : combinator;
+
+/**
+ * Tracks match mode rules omitted by the rule processor (unsupported or invalid) and groups with
+ * nothing else in them. A fallback expression for such a group would match everything, e.g.
+ * `a OR (1 = 1)`, so it should be omitted too. Originally empty groups keep the fallback.
+ *
+ * @internal
+ */
+export const trackOmissions = (root: RuleGroupTypeAny, subqueryDepth?: number) => {
+  const omitted = new Set<unknown>();
+  return {
+    /** Records a rule processor's result */
+    rule: (rule: RuleType, result: unknown): void => {
+      if (!result && rule.match?.mode) omitted.add(rule);
+    },
+    /**
+     * Whether a group w/o processed rules should be omitted. The outermost group isn't, unless it's
+     * a subquery.
+     */
+    group: (rg: RuleGroupTypeAny, rules: readonly unknown[] = rg.rules): boolean => {
+      if ((rg === root && !subqueryDepth) || !rules.some(r => omitted.has(r))) return false;
+      omitted.add(rg);
+      return true;
+    },
+  };
+};
 
 // Integers, mixed numbers/fractions, and decimals w/ all-zero fractional digits (no separators)
 const exactIntegerRegex = /^([+-]?)\s*(?:(\d+)\s+)?(\d+)(?:\.0+|\s*\/\s*(\d+))?$/;

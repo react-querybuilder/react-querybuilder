@@ -91,15 +91,19 @@ export const defaultRuleProcessorDrizzle: RuleProcessor = (rule, _options): SQL 
       subqueryDepth: subqueryDepth + 1,
     });
 
+    const filter = nestedArrayFilter({}, drizzleOperators);
+    // Every subquery rule was omitted (or there are none)
+    if (!filter) return undefined;
+
     switch (mode) {
       case 'all':
-        return sql`(select count(*) from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${nestedArrayFilter({}, drizzleOperators)}) = array_length(${column}, 1)`;
+        return sql`(select count(*) from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${filter}) = array_length(${column}, 1)`;
 
       case 'none':
-        return sql`not exists (select 1 from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${nestedArrayFilter({}, drizzleOperators)})`;
+        return sql`not exists (select 1 from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${filter})`;
 
       case 'some':
-        return sql`exists (select 1 from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${nestedArrayFilter({}, drizzleOperators)})`;
+        return sql`exists (select 1 from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${filter})`;
 
       case 'atleast':
       case 'atmost':
@@ -107,8 +111,8 @@ export const defaultRuleProcessorDrizzle: RuleProcessor = (rule, _options): SQL 
         const op = mode === 'atleast' ? '>=' : mode === 'atmost' ? '<=' : '=';
 
         return threshold > 0 && threshold < 1
-          ? sql`(select count(*)::float / array_length(${column}, 1) from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${nestedArrayFilter({}, drizzleOperators)}) ${sql.raw(`${op} ${threshold}`)}`
-          : sql`(select count(*) from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${nestedArrayFilter({}, drizzleOperators)}) ${sql.raw(`${op} ${threshold}`)}`;
+          ? sql`(select count(*)::float / array_length(${column}, 1) from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${filter}) ${sql.raw(`${op} ${threshold}`)}`
+          : sql`(select count(*) from unnest(${column}) as ${sql.raw(arrayElementAlias)} where ${filter}) ${sql.raw(`${op} ${threshold}`)}`;
       }
     }
   }

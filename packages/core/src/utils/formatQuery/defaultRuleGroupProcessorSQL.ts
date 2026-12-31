@@ -2,6 +2,7 @@ import type { RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 
 /**
  * Default rule processor used by {@link formatQuery} for "sql" format.
@@ -20,6 +21,8 @@ export const defaultRuleGroupProcessorSQL: RuleGroupProcessor<string> = (ruleGro
     validateRule,
     validationMap,
   } = options;
+
+  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupTypeAny, outermostOrLonelyInGroup?: boolean): string => {
     if (
@@ -81,6 +84,8 @@ export const defaultRuleGroupProcessorSQL: RuleGroupProcessor<string> = (ruleGro
         fieldData,
       });
 
+      omissions.rule(rule, processedRule);
+
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
@@ -92,7 +97,7 @@ export const defaultRuleGroupProcessorSQL: RuleGroupProcessor<string> = (ruleGro
     }
 
     if (processedRules.length === 0) {
-      return fallbackExpression;
+      return omissions.group(rg) ? '' : fallbackExpression;
     }
 
     return `${rg.not ? 'NOT ' : ''}(${processedRules.join(isRuleGroupType(rg) ? ` ${rg.combinator} ` : ' ')})`;

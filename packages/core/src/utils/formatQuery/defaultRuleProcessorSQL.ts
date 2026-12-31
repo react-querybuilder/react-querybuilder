@@ -61,6 +61,9 @@ export const defaultRuleProcessorSQL: RuleProcessor = (rule, opts = {}) => {
       { ...(opts as FormatQueryFinalOptions), subqueryDepth: subqueryDepth + 1 }
     );
 
+    // Every subquery rule was omitted
+    if (!nestedArrayFilter) return '';
+
     switch (mode) {
       case 'all':
         return `(select count(*) from unnest(${ruleField}) as ${wrapFieldName(arrayElementAlias)} where ${nestedArrayFilter}) = array_length(${ruleField}, 1)`;

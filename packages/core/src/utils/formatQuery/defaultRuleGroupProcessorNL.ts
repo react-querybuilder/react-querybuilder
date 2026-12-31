@@ -4,6 +4,7 @@ import { isRuleGroup, isRuleGroupType, isRuleGroupTypeIC } from '../isRuleGroup'
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 import { getNLTranslataion } from './utils';
 
 /**
@@ -25,6 +26,8 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
     validateRule,
     validationMap,
   } = options;
+
+  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupTypeAny, outermostOrLonelyInGroup?: boolean): string => {
     if (
@@ -104,6 +107,8 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
         fieldData,
       });
 
+      omissions.rule(rule, processedRule);
+
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
@@ -115,7 +120,7 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
     }
 
     if (processedRules.length === 0) {
-      return fallbackExpression;
+      return omissions.group(rg, rg2.rules) ? '' : fallbackExpression;
     }
 
     const isXOR = lc(rg2.combinator ?? '') === 'xor';

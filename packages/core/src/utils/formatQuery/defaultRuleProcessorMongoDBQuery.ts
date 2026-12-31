@@ -69,6 +69,7 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
         ...(options as FormatQueryFinalOptions),
         // We have to override `ruleProcessor` in case original `format` is "mongodb"
         ruleProcessor: defaultRuleProcessorMongoDBQuery,
+        subqueryDepth: (options.subqueryDepth ?? 0) + 1,
         context: { ...options.context, avoidFieldsAsKeys: false },
       }
     );
@@ -80,9 +81,13 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
         ...(options as FormatQueryFinalOptions),
         // We have to override `ruleProcessor` in case original `format` is "mongodb"
         ruleProcessor: defaultRuleProcessorMongoDBQuery,
+        subqueryDepth: (options.subqueryDepth ?? 0) + 1,
         context: { ...options.context, avoidFieldsAsKeys: true, inExpressionContext: true },
       }
     );
+
+    // Every subquery rule was omitted
+    if (!subQueryNoAggCtx) return undefined;
 
     const filteredCount = {
       $size: {

@@ -70,8 +70,10 @@ export const defaultRuleProcessorSpEL: RuleProcessor = (
       transformQuery(rule.value as RuleGroupType, {
         ruleProcessor: r => ({ ...r, field: r.field || '#this' }),
       }),
-      opts as FormatQueryFinalOptions
+      { ...(opts as FormatQueryFinalOptions), subqueryDepth: (opts.subqueryDepth ?? 0) + 1 }
     );
+    // Every subquery rule was omitted
+    if (!nestedArrayFilter) return '';
 
     const totalCount = `${field}.size()`;
     const filteredCount = `${field}.?[${nestedArrayFilter}].size()`;

@@ -91,6 +91,9 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
       Object.assign(paramsNamed, nestedParams);
     }
 
+    // Every subquery rule was omitted
+    if (!nestedSQL) return finalize('');
+
     switch (mode) {
       case 'all':
         return finalize(

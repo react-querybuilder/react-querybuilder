@@ -2,7 +2,7 @@ import type { RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
-import { normalizeCombinator } from './internalUtils';
+import { normalizeCombinator, trackOmissions } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "jsonata" format.
@@ -24,6 +24,8 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
     validateRule,
     validationMap,
   } = options;
+
+  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
@@ -83,6 +85,8 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
         fieldData,
       });
 
+      omissions.rule(rule, processedRule);
+
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
@@ -96,6 +100,8 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
     const expression = processedRules.join(
       isRuleGroupType(rg) ? ` ${normalizeCombinator(rg.combinator)} ` : ' '
     );
+
+    if (!expression && omissions.group(rg)) return '';
 
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? '$not' : ''}(`, ')'] : ['', ''];
 
