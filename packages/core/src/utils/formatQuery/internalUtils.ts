@@ -90,6 +90,30 @@ export const getLikeEscapeClause = (
     : '';
 
 /**
+ * Whether numeric literal `a` is less than `b`. Digits are compared exactly, since converting to
+ * `number` could round them. Literals with very different exponents are compared as numbers, to
+ * avoid generating huge integers.
+ *
+ * @internal
+ */
+const isLiteralLess = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map(literal => {
+    const [mantissa, exponent = '0'] = literal.toLowerCase().split('e');
+    const [int, fraction = ''] = mantissa.split('.');
+    return { digits: int + fraction, exponent: Number(exponent) - fraction.length };
+  });
+  const shift = x.exponent - y.exponent;
+  if (!plainNumberRegex.test(a) || !plainNumberRegex.test(b) || Math.abs(shift) > 1000) {
+    return Number(a) < Number(b);
+  }
+  // Pad with zeros so both are integers at the same scale
+  return (
+    BigInt(x.digits + '0'.repeat(Math.max(shift, 0))) <
+    BigInt(y.digits + '0'.repeat(Math.max(-shift, 0)))
+  );
+};
+
+/**
  * Returns the first two values of a "between"/"notBetween" rule, swapped into ascending order
  * when both render as numbers and `preserveValueOrder` is falsy. Values are otherwise untouched.
  *
@@ -101,22 +125,18 @@ export const orderBetweenValues = (
 ): [unknown, unknown] => {
   const [first, second] = values;
   if (preserveValueOrder) return [first, second];
-  const toNum = (v: unknown): number | bigint => {
-    if (typeof v === 'number' || typeof v === 'bigint') return v;
-    if (!shouldRenderAsNumber(v, parseNumbers)) return Number.NaN;
-    const literal = toNumericLiteral(v);
-    // Only integers can be parsed as bigint without losing digits
-    return /^[+-]?\d+$/.test(`${literal}`)
-      ? parseNumber(literal, { parseNumbers: 'strict', bigIntOnOverflow: true })
-      : Number(literal);
-  };
-  const a = toNum(first);
-  const b = toNum(second);
-  // Parsing a fractional string may have rounded it, so round a bigint on the other side too.
-  // Otherwise, rounding could reverse bounds already in order.
-  const roundBoth =
-    typeof a !== typeof b && typeof (typeof a === 'number' ? first : second) === 'string';
-  const outOfOrder = roundBoth ? Number(b) < Number(a) : b < a;
+  const toComparable = (v: unknown): unknown =>
+    typeof v === 'number' || typeof v === 'bigint'
+      ? v
+      : shouldRenderAsNumber(v, parseNumbers)
+        ? toNumericLiteral(v)
+        : Number.NaN;
+  const a = toComparable(first);
+  const b = toComparable(second);
+  const outOfOrder =
+    typeof a === 'string' || typeof b === 'string'
+      ? isLiteralLess(`${b}`, `${a}`)
+      : (b as number | bigint) < (a as number | bigint);
   return outOfOrder ? [second, first] : [first, second];
 };
 
