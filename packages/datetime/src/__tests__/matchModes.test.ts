@@ -66,7 +66,7 @@ describe('match modes on date fields', () => {
       formatQuery(query, {
         format: 'natural_language',
         ruleProcessor: getDatetimeRuleProcessorNL(apiFns),
-        context,
+        context: { ...context, locales: 'en-US' },
       })
     ).toBe('(every item in f is after Wednesday, January 1, 2020)');
   });
