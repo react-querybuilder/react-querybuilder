@@ -1,11 +1,12 @@
 /* @vitest-environment node */
 
 import { describe, expect, it } from 'vitest';
-import type { RuleGroupType, RuleType } from '../../../types';
+import type { RuleGroupType, RuleProcessor, RuleType } from '../../../types';
 import { convertToIC } from '../../convertQuery';
 import { defaultRuleProcessorDrizzle } from '../defaultRuleProcessorDrizzle';
 import { defaultRuleProcessorElasticSearch } from '../defaultRuleProcessorElasticSearch';
 import { defaultRuleProcessorJsonLogic } from '../defaultRuleProcessorJsonLogic';
+import { defaultRuleProcessorParameterized } from '../defaultRuleProcessorParameterized';
 import { defaultRuleProcessorQdrant } from '../defaultRuleProcessorQdrant';
 import { formatQuery } from '../formatQuery';
 
@@ -177,6 +178,39 @@ describe('subqueryDepth', () => {
       }
     }
   );
+});
+
+describe('direct calls w/ undefined options', () => {
+  it('use defaults', () => {
+    const rule = matchRule([{ field: 'g', operator: '=', value: 'y' }]);
+    expect(
+      defaultRuleProcessorJsonLogic(rule, { ruleProcessor: undefined, fields: undefined })
+    ).toEqual({ some: [{ var: 'f' }, { '==': [{ var: 'g' }, 'y'] }] });
+  });
+});
+
+describe('wrapped getNextNamedParam', () => {
+  it('keeps manual and generated params distinct in subqueries', () => {
+    const rule = matchRule([
+      { field: 'x', operator: '=', value: 'b' },
+      { field: 'x', operator: '=', value: 'c' },
+    ]);
+    const ruleProcessor: RuleProcessor = (r, o, meta) =>
+      r.value === 'b'
+        ? { sql: '$elem_alias_1', params: { elem_alias_1: 'b' } }
+        : defaultRuleProcessorParameterized(
+            r,
+            { ...o, getNextNamedParam: f => o!.getNextNamedParam!(f) },
+            meta
+          );
+    expect(
+      formatQuery(group(rule), {
+        format: 'parameterized_named',
+        preset: 'postgresql',
+        ruleProcessor,
+      }).params
+    ).toEqual({ elem_alias_1: 'b', elem_alias_2: 'c' });
+  });
 });
 
 describe('drizzle subqueries', () => {

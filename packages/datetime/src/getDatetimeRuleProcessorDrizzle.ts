@@ -10,12 +10,16 @@ import {
   toCalendarDate,
 } from './utils';
 
+// Time or offset after the date
+const hasTime = /-\d{1,2}(?:t|\s*z|\s+\d|\+)/i;
+
 /**
  * Generates a rule processor with date/time features for use by
  * {@link @react-querybuilder/core!formatQuery formatQuery} with the "drizzle" format.
  * Relative values are materialized and all date/time values are converted to `Date`
  * objects (Drizzle column operators compare against native `Date` values), except in subqueries,
- * where they are ISO 8601 strings.
+ * where they are strings: date-only strings as is, date/times as
+ * ISO 8601 in UTC.
  */
 export const getDatetimeRuleProcessorDrizzle =
   (apiFns: RQBDateTimeLibraryAPI): RuleProcessor =>
@@ -36,7 +40,11 @@ export const getDatetimeRuleProcessorDrizzle =
       const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), opts);
       const dateOnly = isDateOnlyDatatype(opts.fieldData?.datatype);
       const toDriverValue = (v: unknown) =>
-        dateOnly ? toCalendarDate(apiFns, v) : v instanceof Date ? apiFns.toISOString(v) : v;
+        dateOnly
+          ? toCalendarDate(apiFns, v)
+          : v instanceof Date || (typeof v === 'string' && hasTime.test(v) && apiFns.isValid(v))
+            ? apiFns.toISOString(v)
+            : v;
       return defaultRuleProcessorDrizzle(
         {
           ...rule,

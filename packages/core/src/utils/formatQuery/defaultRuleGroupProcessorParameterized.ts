@@ -16,8 +16,10 @@ interface NamedParams {
   usedParamNames: Set<string>;
 }
 
-// Keyed by `getNextNamedParam`, so subqueries share names w/ the outer query
-const namedParams = new WeakMap<(field: string) => string, NamedParams>();
+// Rule processor option, so subqueries share names w/ the outer query (even if a custom processor
+// wraps `getNextNamedParam`)
+const namedParams = Symbol('namedParams');
+type NamedParamsOptions = ValueProcessorOptions & { [namedParams]?: NamedParams };
 
 /**
  * Rule group processor used by {@link formatQuery} for "parameterized" and
@@ -49,12 +51,13 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
   const paramsNamed: Record<string, any> = {};
   // Set for subqueries, which continue the outer query's params
   const outerParams = Array.isArray(meta?.processedParams) ? meta.processedParams : [];
-  const { getNextNamedParam: outerGetNextNamedParam } = options as ValueProcessorOptions;
-  const { fieldParams, usedParamNames } = (outerGetNextNamedParam &&
-    namedParams.get(outerGetNextNamedParam)) ?? {
+  const { getNextNamedParam: outerGetNextNamedParam, [namedParams]: outerNamedParams } =
+    options as NamedParamsOptions;
+  const sharedParams = outerNamedParams ?? {
     fieldParams: new Map<string, Set<string>>(),
     usedParamNames: new Set<string>(),
   };
+  const { fieldParams, usedParamNames } = sharedParams;
 
   // Non-word chars (e.g. `.` in `t.a`) are invalid in named params; replace w/ `_` and skip
   // names already taken (e.g. by field `t_a`)
@@ -71,7 +74,6 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     return nextNamedParam;
   };
   const getNextNamedParam = outerGetNextNamedParam ?? generateNamedParam;
-  namedParams.set(getNextNamedParam, { fieldParams, usedParamNames });
 
   const processRule = (rule: RuleType) => {
     const [validationResult, fieldValidator] = validateRule(rule);
@@ -100,7 +102,8 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
         getNextNamedParam,
         fieldParamNames,
         fieldData,
-      },
+        [namedParams]: sharedParams,
+      } as NamedParamsOptions,
       { processedParams: outerParams.length > 0 ? [...outerParams, ...params] : params }
     );
 

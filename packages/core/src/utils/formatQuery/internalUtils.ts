@@ -128,7 +128,7 @@ export const scopeSubquery = (
   defaults: Partial<FormatQueryFinalOptions>,
   scopeRule: (r: RuleType) => RuleType = r => r
 ): [RuleGroupType, FormatQueryFinalOptions] => {
-  const options: FormatQueryFinalOptions = {
+  const allDefaults = {
     fallbackExpression: '(1 = 1)',
     fields: [],
     getParseNumberBoolean: () => opts.parseNumbers,
@@ -140,9 +140,16 @@ export const scopeSubquery = (
       getFieldData(r, options.fields)?.validator,
     ],
     ...defaults,
+  } as Partial<FormatQueryFinalOptions>;
+  const options = {
+    ...allDefaults,
     ...(opts as Partial<FormatQueryFinalOptions>),
     subqueryDepth: (opts.subqueryDepth ?? 0) + 1,
   } as FormatQueryFinalOptions;
+  // Explicitly `undefined` options don't override defaults
+  for (const [k, v] of Object.entries(allDefaults)) {
+    (options as unknown as Record<string, unknown>)[k] ??= v;
+  }
   const { placeholderFieldName, placeholderOperatorName, placeholderValueName } = options;
 
   const parent = (opts as ScopedOptions)[subqueryRuleInfo] ?? subqueryRules.get(rule);

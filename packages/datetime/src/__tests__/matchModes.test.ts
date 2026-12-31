@@ -25,6 +25,7 @@ import { getDatetimeRuleProcessorMongoDBQuery } from '../getDatetimeRuleProcesso
 import { getDatetimeRuleProcessorNL } from '../getDatetimeRuleProcessorNL';
 import { getDatetimeRuleProcessorQdrant } from '../getDatetimeRuleProcessorQdrant';
 import { getDatetimeRuleProcessorSQL } from '../getDatetimeRuleProcessorSQL';
+import { rqbDateTimeLibraryAPI as dayjsApi } from '../rqbDateTimeLibraryAPI.dayjs';
 import { rqbDateTimeLibraryAPI as apiFns } from '../rqbDateTimeLibraryAPI.jsdate';
 import { processIsDateField } from '../utils';
 
@@ -207,7 +208,10 @@ describe('`isDateField` conditions in subqueries', () => {
     ['date', 'between', '2021-01-02,2021-01-01', ['2021-01-01', '2021-01-02']],
     ['date', '=', 'invalid', ['invalid']],
     ['timestamp', '=', '2021-01-01', ['2021-01-01']],
-    ['timestamp', '>', '2021-01-01T12:00', ['2021-01-01T12:00']],
+    ['timestamp', '>', '2021-01-01T12:00', [new Date(2021, 0, 1, 12).toISOString()]],
+    ['timestamp', '=', '2021-01-01 12:00+09:00', ['2021-01-01T03:00:00.000Z']],
+    ['timestamp', 'in', '2021-01-01T12:00Z,invalid', ['2021-01-01T12:00:00.000Z', 'invalid']],
+    ['timestamp', '=', '2021-13-01T12:00', ['2021-13-01T12:00']],
     ['timestamp', '=', new Date(0), ['1970-01-01T00:00:00.000Z']],
     ['timestamp', 'in', [new Date(0), '2021-01-01'], ['1970-01-01T00:00:00.000Z', '2021-01-01']],
   ])('produce strings (drizzle, %s, %s, %o)', (datatype, operator, value, params) => {
@@ -224,6 +228,25 @@ describe('`isDateField` conditions in subqueries', () => {
     const sql = where(table, getOperators()) as SQL;
     expect(new PgDialect().sqlToQuery(sql).params).toEqual(params);
   });
+
+  it.each(['2021-01-01T9:30', '2021-01-01  10:00', '2021-01-01Z'])(
+    'convert other date/time strings (drizzle, dayjs, %o)',
+    value => {
+      const table = pgTable('t', { f: date('f').array() });
+      const where = formatQuery(
+        { combinator: 'and', rules: [some('f', { field: '', operator: '=', value })] },
+        {
+          format: 'drizzle',
+          preset: 'postgresql',
+          fields: [{ ...f, datatype: 'timestamp' }],
+          ruleProcessor: getDatetimeRuleProcessorDrizzle(dayjsApi),
+        }
+      );
+      const sql = where(table, getOperators()) as SQL;
+      expect(new PgDialect().sqlToQuery(sql).params).toEqual([dayjsApi.toISOString(value)]);
+      expect(dayjsApi.toISOString(value)).not.toBe(value);
+    }
+  );
 
   it("don't repeat the label of the array (natural_language)", () => {
     expect(
