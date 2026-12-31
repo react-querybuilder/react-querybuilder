@@ -253,42 +253,33 @@ describe('bigint', () => {
   const bigNeg = -9007199254740993n;
   const bigNegNext = -9007199254740992n;
   const bigHuge = 10n ** 400n;
+  const collectLeaves = (v: unknown): unknown[] =>
+    Array.isArray(v)
+      ? v.flatMap(collectLeaves)
+      : v && typeof v === 'object'
+        ? Object.values(v).flatMap(collectLeaves)
+        : [v];
 
-  it('preserves bigint values and strict types across all operators and parseNumbers modes', () => {
+  it('preserves bigint values and strict types across operators and parseNumbers modes', () => {
+    const cases: [string, unknown, Record<string, unknown>][] = [
+      ['=', bigPos, { id: bigPos }],
+      ['=', 0n, { id: 0n }],
+      ['!=', bigNeg, { id: { not: bigNeg } }],
+      ['<', bigPos, { id: { lt: bigPos } }],
+      ['<=', bigNeg, { id: { lte: bigNeg } }],
+      ['>', 42n, { id: { gt: 42n } }],
+      ['>=', bigHuge, { id: { gte: bigHuge } }],
+      ['in', [bigPos, bigNeg, 0n], { id: { in: [bigPos, bigNeg, 0n] } }],
+      ['notIn', [42n, bigHuge], { id: { notIn: [42n, bigHuge] } }],
+      ['between', [bigNeg, bigPos], { id: { gte: bigNeg, lte: bigPos } }],
+      ['notBetween', [0n, bigPos], { OR: [{ id: { lt: 0n } }, { id: { gt: bigPos } }] }],
+    ];
     const query: RuleGroupType = {
       combinator: 'and',
-      rules: [
-        { field: 'id', operator: '=', value: bigPos },
-        { field: 'id', operator: '=', value: 0n },
-        { field: 'id', operator: '!=', value: bigNeg },
-        { field: 'id', operator: '<', value: bigPos },
-        { field: 'id', operator: '<=', value: bigNeg },
-        { field: 'id', operator: '>', value: 42n },
-        { field: 'id', operator: '>=', value: bigHuge },
-        { field: 'id', operator: 'in', value: [bigPos, bigNeg, 0n] },
-        { field: 'id', operator: 'notIn', value: [42n, bigHuge] },
-        { field: 'id', operator: 'between', value: [bigNeg, bigPos] },
-        { field: 'id', operator: 'notBetween', value: [0n, bigPos] },
-      ],
+      rules: cases.map(([operator, value]) => ({ field: 'id', operator, value })),
     };
-
-    const expected = {
-      AND: [
-        { id: bigPos },
-        { id: 0n },
-        { id: { not: bigNeg } },
-        { id: { lt: bigPos } },
-        { id: { lte: bigNeg } },
-        { id: { gt: 42n } },
-        { id: { gte: bigHuge } },
-        { id: { in: [bigPos, bigNeg, 0n] } },
-        { id: { notIn: [42n, bigHuge] } },
-        { id: { gte: bigNeg, lte: bigPos } },
-        { OR: [{ id: { lt: 0n } }, { id: { gt: bigPos } }] },
-      ],
-    };
-
-    for (const opts of [
+    const expected = { AND: cases.map(([, , exp]) => exp) };
+    const parseModes: FormatQueryOptions[] = [
       {},
       { parseNumbers: false },
       { parseNumbers: true },
@@ -300,133 +291,35 @@ describe('bigint', () => {
       { parseNumbers: 'strict-limited', fields: [{ name: 'id', label: 'ID', inputType: 'text' }] },
       { parseNumbers: 'enhanced' },
       { parseNumbers: 'native' },
-    ] as FormatQueryOptions[]) {
+    ];
+
+    for (const opts of parseModes) {
       const result = formatQuery(query, { ...opts, format: 'prisma' });
       expect(result).toStrictEqual(expected);
-      expect(typeof result.AND[0].id).toBe('bigint');
-      expect(result.AND[0].id).toBe(bigPos);
-      expect(typeof result.AND[1].id).toBe('bigint');
-      expect(typeof result.AND[2].id.not).toBe('bigint');
-      expect(typeof result.AND[3].id.lt).toBe('bigint');
-      expect(typeof result.AND[4].id.lte).toBe('bigint');
-      expect(typeof result.AND[5].id.gt).toBe('bigint');
-      expect(typeof result.AND[6].id.gte).toBe('bigint');
-      expect(result.AND[7].id.in.map((v: unknown) => typeof v)).toEqual([
-        'bigint',
-        'bigint',
-        'bigint',
-      ]);
-      expect(result.AND[8].id.notIn.map((v: unknown) => typeof v)).toEqual(['bigint', 'bigint']);
-      expect(typeof result.AND[9].id.gte).toBe('bigint');
-      expect(typeof result.AND[9].id.lte).toBe('bigint');
-      expect(typeof result.AND[10].OR[0].id.lt).toBe('bigint');
-      expect(typeof result.AND[10].OR[1].id.gt).toBe('bigint');
+      expect(collectLeaves(result).every(v => typeof v === 'bigint')).toBe(true);
     }
   });
 
-  it('preserves mixed lists with bigint, negative, number, string, and null values', () => {
+  it('preserves mixed lists, negated groups, and independent combinators', () => {
     const mixed = [bigPos, bigNeg, 0n, 42, '42', 'abc', null];
-    const query: RuleGroupType = {
-      combinator: 'and',
-      rules: [
-        { field: 'id', operator: 'in', value: mixed },
-        { field: 'id', operator: 'notIn', value: mixed },
-      ],
-    };
-
-    const unparsedTypes = ['bigint', 'bigint', 'bigint', 'number', 'string', 'string', 'object'];
-    for (const opts of [{}, { parseNumbers: false }] as FormatQueryOptions[]) {
-      const res = formatQuery(query, { ...opts, format: 'prisma' });
-      expect(res).toStrictEqual({ AND: [{ id: { in: mixed } }, { id: { notIn: mixed } }] });
-      expect(res.AND[0].id.in.map((v: unknown) => typeof v)).toEqual(unparsedTypes);
-      expect(res.AND[1].id.notIn.map((v: unknown) => typeof v)).toEqual(unparsedTypes);
+    const parsedMixed = [bigPos, bigNeg, 0n, 42, 42, 'abc', null];
+    const listModes: [FormatQueryOptions, unknown[]][] = [
+      [{}, mixed],
+      [{ parseNumbers: false }, mixed],
+      [{ parseNumbers: true }, parsedMixed],
+    ];
+    for (const op of ['in', 'notIn'] as const) {
+      const q: RuleGroupType = {
+        combinator: 'and',
+        rules: [{ field: 'id', operator: op, value: mixed }],
+      };
+      for (const [opts, expectedVals] of listModes) {
+        const res = formatQuery(q, { ...opts, format: 'prisma' });
+        expect(res).toStrictEqual({ id: { [op]: expectedVals } });
+        expect(res.id[op].map((v: unknown) => typeof v)).toEqual(expectedVals.map(v => typeof v));
+      }
     }
 
-    const parsed = formatQuery(query, { format: 'prisma', parseNumbers: true });
-    const expectedParsed = [bigPos, bigNeg, 0n, 42, 42, 'abc', null];
-    const parsedTypes = ['bigint', 'bigint', 'bigint', 'number', 'number', 'string', 'object'];
-    expect(parsed).toStrictEqual({
-      AND: [{ id: { in: expectedParsed } }, { id: { notIn: expectedParsed } }],
-    });
-    expect(parsed.AND[0].id.in.map((v: unknown) => typeof v)).toEqual(parsedTypes);
-    expect(parsed.AND[1].id.notIn.map((v: unknown) => typeof v)).toEqual(parsedTypes);
-  });
-
-  it('does not alter null, numeric string, field ref, or reversed range semantics', () => {
-    const nullAndStringQuery: RuleGroupType = {
-      combinator: 'and',
-      rules: [
-        { field: 'id', operator: '=', value: null },
-        { field: 'id', operator: '!=', value: null },
-        { field: 'id', operator: 'null', value: '' },
-        { field: 'id', operator: 'notNull', value: '' },
-        { field: 'id', operator: '=', value: '9007199254740993' },
-        { field: 'id', operator: '=', value: '42' },
-        { field: 'id', operator: 'in', value: ['9007199254740993', '42'] },
-        { field: 'id', operator: '=', value: 'otherId', valueSource: 'field' },
-      ],
-    };
-
-    const unparsed = formatQuery(nullAndStringQuery, 'prisma');
-    expect(unparsed).toStrictEqual({
-      AND: [
-        { id: null },
-        { id: { not: null } },
-        { id: null },
-        { id: { not: null } },
-        { id: '9007199254740993' },
-        { id: '42' },
-        { id: { in: ['9007199254740993', '42'] } },
-      ],
-    });
-    expect(typeof unparsed.AND[4].id).toBe('string');
-
-    const parsed = formatQuery(nullAndStringQuery, { format: 'prisma', parseNumbers: true });
-    expect(parsed).toStrictEqual({
-      AND: [
-        { id: null },
-        { id: { not: null } },
-        { id: null },
-        { id: { not: null } },
-        { id: 9007199254740992 },
-        { id: 42 },
-        { id: { in: [9007199254740992, 42] } },
-      ],
-    });
-    expect(typeof parsed.AND[4].id).toBe('number');
-    expect(typeof parsed.AND[5].id).toBe('number');
-
-    const reversedRanges: RuleGroupType = {
-      combinator: 'and',
-      rules: [
-        { field: 'id', operator: 'between', value: [bigPos, bigPosPrev] },
-        { field: 'id', operator: 'notBetween', value: [bigNegNext, bigNeg] },
-      ],
-    };
-
-    expect(formatQuery(reversedRanges, 'prisma')).toStrictEqual({
-      AND: [
-        { id: { gte: bigPosPrev, lte: bigPos } },
-        { OR: [{ id: { lt: bigNeg } }, { id: { gt: bigNegNext } }] },
-      ],
-    });
-    expect(
-      formatQuery(reversedRanges, { format: 'prisma', preserveValueOrder: true })
-    ).toStrictEqual({
-      AND: [
-        { id: { gte: bigPos, lte: bigPosPrev } },
-        { OR: [{ id: { lt: bigNegNext } }, { id: { gt: bigNeg } }] },
-      ],
-    });
-    expect(formatQuery(reversedRanges, { format: 'prisma', parseNumbers: false })).toStrictEqual({
-      AND: [
-        { id: { gte: bigPos, lte: bigPosPrev } },
-        { OR: [{ id: { lt: bigNegNext } }, { id: { gt: bigNeg } }] },
-      ],
-    });
-  });
-
-  it('preserves bigint values in negated groups and independent combinators', () => {
     expect(
       formatQuery(
         { not: true, combinator: 'and', rules: [{ field: 'id', operator: '=', value: bigPos }] },
@@ -445,5 +338,61 @@ describe('bigint', () => {
         'prisma'
       )
     ).toStrictEqual({ OR: [{ id: bigPos }, { id: { in: [bigNeg, 0n] } }] });
+  });
+
+  it('preserves null, numeric string, field ref, and reversed range semantics', () => {
+    const controlCases: [string, unknown, unknown, unknown, 'field'?][] = [
+      ['=', null, { id: null }, { id: null }],
+      ['!=', null, { id: { not: null } }, { id: { not: null } }],
+      ['null', '', { id: null }, { id: null }],
+      ['notNull', '', { id: { not: null } }, { id: { not: null } }],
+      // Current behavior: numeric strings parse to lossy JS numbers; '0/0' stays string
+      ['=', '9007199254740993', { id: '9007199254740993' }, { id: 9007199254740992 }],
+      ['=', '42', { id: '42' }, { id: 42 }],
+      ['=', '0/0', { id: '0/0' }, { id: '0/0' }],
+      [
+        'in',
+        ['9007199254740993', '42', '0/0'],
+        { id: { in: ['9007199254740993', '42', '0/0'] } },
+        { id: { in: [9007199254740992, 42, '0/0'] } },
+      ],
+      ['=', 'otherId', {}, {}, 'field'],
+    ];
+    for (const [operator, value, unparsed, parsed, valueSource] of controlCases) {
+      const q: RuleGroupType = {
+        combinator: 'and',
+        rules: [{ field: 'id', operator, value, valueSource }],
+      };
+      expect(formatQuery(q, 'prisma')).toStrictEqual(unparsed);
+      expect(formatQuery(q, { format: 'prisma', parseNumbers: true })).toStrictEqual(parsed);
+    }
+
+    const reversed: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        { field: 'id', operator: 'between', value: [bigPos, bigPosPrev] },
+        { field: 'id', operator: 'notBetween', value: [bigNegNext, bigNeg] },
+      ],
+    };
+    const swapped = {
+      AND: [
+        { id: { gte: bigPosPrev, lte: bigPos } },
+        { OR: [{ id: { lt: bigNeg } }, { id: { gt: bigNegNext } }] },
+      ],
+    };
+    const unswapped = {
+      AND: [
+        { id: { gte: bigPos, lte: bigPosPrev } },
+        { OR: [{ id: { lt: bigNegNext } }, { id: { gt: bigNeg } }] },
+      ],
+    };
+    const rangeModes: [FormatQueryOptions, Record<string, unknown>][] = [
+      [{}, swapped],
+      [{ preserveValueOrder: true }, unswapped],
+      [{ parseNumbers: false }, unswapped],
+    ];
+    for (const [opts, expected] of rangeModes) {
+      expect(formatQuery(reversed, { ...opts, format: 'prisma' })).toStrictEqual(expected);
+    }
   });
 });

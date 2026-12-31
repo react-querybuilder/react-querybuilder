@@ -10,10 +10,12 @@ import {
   shouldRenderAsNumber,
 } from './utils';
 
-const processNumber = <T>(value: unknown, fallback: T, parseNumbers?: ParseNumbersPropConfig) =>
-  shouldRenderAsNumber(value, !!parseNumbers)
-    ? parseNumber(value, { parseNumbers: !!parseNumbers })
+const processNumber = <T>(value: unknown, fallback: T, parseNumbers?: ParseNumbersPropConfig) => {
+  if (typeof value === 'bigint') return value;
+  return shouldRenderAsNumber(value, !!parseNumbers)
+    ? Number(parseNumber(value, { parseNumbers: !!parseNumbers }))
     : fallback;
+};
 
 /**
  * Default rule processor used by {@link formatQuery} for "prisma" format.
