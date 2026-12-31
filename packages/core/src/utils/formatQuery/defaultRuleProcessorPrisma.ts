@@ -2,6 +2,7 @@ import type { ParseNumbersPropConfig, RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { toStringOperand } from './internalUtils';
 import {
   isValidValue,
   prismaOperators,
@@ -10,10 +11,16 @@ import {
   shouldRenderAsNumber,
 } from './utils';
 
+// Prisma rejects `bigint`s for `Int` fields, but `number`s can't hold unsafe integers
+const toSafeNumber = (value: unknown) =>
+  typeof value === 'bigint' && Number.isSafeInteger(Number(value)) ? Number(value) : value;
+
 const processNumber = <T>(value: unknown, fallback: T, parseNumbers?: ParseNumbersPropConfig) =>
-  shouldRenderAsNumber(value, !!parseNumbers || typeof value === 'bigint')
-    ? Number(parseNumber(value, { parseNumbers: !!parseNumbers }))
-    : fallback;
+  typeof value === 'bigint'
+    ? toSafeNumber(value)
+    : shouldRenderAsNumber(value, !!parseNumbers)
+      ? Number(parseNumber(value, { parseNumbers: !!parseNumbers }))
+      : fallback;
 
 /**
  * Default rule processor used by {@link formatQuery} for "prisma" format.
@@ -51,22 +58,22 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
     }
 
     case 'contains':
-      return { [field]: { contains: value } };
+      return { [field]: { contains: toStringOperand(value) } };
 
     case 'beginswith':
-      return { [field]: { startsWith: value } };
+      return { [field]: { startsWith: toStringOperand(value) } };
 
     case 'endswith':
-      return { [field]: { endsWith: value } };
+      return { [field]: { endsWith: toStringOperand(value) } };
 
     case 'doesnotcontain':
-      return { NOT: { [field]: { contains: value } } };
+      return { NOT: { [field]: { contains: toStringOperand(value) } } };
 
     case 'doesnotbeginwith':
-      return { NOT: { [field]: { startsWith: value } } };
+      return { NOT: { [field]: { startsWith: toStringOperand(value) } } };
 
     case 'doesnotendwith':
-      return { NOT: { [field]: { endsWith: value } } };
+      return { NOT: { [field]: { endsWith: toStringOperand(value) } } };
 
     case 'null':
       return { [field]: null };
@@ -94,7 +101,7 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
         isValidValue(valueAsArray[0]) &&
         isValidValue(valueAsArray[1])
       ) {
-        const [first, second] = valueAsArray;
+        const [first, second] = valueAsArray.map(v => toSafeNumber(v));
         // For backwards compatibility, default to parsing numbers for between operators
         // unless parseNumbers is explicitly set to false
         const shouldParseNumbers = !(parseNumbers === false);

@@ -233,6 +233,8 @@ Generate objects for Prisma ORM `where` properties using the "prisma" format:
 
 > _Note: This format does not support field-to-field comparisons, so rules with `valueSource: "field"` will always be invalid._
 
+For the "contains", "beginsWith", and "endsWith" operators and their negations, numbers, booleans, and `bigint`s are converted to strings, and arrays containing only strings, numbers, booleans, and `bigint`s are joined with commas. Other values are passed through, including objects (like [field references](https://www.prisma.io/docs/orm/reference/prisma-client-reference#compare-columns-in-the-same-table)) and arrays containing `null`, `undefined`, objects, or arrays.
+
 ```ts
 const where = formatQuery(query, 'prisma');
 
@@ -241,6 +243,8 @@ console.log(where);
 
 const users = await prisma.users.findMany({ where });
 ```
+
+`bigint` values within the safe range of the `number` type are converted to `number`s, which Prisma accepts for both `Int` and `BigInt` fields. Those outside it remain `bigint`s to avoid losing precision. `JSON.stringify` throws an error if the object contains one, so use `stringifyWithBigInts` if necessary.
 
 #### Drizzle ORM
 
@@ -459,7 +463,7 @@ Output (JSON object):
 { "$and": [{ "firstName": "Steve" }, { "lastName": "Vai" }] }
 ```
 
-`bigint` values outside the safe range of the `number` type are kept as `bigint`s, which the MongoDB driver sends as 64-bit integers. Those within the safe range, or too large for a 64-bit integer, are converted to `number`.
+`bigint` values outside the safe range of the `number` type are kept as `bigint`s, which the MongoDB driver sends as 64-bit integers. Those within the safe range, or too large for a 64-bit integer, are converted to `number`. The `@react-querybuilder/expr` rule processor does the same with `bigint`s in expressions.
 
 `JSON.stringify` throws an error if the query object contains a `bigint`. To write them as JSON numbers with all of their digits (as the "mongodb" format does), use `stringifyWithBigInts`:
 
@@ -532,6 +536,8 @@ Generate objects for JsonLogic `apply` function (see https://jsonlogic.com/):
 ```ts
 formatQuery(query, 'jsonlogic');
 ```
+
+For the "contains", "beginsWith", and "endsWith" operators and their negations, arrays containing only strings, numbers, booleans, and `bigint`s are joined with commas. Arrays containing `null`, `undefined`, objects, or arrays are not joined, except with `valueSource: "field"`, where the value is always converted to a string. With `parseNumbers`, a single-element array is parsed like its element would be as a string (e.g. `['12']` is exported as `12`).
 
 Output (JSON object):
 
@@ -894,7 +900,7 @@ Output (string):
 ?firstName = "Steve" && ?lastName = "Vai"
 ```
 
-String values are quoted unless the entire value is a variable (`?age`), an IRI in angle brackets (`<http://example.org/item>`), or a prefixed name (`ex:item`).
+String values are quoted unless the entire value is a variable (`?age`), an IRI in angle brackets (`<http://example.org/item>`), or a prefixed name (`ex:item`). String functions like `CONTAINS` only accept strings, so only variables are unquoted for the "contains", "beginsWith", and "endsWith" operators and their negations.
 
 ### Gremlin
 
@@ -1178,6 +1184,8 @@ Pass an object as the second argument for fine-grained output control:
 ### Parse numbers
 
 Render values as numbers instead of quoted strings using `parseNumbers: true`. See [Number parsing](./misc#number-parsing) for details.
+
+The "cypher", "gql", "gremlin", and "sparql" formats always quote values for the "contains", "beginsWith", and "endsWith" operators and their negations, since those operators only work with strings.
 
 Numeric strings that aren't plain number literals, like those with separators or fractions, are exported as the parsed number:
 

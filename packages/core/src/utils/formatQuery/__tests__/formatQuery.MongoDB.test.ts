@@ -18,7 +18,7 @@ import {
   queryWithMatchModes,
   testQueryDQ,
 } from '../formatQueryTestUtils';
-import { defaultMongoDBValueProcessor, stringifyWithBigInts } from '../index';
+import { defaultMongoDBValueProcessor, stringifyFinite, stringifyWithBigInts } from '../index';
 
 // `$regexMatch` w/ non-string input guard (`avoidFieldsAsKeys`)
 const guardedRegexMatch = (f: string, regex: unknown, neg = false) => {
@@ -923,4 +923,19 @@ it('stringifyWithBigInts only evaluates getters and toJSON once', () => {
   };
   expect(stringifyWithBigInts(value)).toBe('{"n":1,"g":"ok","j":"ok"}');
   expect(calls).toEqual({ get: 1, toJSON: 1 });
+});
+
+// Like Mongoose subdocuments: internal cycles removed by `toJSON`
+it('checks for non-finite values after `toJSON`', () => {
+  const cyclic = (a: unknown) => {
+    const v: Record<string, unknown> = { toJSON: () => ({ a }) };
+    v.parent = v;
+    return v;
+  };
+  const run = (value: unknown) =>
+    formatQuery({ combinator: 'and', rules: [{ field: 'f', operator: '=', value }] }, 'mongodb');
+  expect(run(cyclic(1))).toBe('{"f":{"a":1}}');
+  expect(run(cyclic(Number.NaN))).toBe('{"$and":[{"$expr":true}]}');
+  expect(stringifyFinite({ toJSON: () => Number.POSITIVE_INFINITY })).toBe('');
+  expect(stringifyFinite({ a: new Number(Number.NaN) })).toBe('');
 });

@@ -226,6 +226,14 @@ const stringifiedNonStrings: LossyEntry = [
   'String-match operators stringify other types',
   cases(['contains'], Object.keys(nonStrings)),
 ];
+// Graph formats keep `null`/`undefined` unquoted
+const quotedNonStrings: LossyEntry = [
+  'String-match operator values are always quoted',
+  cases(
+    ['contains'],
+    Object.keys(nonStrings).filter(k => !nullish.includes(k))
+  ),
+];
 const skippedLists: LossyEntry = [
   'Rules with an empty list are skipped by the formatter or parser',
   cases(operatorsOfKind('list'), ['empty list']),
@@ -259,6 +267,7 @@ const matchModesIgnored: LossyEntry = [
 ];
 
 const cypherLossy: LossyEntry[] = [
+  quotedNonStrings,
   skippedLists,
   skippedRanges,
   sortedBounds,
@@ -267,7 +276,7 @@ const cypherLossy: LossyEntry[] = [
   ['`undefined` is exported as `null`', cases([...comparisons, 'contains'], ['undefined'])],
   [
     'Non-finite numbers are exported as identifiers, which the parser imports as strings or rejects',
-    cases([...comparisons, 'contains'], nonFinite),
+    cases(comparisons, nonFinite),
   ],
 ];
 
@@ -385,6 +394,7 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
   cypher: cypherLossy,
   gql: cypherLossy,
   sparql: [
+    quotedNonStrings,
     skippedLists,
     skippedRanges,
     sortedBounds,
@@ -396,13 +406,14 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     ],
   ],
   gremlin: [
+    quotedNonStrings,
     skippedLists,
     skippedRanges,
     sortedBounds,
     parametersAsLiterals,
     matchModesIgnored,
     ['`undefined` is exported as `null`', cases([...comparisons, 'contains'], ['undefined'])],
-    ['The parser ignores `NaN`', cases([...comparisons, 'contains'], ['NaN'])],
+    ['The parser ignores `NaN`', cases(comparisons, ['NaN'])],
   ],
 };
 

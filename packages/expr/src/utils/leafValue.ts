@@ -1,4 +1,4 @@
-import { parseNumber, shouldRenderAsNumber } from '@react-querybuilder/core';
+import { isInt64Only, parseNumber, shouldRenderAsNumber } from '@react-querybuilder/core';
 import type { ExpressionNode } from '../types';
 
 type ValueNode = Extract<ExpressionNode, { kind: 'value' }>;
@@ -21,3 +21,11 @@ export const coerceLeafValue = (node: ValueNode, parseNumbers?: boolean): unknow
     ? parseNumber(node.value, { parseNumbers: pn })
     : node.value;
 };
+
+/** Converts `bigint`s to `number`s like the core "mongodb_query" processor, incl. in arrays */
+export const toMongoNumber = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(v => toMongoNumber(v))
+    : typeof value === 'bigint' && !isInt64Only(value)
+      ? Number(value)
+      : value;

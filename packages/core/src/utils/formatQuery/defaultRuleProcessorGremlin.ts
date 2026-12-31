@@ -41,6 +41,11 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
     if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
+  // For string operators, which don't work with numbers etc.
+  const fmtStr = (v: unknown): string =>
+    valueIsField || v === null || v === undefined
+      ? fmtVal(v)
+      : `'${escapeSingleQuotes(v, escapeQuotes)}'`;
 
   switch (operatorTL) {
     case '=':
@@ -57,17 +62,17 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
     case '>=':
       return `.has('${prop}', gte(${fmtVal(value)}))`;
     case 'contains':
-      return `.has('${prop}', containing(${fmtVal(value)}))`;
+      return `.has('${prop}', containing(${fmtStr(value)}))`;
     case 'doesnotcontain':
-      return `.has('${prop}', notContaining(${fmtVal(value)}))`;
+      return `.has('${prop}', notContaining(${fmtStr(value)}))`;
     case 'beginswith':
-      return `.has('${prop}', startingWith(${fmtVal(value)}))`;
+      return `.has('${prop}', startingWith(${fmtStr(value)}))`;
     case 'doesnotbeginwith':
-      return `.has('${prop}', notStartingWith(${fmtVal(value)}))`;
+      return `.has('${prop}', notStartingWith(${fmtStr(value)}))`;
     case 'endswith':
-      return `.has('${prop}', endingWith(${fmtVal(value)}))`;
+      return `.has('${prop}', endingWith(${fmtStr(value)}))`;
     case 'doesnotendwith':
-      return `.has('${prop}', notEndingWith(${fmtVal(value)}))`;
+      return `.has('${prop}', notEndingWith(${fmtStr(value)}))`;
     case 'matches':
     case 'doesnotmatch': {
       if (valueIsField) return defaultRuleProcessorGremlin(regexFallbackRule(rule), opts);

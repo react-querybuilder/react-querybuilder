@@ -10,7 +10,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorJsonLogic } from './defaultRuleGroupProcessorJsonLogic';
-import { scopeSubquery } from './internalUtils';
+import { scopeSubquery, toStringOperand } from './internalUtils';
 import {
   isValidValue,
   processMatchMode,
@@ -127,6 +127,13 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
   }
 
   const operatorLC = lc(operator);
+  // Operand of string operators. Numbers are kept since "contains" also checks array membership.
+  const stringOperand = () => {
+    if (!Array.isArray(value)) return fieldOrNumberRenderer(value);
+    const joined = toStringOperand(value);
+    // Don't parse joined items as one number, e.g. `['1', '234']` as `1,234`
+    return value.length > 1 && !valueIsField ? joined : fieldOrNumberRenderer(joined);
+  };
 
   if (operatorLC === 'matches' || operatorLC === 'doesnotmatch') {
     if (valueIsField) return defaultRuleProcessorJsonLogic(regexFallbackRule(rule), options);
@@ -205,7 +212,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
     case 'contains':
     case 'doesnotcontain': {
       const jsonRule: RQBJsonLogic = {
-        in: [fieldOrNumberRenderer(value), fieldObject],
+        in: [stringOperand(), fieldObject],
       };
       return negateIfNotOp(operatorLC, jsonRule);
     }
@@ -213,7 +220,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
     case 'beginswith':
     case 'doesnotbeginwith': {
       const jsonRule: RQBJsonLogic = {
-        startsWith: [fieldObject, fieldOrNumberRenderer(value)],
+        startsWith: [fieldObject, stringOperand()],
       };
       return negateIfNotOp(operatorLC, jsonRule);
     }
@@ -221,7 +228,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
     case 'endswith':
     case 'doesnotendwith': {
       const jsonRule: RQBJsonLogic = {
-        endsWith: [fieldObject, fieldOrNumberRenderer(value)],
+        endsWith: [fieldObject, stringOperand()],
       };
       return negateIfNotOp(operatorLC, jsonRule);
     }
