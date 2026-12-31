@@ -1,5 +1,6 @@
 import type { InputType, ParseNumberMethod } from '../types';
 import { joinWith, toArray } from './arrayUtils';
+import { isFractional } from './isFractional';
 import { getFirstOption } from './optGroupUtils';
 import { parseNumber } from './parseNumber';
 
@@ -117,6 +118,11 @@ export const coerceBigIntValue = (
     parseNumbers: parseNumberMethod,
     bigIntOnOverflow: true,
   });
+
+  // Large non-integers round to integers, so `BigInt` wouldn't reject them
+  if (typeof value === 'string' && !Number.isSafeInteger(valAsMaybeNumber) && isFractional(value)) {
+    return valAsMaybeNumber;
+  }
 
   try {
     return BigInt(valAsMaybeNumber as string | number | bigint);

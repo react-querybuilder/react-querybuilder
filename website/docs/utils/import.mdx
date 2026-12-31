@@ -685,6 +685,20 @@ Output:
 }
 ```
 
+### Large integers
+
+By default, integers outside the safe range of the `number` type (beyond `Number.MAX_SAFE_INTEGER` or `Number.MIN_SAFE_INTEGER`) are rounded. To generate `bigint` values for them instead, use the `bigIntOnOverflow` option.
+
+```ts
+parseCEL('id == 9007199254740993');
+// { combinator: 'and', rules: [{ field: 'id', operator: '=', value: 9007199254740992 }] }
+
+parseCEL('id == 9007199254740993', { bigIntOnOverflow: true });
+// { combinator: 'and', rules: [{ field: 'id', operator: '=', value: 9007199254740993n }] }
+```
+
+This option applies to `parseSQL`, `parseSpEL`, `parseCEL`, `parseJSONata`, `parseCypher`/`parseGQL`, `parseSPARQL`, and `parseGremlin`. Integers within the safe range are always `number`s. `parseMongoDB` keeps any `bigint` values in the object it's given, but numbers in a JSON string are rounded.
+
 ### Independent combinators
 
 When `independentCombinators` is `true`, `parse*` functions output queries with combinator identifiers _between_ sibling rules/groups instead of at the group level.

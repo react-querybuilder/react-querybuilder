@@ -186,11 +186,11 @@ const pairs: Record<ImportableFormat, Pair> = {
     equivalences: { negatedOperators: true, regexSource: true },
   },
   cypher: {
-    parse: (q, parseRegex) => parseCypher(q, { parseRegex }),
+    parse: (q, parseRegex) => parseCypher(q, { bigIntOnOverflow: true, parseRegex }),
     equivalences: { negatedOperators: true },
   },
   gql: {
-    parse: (q, parseRegex) => parseCypher(q, { parseRegex }),
+    parse: (q, parseRegex) => parseCypher(q, { bigIntOnOverflow: true, parseRegex }),
     equivalences: { negatedOperators: true },
   },
   sparql: {
@@ -202,7 +202,7 @@ const pairs: Record<ImportableFormat, Pair> = {
       variablePrefix: true,
     },
   },
-  gremlin: { parse: (q, parseRegex) => parseGremlin(q, { parseRegex }) },
+  gremlin: { parse: (q, parseRegex) => parseGremlin(q, { bigIntOnOverflow: true, parseRegex }) },
 };
 
 const importableFormats = (Object.keys(formatParsers) as (keyof typeof formatParsers)[]).filter(
@@ -243,10 +243,6 @@ const quotedNullish: LossyEntry = [
   'Exported as the strings "null" and "undefined"',
   cases(comparisons, nullish),
 ];
-const roundedBigints: LossyEntry = [
-  'The parser rounds integers outside the safe range',
-  [...cases(comparisons, ['unsafe bigint']), ...cases(ranges, ['bigint'])],
-];
 const parametersAsLiterals: LossyEntry = [
   'No parameter syntax; names are exported as string literals',
   valueSourceCases.filter(c => c.name.endsWith('(parameter)')).map(c => c.name),
@@ -258,7 +254,7 @@ const parametersAsFields: LossyEntry = [
 const fieldComparisons = valueSourceCases.filter(c => c.name.endsWith('(field)')).map(c => c.name);
 const matchModes = matchModeCases.map(c => c.name);
 const matchModesIgnored: LossyEntry = [
-  'Match modes are not supported; the subquery is exported as a string',
+  'Match modes are either omitted by the formatter or rejected by the parser',
   matchModes,
 ];
 
@@ -266,11 +262,9 @@ const cypherLossy: LossyEntry[] = [
   skippedLists,
   skippedRanges,
   sortedBounds,
-  roundedBigints,
   parametersAsLiterals,
   matchModesIgnored,
   ['`undefined` is exported as `null`', cases([...comparisons, 'contains'], ['undefined'])],
-  ['The parser rounds integers outside the safe range', ['contains unsafe bigint']],
   [
     'Non-finite numbers are exported as identifiers, which the parser imports as strings or rejects',
     cases([...comparisons, 'contains'], nonFinite),
@@ -318,7 +312,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     parametersAsLiterals,
     ['Comparison with `null` is a null check', cases(['=', '!='], ['null'])],
     ['`undefined` is ignored by the parser', ['= undefined']],
-    ['bigints are exported as numbers', roundedBigints[1]],
     [
       'The parser does not support `$where`',
       fieldComparisons.filter(n => !/^(?:[=<]|between|notBetween) /.test(n)),
@@ -347,7 +340,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     sortedBounds,
     numericBounds,
     quotedNullish,
-    roundedBigints,
     parametersAsFields,
     ['"none" is imported as negated "some"', ['match none']],
     [
@@ -362,12 +354,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     numericBounds,
     parametersAsLiterals,
     ['Comparison with `null` is a null check', cases(['=', '!='], ['null'])],
-    ['The parser ignores bigint bounds', cases(ranges, ['bigint'])],
-    ['The parser ignores lists of mixed types', cases(operatorsOfKind('list'), ['mixed types'])],
-    [
-      'The parser assumes the first `var` is the field, but it is the second for `in`',
-      ['contains (field)', 'doesNotContain (field)'],
-    ],
     [
       'The parser does not support threshold match modes',
       ['match atLeast 2', 'match atMost 2', 'match exactly 2'],
@@ -380,7 +366,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     sortedBounds,
     numericBounds,
     quotedNullish,
-    roundedBigints,
     parametersAsFields,
     [
       'The parser does not support `concat`',
@@ -393,7 +378,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     skippedRanges,
     sortedBounds,
     quotedNullish,
-    roundedBigints,
     parametersAsLiterals,
     ['The parser does not support `$substring`', ['beginsWith (field)', 'endsWith (field)']],
     ['The parser does not support match modes', matchModes],
@@ -415,11 +399,9 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     skippedLists,
     skippedRanges,
     sortedBounds,
-    roundedBigints,
     parametersAsLiterals,
     matchModesIgnored,
     ['`undefined` is exported as `null`', cases([...comparisons, 'contains'], ['undefined'])],
-    ['The parser rounds integers outside the safe range', ['contains unsafe bigint']],
     ['The parser ignores `NaN`', cases([...comparisons, 'contains'], ['NaN'])],
   ],
 };

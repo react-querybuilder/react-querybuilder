@@ -7,7 +7,12 @@ import type {
   DefaultRuleType,
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
-import { filterRulesByFields, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  applyBigIntOnOverflow,
+  filterRulesByFields,
+  getFieldsArray,
+  shouldParseRegex,
+} from '../parserUtils';
 import { nameChars, pnPrefix } from '../sparqlGrammar';
 
 // Reuse a single parser instance (Chevrotain-backed; creating parsers is expensive)
@@ -162,12 +167,7 @@ const termToLiteralValue = (term: TraqulaOperand): unknown => {
   }
   const num = Number(raw);
   if (raw.trim() === '' || Number.isNaN(num)) return raw;
-  return currentOptions.bigIntOnOverflow &&
-    !isFloat &&
-    !Number.isSafeInteger(num) &&
-    /^[+-]?\d+$/.test(raw.trim())
-    ? BigInt(raw)
-    : num;
+  return isFloat ? num : applyBigIntOnOverflow(num, raw.trim(), currentOptions.bigIntOnOverflow);
 };
 
 /** Generates the value properties of a rule. Variables are fields; IRIs are values. */

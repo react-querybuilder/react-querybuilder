@@ -1,4 +1,5 @@
 import type { DefaultCombinatorName, DefaultOperatorName } from '../../types';
+import { applyBigIntOnOverflow } from '../parserUtils';
 import type {
   SpELBaseNode,
   SpELBetweenFields,
@@ -134,13 +135,14 @@ const processMethodNode = (
   mn: SpELMethodNode,
   source: string,
   unmask: Unmask,
+  bigIntOnOverflow: boolean | undefined,
   target: SpELProcessedExpression | null,
   typeRef: string | null
 ): SpELMethodCall => {
   const { methodName, args } = mn.getRaw();
   return {
     type: 'method',
-    children: args.map(a => processCompiledExpression(a, source, unmask)),
+    children: args.map(a => processCompiledExpression(a, source, unmask, bigIntOnOverflow)),
     startPosition: mn.getStartPosition(),
     endPosition: mn.getEndPosition(),
     value: 'N/A',
@@ -161,7 +163,8 @@ const processMethodNode = (
 const processMethodChain = (
   ce: SpELExpressionNode,
   source: string,
-  unmask: Unmask
+  unmask: Unmask,
+  bigIntOnOverflow: boolean | undefined
 ): SpELMethodCall | null => {
   const children = ce.getChildren();
   if (!children.some(c => isSpELMethodNode(c))) {
@@ -193,7 +196,7 @@ const processMethodChain = (
     };
   } else {
     // Arbitrary receiver subtree, e.g. `(a + b).toUpperCase()`
-    target = processCompiledExpression(first, source, unmask);
+    target = processCompiledExpression(first, source, unmask, bigIntOnOverflow);
     index = 1;
   }
 
@@ -203,7 +206,14 @@ const processMethodChain = (
     if (!isSpELMethodNode(child)) {
       return null;
     }
-    result = processMethodNode(child, source, unmask, result ?? target, result ? null : typeRef);
+    result = processMethodNode(
+      child,
+      source,
+      unmask,
+      bigIntOnOverflow,
+      result ?? target,
+      result ? null : typeRef
+    );
   }
   return result;
 };
@@ -230,18 +240,19 @@ const isFloatLiteral = (expr: SpELProcessedExpression, source: string) =>
 export const processCompiledExpression = (
   ce: SpELPropertyNode | SpELExpressionNode,
   source: string,
-  unmask: Unmask
+  unmask: Unmask,
+  bigIntOnOverflow?: boolean
 ): SpELProcessedExpression => {
   const type = ce.getType();
 
   // Bare function calls, e.g. `myFunc(a, b)`
   if (isSpELMethodNode(ce)) {
-    return processMethodNode(ce, source, unmask, null, null);
+    return processMethodNode(ce, source, unmask, bigIntOnOverflow, null, null);
   }
 
   // Method chains, e.g. `name.toUpperCase()` or `T(java.lang.Math).abs(cost)`
   if (type === 'compound' && !isSpELCompoundNode(ce)) {
-    const methodChain = processMethodChain(ce, source, unmask);
+    const methodChain = processMethodChain(ce, source, unmask, bigIntOnOverflow);
     if (methodChain) {
       return methodChain;
     }
@@ -273,7 +284,7 @@ export const processCompiledExpression = (
     type === 'compound'
       ? []
       : (isSpELListNode(ce) ? ce.getRaw : ce.getChildren)().map(c =>
-          processCompiledExpression(c, source, unmask)
+          processCompiledExpression(c, source, unmask, bigIntOnOverflow)
         );
   const startPosition = ce.getStartPosition();
   const endPosition = ce.getEndPosition();
@@ -297,7 +308,16 @@ export const processCompiledExpression = (
   }
 
   const rawValue = ce.getValue.length === 0 ? ce.getValue() : 'N/A';
-  const value = type === 'string' ? unmask(`${rawValue}`) : rawValue;
+  const value =
+    type === 'string'
+      ? unmask(`${rawValue}`)
+      : type === 'number'
+        ? applyBigIntOnOverflow(
+            rawValue as number,
+            source.slice(startPosition, endPosition),
+            bigIntOnOverflow
+          )
+        : rawValue;
 
   return {
     type: type === 'compound' && !identifier ? 'invalid' : type,

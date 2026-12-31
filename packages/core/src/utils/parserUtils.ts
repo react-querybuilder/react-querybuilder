@@ -98,6 +98,21 @@ export const decodeStringEscapes = (
       : (stringEscapes.get(ch) ?? onUnknown(m, ch))
   );
 
+/**
+ * Returns `source` (the text of the literal `num` was parsed from) as a `bigint` if it's an integer
+ * outside the safe range and `bigIntOnOverflow` is set, else `num`.
+ */
+export const applyBigIntOnOverflow = (
+  num: number,
+  source: string,
+  bigIntOnOverflow?: boolean
+): number | bigint =>
+  bigIntOnOverflow &&
+  !Number.isSafeInteger(num) &&
+  /^(?:[+-]?\d+|0x[\da-f]+|0o[0-7]+|0b[01]+)$/i.test(source)
+    ? BigInt(source)
+    : num;
+
 type RuleOrGroupNoIC = DefaultRuleType | DefaultRuleGroupType;
 
 /**

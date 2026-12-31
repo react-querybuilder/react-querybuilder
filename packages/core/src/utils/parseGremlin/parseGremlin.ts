@@ -6,14 +6,19 @@ import type {
   DefaultRuleType,
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
-import { decodeStringEscapes, filterRulesByFields, shouldParseRegex } from '../parserUtils';
+import {
+  applyBigIntOnOverflow,
+  decodeStringEscapes,
+  filterRulesByFields,
+  shouldParseRegex,
+} from '../parserUtils';
 
 /**
  * Options for {@link parseGremlin}.
  */
 export interface ParseGremlinOptions extends Pick<
   ParserCommonOptions,
-  'fields' | 'getValueSources' | 'parseRegex'
+  'bigIntOnOverflow' | 'fields' | 'getValueSources' | 'parseRegex'
 > {
   independentCombinators?: boolean;
 }
@@ -285,7 +290,7 @@ const parseGremlinPredicate = (
     }
     // Composed predicates, traversals, function calls, etc. can't be represented
     if (!rawArgs.every(isGremlinLiteral)) return null;
-    const values = rawArgs.map(parseGremlinLiteral);
+    const values = rawArgs.map(arg => parseGremlinLiteral(arg, options.bigIntOnOverflow));
     return { field: prop, operator, value: multi ? values : values[0] };
   }
 
@@ -295,7 +300,11 @@ const parseGremlinPredicate = (
   if (!isGremlinLiteral(rawValue)) return null;
 
   // Plain value — equality
-  return { field: prop, operator: '=', value: parseGremlinLiteral(rawValue) } as DefaultRuleType;
+  return {
+    field: prop,
+    operator: '=',
+    value: parseGremlinLiteral(rawValue, options.bigIntOnOverflow),
+  } as DefaultRuleType;
 };
 
 /** Parses a number w/ optional type suffix (e.g. `30L`, `1.5d`); `NaN` if invalid. */
@@ -316,10 +325,15 @@ const isGremlinField = (raw: string) =>
   !isGremlinLiteral(raw);
 
 /** Parses a Gremlin literal value (see {@link isGremlinLiteral}). */
-const parseGremlinLiteral = (raw: string): unknown => {
+const parseGremlinLiteral = (raw: string, bigIntOnOverflow?: boolean): unknown => {
   if (/^'[\s\S]*'$|^"[\s\S]*"$/.test(raw)) return unescape(raw.slice(1, -1));
   if (raw === 'null') return null;
   if (raw === 'true') return true;
   if (raw === 'false') return false;
-  return parseGremlinNumber(raw);
+  // Suffixes other than `d`, `f`, and `m` denote integers
+  return applyBigIntOnOverflow(
+    parseGremlinNumber(raw),
+    raw.replace(/^([+-]?\d+)[bsnil]$/i, '$1'),
+    bigIntOnOverflow
+  );
 };

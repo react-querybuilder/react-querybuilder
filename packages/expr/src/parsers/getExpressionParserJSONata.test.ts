@@ -189,3 +189,30 @@ describe('parseJSONataExpression via handler directly', () => {
     expect(expressionParserJSONata(node, anyCtx)).toBeNull();
   });
 });
+
+it('respects bigIntOnOverflow', () => {
+  const options = { ...opt, bigIntOnOverflow: true };
+  expect(parseJSONata('price = (cost + 9007199254740993)', options).rules).toEqual([
+    {
+      field: 'price',
+      operator: '=',
+      value: {
+        kind: 'func',
+        fn: 'add',
+        args: [
+          { kind: 'field', field: 'cost' },
+          { kind: 'value', value: 9007199254740993n },
+        ],
+      },
+      valueSource: 'expression',
+    },
+  ]);
+  expect(parseJSONata('$abs(-9007199254740993) = price', options).rules).toEqual([
+    {
+      field: 'price',
+      operator: '=',
+      value: { kind: 'func', fn: 'abs', args: [{ kind: 'value', value: -9007199254740993n }] },
+      valueSource: 'expression',
+    },
+  ]);
+});

@@ -370,7 +370,12 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
     return prepare(emptyQuery);
   }
 
-  const processedSpEL = processCompiledExpression(compiledSpEL, source, unmask);
+  const processedSpEL = processCompiledExpression(
+    compiledSpEL,
+    source,
+    unmask,
+    options.bigIntOnOverflow
+  );
 
   const result = parseProcessedSpEL(processedSpEL);
   if (result) {

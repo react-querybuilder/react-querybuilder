@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [#1188] `formatQuery` supports all match modes in the "cypher" format, using `all()`, `any()`, `none()`, and `size()`.
 - [#1182] Support for Prisma ORM 8+ with the new "prisma_orm" format for `formatQuery`. It generates a function for the `.where()` method: `db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all()`. The "prisma" format is unchanged and still targets Prisma 7 and earlier.
   - `@react-querybuilder/datetime`: `datetimeRuleProcessorPrismaORM` and `getDatetimeRuleProcessorPrismaORM`.
   - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
@@ -16,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
 - [#1174] `useReusedValue` hook, which returns the previous value, in whole or in part, when it is equivalent to the new one.
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
+- [#1189] `parseCEL`, `parseSpEL`, `parseJSONata`, `parseCypher`/`parseGQL`, and `parseGremlin` support the `bigIntOnOverflow` option. When `true`, integers outside the safe range of the `number` type are imported as `bigint`s. They are still rounded by default.
+- [#1189] `stringifyWithBigInts`, which is like `JSON.stringify` but writes `bigint` values as JSON numbers with all of their digits.
 
 ### Fixed
 
@@ -29,6 +32,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1190] `parseSPARQL` ignores `IN` lists containing both variables and other terms when the `fields` option is provided, since the variables can't be validated.
 - [#1194] `parseSpEL` only unescapes doubled quotes that match the string's delimiter (e.g. `'a""b'` is imported as `a""b`), and accepts NUL characters in strings. Previously `''` and `""` were both unescaped in every string, and NUL characters caused the entire query to be dropped.
 - [#1200] `parseGremlin` ignores `and()`, `or()`, and `not()` steps with missing arguments (e.g. `or(__.has('a', 1), )`), and `not()` steps with more than one argument. Previously missing arguments were skipped and extra ones were dropped. If an ignored step is within an `or()` or `not()` step, the outer step is also ignored.
+- [#1189] `formatQuery` with the "mongodb_query" format no longer rounds `bigint` values outside the safe range of the `number` type. They remain `bigint`s in the generated object (unless they don't fit in a 64-bit integer), so use `stringifyWithBigInts` instead of `JSON.stringify` if the object might contain them. The "mongodb" format writes the same values with all of their digits. Both formats still round values that don't fit in a 64-bit integer.
+- [#1189] `parseMongoDB` no longer ignores `bigint` values.
+- [#1189] `parseSQL` with `bigIntOnOverflow`, `parseNumber` with `bigIntOnOverflow`, and `coerceBigIntValue` no longer round large non-integers to a `bigint` (e.g. `9007199254740992.5` became `9007199254740993n`). They're parsed as `number`s instead (`coerceBigIntValue` returns the original string if no parsing method is provided).
+- [#1199] `formatQuery` with `parseNumbers` exports numeric strings like `"1,234"`, `"1_234"`, and `"1 1/2"` as the parsed number in the "sql", "cypher", "gql", "gremlin", "sparql", "cel", "spel", "jsonata", "ldap", and "natural_language" formats. Previously they were exported verbatim, so `in ('1,234')` became `in (1,234)`.
+  - Strings with a leading `+`, `.`, or `0` (e.g. `"+5"`, `".5"`, `"010"`) are also normalized since some of these languages reject or misinterpret them. Other plain numbers like `"1.50"` and `"1e3"` are unchanged.
+  - "cypher", "gql", "gremlin", and "sparql" order "between" values that contain separators or fractions.
+  - "sql", "cel", "spel", "jsonata", "ldap", and "natural_language" no longer round large integers in "between" values.
+  - `shouldRenderAsNumber` returns `false` for strings that can't be parsed (`"0/0"`), so they're exported as strings.
+- [#1196] `formatQuery` with the "parameterized" and "parameterized_named" formats:
+  - `LIKE` wildcards are added to arrays and other non-string values (except `null` and `undefined`), matching the "sql" format (e.g. `['50%']` with the "contains" operator is bound as `'%50%%'`). Numeric strings also get wildcards when `parseNumbers` is set. Previously these values were bound without wildcards.
+  - Strings containing line breaks are no longer bound with extra quotes around them.
+- [#1193] `toArray` no longer trims strings in arrays (elements of comma-separated strings are still trimmed). This affects list values in all `formatQuery` formats: `value: [' c ']` with the "in" operator is now exported as `' c '` instead of `'c'`. With `listsAsArrays`, it also allows typing spaces in "between" value editors.
+  - Field and parameter names in arrays aren't trimmed either, and "between" rules with whitespace-only strings in an array are no longer ignored.
+- [#1188] `formatQuery` omits rules with match modes in the "gql", "gremlin", and "sparql" formats, which don't support them. Previously the subquery was exported as a string (e.g. `f = '[object Object]'`).
+- [#1188] `@react-querybuilder/datetime`: the Cypher/GQL and SPARQL rule processors handle match modes on date fields the same way as `formatQuery`. Previously the rule was always omitted or, with duration operators, the subquery was exported as a string.
+- [#1215] `parseJsonLogic` fixes:
+  - `in` operations with two fields (e.g. `{ in: [{ var: 'f2' }, { var: 'f1' }] }`) use the second operand as the `field` and the first as the `value`, matching the output of `formatQuery` for `contains` and `doesNotContain` rules. Previously they were swapped.
+  - `in` lists containing a mix of strings, numbers, `bigint`s, and booleans are imported. Previously the rule was ignored.
+  - `between` rules with `bigint` bounds are imported. Previously they were ignored.
+  - Exclusive ranges (e.g. `{ '<': [1, { var: 'f1' }, 5] }`) are ignored if `fields` is provided (and not empty) and doesn't include the field. Previously they were imported as empty groups, including within `all`/`none`/`some` operations, where fields aren't validated and the rules are now retained.
+  - Ranges are ignored if only one of the bounds is valid per `fields`/`getValueSources` (e.g. `{ '<=': [{ var: 'f2' }, { var: 'f1' }, { var: 'missing' }] }`). Previously the invalid bound was dropped and the other was kept, except for inclusive ranges with `listsAsArrays`.
+  - Inclusive ranges between fields are imported if "field" is the only value source allowed for the field. Previously they were ignored.
+  - Exclusive ranges are imported correctly when a custom `and` operation returns a rule. Previously the negation was lost for `!`, and the result was a rule instead of a group if the range was outermost.
+  - An outermost `!!` operation always produces a group. Previously the result could be a rule.
+  - Negations of negated groups (e.g. `{ '!': { '!': { and: [...] } } }`) are preserved. Previously one of the negations was dropped, which inverted the meaning.
+  - Groups with independent combinators returned from `jsonLogicOperations` are converted to standard groups unless `independentCombinators` is `true`. Previously they were left as is, which could produce invalid queries.
 - [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
 - [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
 - [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
@@ -2861,12 +2890,18 @@ _TL;DR: These are probably not breaking changes._
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
 [#1186]: https://github.com/react-querybuilder/react-querybuilder/issues/1186
+[#1188]: https://github.com/react-querybuilder/react-querybuilder/issues/1188
+[#1189]: https://github.com/react-querybuilder/react-querybuilder/issues/1189
 [#1190]: https://github.com/react-querybuilder/react-querybuilder/issues/1190
+[#1193]: https://github.com/react-querybuilder/react-querybuilder/issues/1193
 [#1194]: https://github.com/react-querybuilder/react-querybuilder/issues/1194
+[#1196]: https://github.com/react-querybuilder/react-querybuilder/issues/1196
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
+[#1199]: https://github.com/react-querybuilder/react-querybuilder/issues/1199
 [#1200]: https://github.com/react-querybuilder/react-querybuilder/issues/1200
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
+[#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 
 <!-- #endregion -->
 

@@ -245,7 +245,8 @@ export const isValidValue = (value: unknown): boolean =>
 /**
  * Determines whether {@link formatQuery} should render the given value as a number.
  * As long as `parseNumbers` is `true`, `number` and `bigint` values will return `true` and
- * `string` values will return `true` if they test positive against {@link numericRegex}.
+ * `string` values will return `true` if they test positive against {@link numericRegex} and
+ * can be parsed (e.g. not `"0/0"`).
  *
  * @group Export
  */
@@ -253,7 +254,9 @@ export const shouldRenderAsNumber = (value: unknown, parseNumbers?: boolean): bo
   !!parseNumbers &&
   (typeof value === 'number' ||
     typeof value === 'bigint' ||
-    (typeof value === 'string' && numericRegex.test(value)));
+    (typeof value === 'string' &&
+      numericRegex.test(value) &&
+      typeof parseNumber(value, { parseNumbers: 'strict' }) === 'number'));
 
 /**
  * Used by {@link formatQuery} to determine whether the given value processor is a
@@ -538,6 +541,30 @@ export const subqueryElementAliasBase = 'elem_alias';
  */
 export const getSubqueryElementAlias = (subqueryDepth = 0): string =>
   subqueryDepth > 0 ? `${subqueryElementAliasBase}_${subqueryDepth}` : subqueryElementAliasBase;
+
+/**
+ * Equivalent to `JSON.stringify(value)`, except `bigint` values are written as JSON numbers with all
+ * of their digits instead of throwing an error.
+ *
+ * @group Export
+ */
+export const stringifyWithBigInts = (value: unknown): string => {
+  // Write bigints as "#123". Strings that already look like that get an extra "#". Single pass
+  // since getters and `toJSON` can return something different each time.
+  const json = JSON.stringify(value, (_key, v: unknown) =>
+    typeof v === 'bigint' ||
+    // Includes boxed strings
+    (Object.prototype.toString.call(v) === '[object String]' && /^#+-?\d+$/.test(v as string))
+      ? `#${v}`
+      : v
+  );
+  // Quotes within strings follow a backslash, and keys precede a colon, so neither match. `json`
+  // can be `undefined` despite its type.
+  return json?.replaceAll(
+    /(^|[,:[])"#(#*-?\d+)"(?!:)/g,
+    (_match, before: string, text: string) => before + (text.startsWith('#') ? `"${text}"` : text)
+  );
+};
 
 /**
  * "Replacer" method for JSON.stringify's second argument. Converts `bigint` values to

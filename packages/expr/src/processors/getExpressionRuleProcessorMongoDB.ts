@@ -1,4 +1,5 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
+import { stringifyWithBigInts } from '@react-querybuilder/core';
 import type { MongoAggSerializerRegistry } from '../types';
 import { getExpressionRuleProcessorMongoDBQuery } from './getExpressionRuleProcessorMongoDBQuery';
 
@@ -11,5 +12,5 @@ export const getExpressionRuleProcessorMongoDB =
   (serializers?: MongoAggSerializerRegistry): RuleProcessor =>
   (rule, options) => {
     const queryObj = getExpressionRuleProcessorMongoDBQuery(serializers)(rule, options);
-    return queryObj && typeof queryObj === 'object' ? JSON.stringify(queryObj) : queryObj;
+    return queryObj && typeof queryObj === 'object' ? stringifyWithBigInts(queryObj) : queryObj;
   };

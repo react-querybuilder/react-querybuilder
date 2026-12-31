@@ -492,26 +492,6 @@
       "contributions": [
         "code"
       ]
-    },
-    {
-      "login": "ardazeybek-dev",
-      "name": "Arda Zeybek",
-      "avatar_url": "https://avatars.githubusercontent.com/u/179981861?v=4",
-      "profile": "https://github.com/ardazeybek-dev",
-      "contributions": [
-        "code",
-        "test"
-      ]
-    },
-    {
-      "login": "chiliec",
-      "name": "Vladimir Babin",
-      "avatar_url": "https://avatars.githubusercontent.com/u/982358?v=4",
-      "profile": "https://chiliec.github.io/",
-      "contributions": [
-        "code",
-        "test"
-      ]
     }
   ],
   "contributorsPerLine": 7,
