@@ -21,7 +21,7 @@ export const serializeMongoAgg = (
     return node.parameter;
   }
   if (node.kind === 'value') {
-    return toMongoNumber(coerceLeafValue(node));
+    return toMongoNumber(coerceLeafValue(node, undefined, options.bigIntOnOverflow));
   }
   const serializer = serializers[node.fn];
   if (!serializer) {

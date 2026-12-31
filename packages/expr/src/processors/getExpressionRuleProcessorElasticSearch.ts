@@ -4,6 +4,7 @@ import {
   defaultRuleProcessorElasticSearch,
   escapeSingleQuotedString,
   lc,
+  toSpELNumber,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from '../functions/meta';
 import { defaultPainlessSerializers } from '../functions/painless';
@@ -37,10 +38,18 @@ const STRING_MATCH: Record<
   doesnotendwith: { method: 'endsWith', negate: true },
 };
 
+// Like SpEL, except integers too large for `long` become `double`s
+const toPainlessNumber = (v: number | bigint) => {
+  // Min `long`: `double` would match neighbors
+  if (typeof v === 'bigint' && v === -(2n ** 63n)) return '(-9223372036854775807L - 1L)';
+  const s = toSpELNumber(v);
+  return s.startsWith('new ') ? `${v}.0` : s;
+};
+
 // Painless field access: `doc['field'].value`. String leaves use single quotes (escaped).
 const dialect: InfixDialect = {
   renderField: field => `doc['${escapeSingleQuotedString(field)}'].value`,
-  renderLeaf: (node, opts) => quoteLeaf(node, `'`, opts),
+  renderLeaf: (node, opts) => quoteLeaf(node, `'`, opts, 'backslash', toPainlessNumber),
 };
 
 const wrapScript = (script: string) => ({ bool: { filter: { script: { script } } } });

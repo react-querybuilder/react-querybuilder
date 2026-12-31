@@ -52,7 +52,7 @@ export const serializeParameterized = (
   if (node.kind === 'value') {
     const { options } = ctx;
     const paramPrefix = options.paramPrefix ?? ':';
-    const value = coerceLeafValue(node, options.parseNumbers);
+    const value = coerceLeafValue(node, options.parseNumbers, options.bigIntOnOverflow);
     if (ctx.parameterized) {
       ctx.params.push(value);
       return options.numberedParams

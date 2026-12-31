@@ -2,7 +2,6 @@ import type { Column, Operators, SQL, SQLWrapper } from 'drizzle-orm';
 import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorDrizzle } from './defaultRuleGroupProcessorDrizzle';
 import { scopeSubquery } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
@@ -13,6 +12,7 @@ import {
   processMatchMode,
   regexFallbackRule,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from './utils';
 
 /**
@@ -23,7 +23,7 @@ import {
 export const defaultRuleProcessorDrizzle: RuleProcessor = (rule, _options): SQL | undefined => {
   const opts = _options ?? /* v8 ignore start -- @preserve */ {}; /* v8 ignore stop -- @preserve */
   // v8 ignore next
-  const { parseNumbers, preserveValueOrder, context = {} } = opts;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder, context = {} } = opts;
   const { columns, drizzleOperators, useRawFields } = context as {
     columns: Record<string, Column>;
     drizzleOperators: Operators;
@@ -63,7 +63,9 @@ export const defaultRuleProcessorDrizzle: RuleProcessor = (rule, _options): SQL 
   // Parse value as number when applicable
   const maybeParseNumber = (v: unknown) => {
     if (valueIsField || !parseNumbers) return asFieldOrValue(v as string);
-    return shouldRenderAsNumber(v, true) ? parseNumber(v, { parseNumbers: true }) : v;
+    return shouldRenderAsNumber(v, true)
+      ? parseNumberForFormat(v, { parseNumbers: true, bigIntOnOverflow })
+      : v;
   };
 
   if (!column) return undefined;
@@ -200,8 +202,14 @@ export const defaultRuleProcessorDrizzle: RuleProcessor = (rule, _options): SQL 
           shouldRenderAsNumber(first, shouldParseNumbers) &&
           shouldRenderAsNumber(second, shouldParseNumbers)
         ) {
-          const firstNum = parseNumber(first, { parseNumbers: shouldParseNumbers });
-          const secondNum = parseNumber(second, { parseNumbers: shouldParseNumbers });
+          const firstNum = parseNumberForFormat(first, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
+          const secondNum = parseNumberForFormat(second, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
           if (!preserveValueOrder && secondNum < firstNum) {
             const tempNum = secondNum;
             second = firstNum;

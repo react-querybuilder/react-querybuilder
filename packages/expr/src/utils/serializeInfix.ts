@@ -34,10 +34,12 @@ export const quoteLeaf = (
   node: ValueNode,
   quote: string,
   opts: ValueProcessorOptions,
-  style: QuoteEscapeStyle = 'backslash'
+  style: QuoteEscapeStyle = 'backslash',
+  renderNumber: (v: number | bigint) => string = String
 ): string => {
-  const v = coerceLeafValue(node, opts.parseNumbers);
-  if (typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean') return `${v}`;
+  const v = coerceLeafValue(node, opts.parseNumbers, opts.bigIntOnOverflow);
+  if (typeof v === 'number' || typeof v === 'bigint') return renderNumber(v);
+  if (typeof v === 'boolean') return `${v}`;
   const s = `${v}`;
   if (!quote) return s;
   if (style === 'double') return `${quote}${s.replaceAll(quote, `${quote}${quote}`)}${quote}`;

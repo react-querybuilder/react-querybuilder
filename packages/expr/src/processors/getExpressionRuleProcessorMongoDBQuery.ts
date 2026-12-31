@@ -3,8 +3,8 @@ import {
   betweenOperators,
   defaultRuleProcessorMongoDBQuery,
   lc,
-  parseNumber,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from '../functions/meta';
 import { defaultMongoDBSerializers } from '../functions/mongodb';
@@ -127,7 +127,7 @@ export const getExpressionRuleProcessorMongoDBQuery =
       if (!expr.rhs || !expr.rhs2) return '';
       const bound = (n: NonNullable<typeof expr.rhs>) =>
         n.kind === 'value'
-          ? literal(toMongoNumber(coerceLeafValue(n)))
+          ? literal(toMongoNumber(coerceLeafValue(n, undefined, opts.bigIntOnOverflow)))
           : serializeMongoAgg(n, serial, opts);
       const from = bound(expr.rhs);
       const to = bound(expr.rhs2);
@@ -141,7 +141,12 @@ export const getExpressionRuleProcessorMongoDBQuery =
       : rule.valueSource === 'field'
         ? `$${rule.value}`
         : shouldRenderAsNumber(rule.value, opts.parseNumbers)
-          ? toMongoNumber(parseNumber(rule.value, { parseNumbers: opts.parseNumbers }))
+          ? toMongoNumber(
+              parseNumberForFormat(rule.value, {
+                parseNumbers: opts.parseNumbers,
+                bigIntOnOverflow: opts.bigIntOnOverflow,
+              })
+            )
           : literal(toMongoNumber(rule.value));
     if (stringMatch) {
       return renderStringMatch(stringMatch.kind, stringMatch.negate, lhs, rhs);

@@ -1,7 +1,6 @@
 import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
 import { defaultRuleGroupProcessorMongoDBQuery } from './defaultRuleGroupProcessorMongoDBQuery';
 import { scopeSubquery } from './internalUtils';
@@ -13,6 +12,7 @@ import {
   regexFallbackRule,
   sanitizeRegexFlags,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from './utils';
 
 // `$where` is server-side JS; non-identifier path segments → bracket access
@@ -29,12 +29,16 @@ export const isInt64Only = (value: unknown): value is bigint =>
   !Number.isSafeInteger(Number(value)) &&
   BigInt.asIntN(64, value) === value;
 
-const processNumber = <T>(value: unknown, fallback: T, parseNumbers = false) =>
-  isInt64Only(value)
-    ? value
-    : shouldRenderAsNumber(value, parseNumbers || typeof value === 'bigint')
-      ? Number(parseNumber(value, { parseNumbers: 'strict' }))
-      : fallback;
+const processNumber = <T>(
+  value: unknown,
+  fallback: T,
+  parseNumbers = false,
+  bigIntOnOverflow?: boolean
+) => {
+  if (!shouldRenderAsNumber(value, parseNumbers || typeof value === 'bigint')) return fallback;
+  const n = parseNumberForFormat(value, { parseNumbers: 'strict', bigIntOnOverflow });
+  return isInt64Only(n) ? n : Number(n);
+};
 
 // `$regexMatch` errors on non-string (non-null) input; non-strings never match
 const regexMatch = (field: string, regex: unknown, neg: boolean, options?: string) => {
@@ -53,7 +57,7 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
   options = {}
 ) => {
   const { field, operator, value, valueSource } = rule;
-  const { parseNumbers, preserveValueOrder, context } = options;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder, context } = options;
   const valueIsField = valueSource === 'field';
 
   const { avoidFieldsAsKeys } = (context ?? {}) as { avoidFieldsAsKeys?: boolean };
@@ -128,8 +132,8 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
 
   if (operator === '=' && !valueIsField) {
     return avoidFieldsAsKeys
-      ? { $eq: [`$${field}`, processNumber(value, value, parseNumbers)] }
-      : { [field]: processNumber(value, value, parseNumbers) };
+      ? { $eq: [`$${field}`, processNumber(value, value, parseNumbers, bigIntOnOverflow)] }
+      : { [field]: processNumber(value, value, parseNumbers, bigIntOnOverflow) };
   }
 
   const operatorLC = lc(operator);
@@ -164,10 +168,19 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
           ? {
               $and: [
                 { $ne: [`$${field}`, null] },
-                { [mongoOperator]: [`$${field}`, processNumber(value, value, parseNumbers)] },
+                {
+                  [mongoOperator]: [
+                    `$${field}`,
+                    processNumber(value, value, parseNumbers, bigIntOnOverflow),
+                  ],
+                },
               ],
             }
-          : { [field]: { [mongoOperator]: processNumber(value, value, parseNumbers) } };
+          : {
+              [field]: {
+                [mongoOperator]: processNumber(value, value, parseNumbers, bigIntOnOverflow),
+              },
+            };
     }
 
     case 'contains':
@@ -233,20 +246,22 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
                 $not: {
                   [mongoOperators.in]: [
                     `$${field}`,
-                    valueAsArray.map(val => processNumber(val, val, parseNumbers)),
+                    valueAsArray.map(val =>
+                      processNumber(val, val, parseNumbers, bigIntOnOverflow)
+                    ),
                   ],
                 },
               }
             : {
                 [mongoOperators[operatorLC]]: [
                   `$${field}`,
-                  valueAsArray.map(val => processNumber(val, val, parseNumbers)),
+                  valueAsArray.map(val => processNumber(val, val, parseNumbers, bigIntOnOverflow)),
                 ],
               }
           : {
               [field]: {
                 [mongoOperators[operatorLC]]: valueAsArray.map(val =>
-                  processNumber(val, val, parseNumbers)
+                  processNumber(val, val, parseNumbers, bigIntOnOverflow)
                 ),
               },
             };
@@ -261,8 +276,8 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
         isValidValue(valueAsArray[1])
       ) {
         const [first, second] = valueAsArray;
-        const firstNum = processNumber(first, Number.NaN, true);
-        const secondNum = processNumber(second, Number.NaN, true);
+        const firstNum = processNumber(first, Number.NaN, true, bigIntOnOverflow);
+        const secondNum = processNumber(second, Number.NaN, true, bigIntOnOverflow);
         let firstValue = valueIsField ? first : Number.isNaN(firstNum) ? first : firstNum;
         let secondValue = valueIsField ? second : Number.isNaN(secondNum) ? second : secondNum;
         if (

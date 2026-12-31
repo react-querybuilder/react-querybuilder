@@ -1,9 +1,14 @@
 import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import type { TsDbExpression } from './tanStackDbTypes.ts';
-import { isValidValue, processMatchMode, regexFallbackRule, shouldRenderAsNumber } from './utils';
+import {
+  isValidValue,
+  processMatchMode,
+  regexFallbackRule,
+  shouldRenderAsNumber,
+  parseNumberForFormat,
+} from './utils';
 
 /**
  * Default rule processor used by {@link formatQuery} for the "tanstack_db" format.
@@ -15,7 +20,7 @@ export const defaultRuleProcessorTanStackDB: RuleProcessor = (
   _options
 ): TsDbExpression | undefined => {
   const opts = _options ?? /* v8 ignore start -- @preserve */ {}; /* v8 ignore stop -- @preserve */
-  const { parseNumbers, preserveValueOrder, context = {} } = opts;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder, context = {} } = opts;
   const ops = context.tanStackDbOperators;
   const refs = context._tanstackDbRefs;
   const primaryRef: string | undefined = context._tanstackDbPrimaryRef;
@@ -49,7 +54,9 @@ export const defaultRuleProcessorTanStackDB: RuleProcessor = (
   // Parse value as number when applicable
   const maybeParseNumber = (v: unknown) => {
     if (valueIsField || !parseNumbers) return asFieldOrValue(v);
-    return shouldRenderAsNumber(v, true) ? parseNumber(v, { parseNumbers: true }) : v;
+    return shouldRenderAsNumber(v, true)
+      ? parseNumberForFormat(v, { parseNumbers: true, bigIntOnOverflow })
+      : v;
   };
 
   switch (operatorLC) {
@@ -108,8 +115,14 @@ export const defaultRuleProcessorTanStackDB: RuleProcessor = (
           shouldRenderAsNumber(first, shouldParseNumbers) &&
           shouldRenderAsNumber(second, shouldParseNumbers)
         ) {
-          const firstNum = parseNumber(first, { parseNumbers: shouldParseNumbers });
-          const secondNum = parseNumber(second, { parseNumbers: shouldParseNumbers });
+          const firstNum = parseNumberForFormat(first, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
+          const secondNum = parseNumberForFormat(second, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
           if (!preserveValueOrder && secondNum < firstNum) {
             const tempNum = secondNum;
             second = firstNum;

@@ -3,8 +3,8 @@ import {
   betweenOperators,
   defaultRuleProcessorSequelize,
   lc,
-  parseNumber,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from '../functions/meta';
 import { defaultSQLSerializers } from '../functions/sql';
@@ -105,7 +105,10 @@ export const getExpressionRuleProcessorSequelize =
         : rule.valueSource === 'field'
           ? col(`${raw}`)
           : shouldRenderAsNumber(raw, opts.parseNumbers)
-            ? parseNumber(raw, { parseNumbers: opts.parseNumbers })
+            ? parseNumberForFormat(raw, {
+                parseNumbers: opts.parseNumbers,
+                bigIntOnOverflow: opts.bigIntOnOverflow,
+              })
             : raw;
 
     if (betweenExpr) {

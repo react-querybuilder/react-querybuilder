@@ -3,10 +3,10 @@ import {
   betweenOperators,
   defaultRuleProcessorTanStackDB,
   lc,
-  parseNumber,
   relationalOperators,
   shouldRenderAsNumber,
   substringOperators,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from '../functions/meta';
 import { defaultTanStackDbSerializers } from '../functions/tanstackDb';
@@ -100,7 +100,10 @@ export const getExpressionRuleProcessorTanStackDB =
         : rule.valueSource === 'field'
           ? resolveField(`${raw}`)
           : shouldRenderAsNumber(raw, opts.parseNumbers)
-            ? parseNumber(raw, { parseNumbers: opts.parseNumbers })
+            ? parseNumberForFormat(raw, {
+                parseNumbers: opts.parseNumbers,
+                bigIntOnOverflow: opts.bigIntOnOverflow,
+              })
             : raw;
 
     if (betweenExpr) {

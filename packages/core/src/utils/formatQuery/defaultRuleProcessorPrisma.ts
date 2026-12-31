@@ -1,7 +1,6 @@
 import type { ParseNumbersPropConfig, RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { toStringOperand } from './internalUtils';
 import {
   isValidValue,
@@ -9,17 +8,23 @@ import {
   processMatchMode,
   regexFallbackRule,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from './utils';
 
 // Prisma rejects `bigint`s for `Int` fields, but `number`s can't hold unsafe integers
 const toSafeNumber = (value: unknown) =>
   typeof value === 'bigint' && Number.isSafeInteger(Number(value)) ? Number(value) : value;
 
-const processNumber = <T>(value: unknown, fallback: T, parseNumbers?: ParseNumbersPropConfig) =>
+const processNumber = <T>(
+  value: unknown,
+  fallback: T,
+  parseNumbers?: ParseNumbersPropConfig,
+  bigIntOnOverflow?: boolean
+) =>
   typeof value === 'bigint'
     ? toSafeNumber(value)
     : shouldRenderAsNumber(value, !!parseNumbers)
-      ? Number(parseNumber(value, { parseNumbers: !!parseNumbers }))
+      ? parseNumberForFormat(value, { parseNumbers: !!parseNumbers, bigIntOnOverflow })
       : fallback;
 
 /**
@@ -34,7 +39,7 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
 ) => {
   const { field, operator, value, valueSource } = regexFallbackRule(rule);
   // v8 ignore next
-  const { parseNumbers, preserveValueOrder } = options;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder } = options;
 
   // Neither field-to-field comparisons nor match modes are supported in this format
   if (valueSource === 'field' || processMatchMode(rule) !== null) return undefined;
@@ -42,7 +47,7 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
   const operatorLC = lc(operator);
   switch (operatorLC) {
     case '=':
-      return { [field]: processNumber(value, value, parseNumbers) };
+      return { [field]: processNumber(value, value, parseNumbers, bigIntOnOverflow) };
 
     case '!=':
     case '<':
@@ -52,7 +57,7 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
       const prismaOperator = prismaOperators[operatorLC];
       return {
         [field]: {
-          [prismaOperator]: processNumber(value, value, parseNumbers),
+          [prismaOperator]: processNumber(value, value, parseNumbers, bigIntOnOverflow),
         },
       };
     }
@@ -87,7 +92,7 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
       return {
         [field]: {
           [prismaOperators[operatorLC]]: valueAsArray.map(val =>
-            processNumber(val, val, parseNumbers)
+            processNumber(val, val, parseNumbers, bigIntOnOverflow)
           ),
         },
       };
@@ -106,10 +111,10 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
         // unless parseNumbers is explicitly set to false
         const shouldParseNumbers = !(parseNumbers === false);
         const firstNum = shouldRenderAsNumber(first, shouldParseNumbers)
-          ? parseNumber(first, { parseNumbers })
+          ? parseNumberForFormat(first, { parseNumbers, bigIntOnOverflow })
           : Number.NaN;
         const secondNum = shouldRenderAsNumber(second, shouldParseNumbers)
-          ? parseNumber(second, { parseNumbers })
+          ? parseNumberForFormat(second, { parseNumbers, bigIntOnOverflow })
           : Number.NaN;
         let firstValue = Number.isNaN(firstNum) ? first : firstNum;
         let secondValue = Number.isNaN(secondNum) ? second : secondNum;

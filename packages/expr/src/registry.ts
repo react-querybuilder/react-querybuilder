@@ -2,12 +2,17 @@ import type { ExpressionNode, RuleType, ValueProcessorOptions } from '@react-que
 import {
   lc,
   nullOrUndefinedOrEmpty,
-  parseNumber,
   shouldRenderAsNumber,
   toArray,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from './functions/meta';
 import type { ExpressionFunctionMetaRegistry, ResolvedExpressions } from './types';
+
+type RangeOptions = Pick<
+  ValueProcessorOptions,
+  'bigIntOnOverflow' | 'format' | 'parseNumbers' | 'preserveValueOrder'
+>;
 
 /**
  * Merges one or more function-metadata registries (later entries win), defaulting the first
@@ -16,6 +21,17 @@ import type { ExpressionFunctionMetaRegistry, ResolvedExpressions } from './type
 export const mergeFunctionMeta = (
   ...registries: (ExpressionFunctionMetaRegistry | undefined)[]
 ): ExpressionFunctionMetaRegistry => Object.assign({}, defaultFunctionMeta, ...registries);
+
+// Formats w/ inline number literals
+const textFormats = new Set<unknown>(
+  'sql cel spel elasticsearch natural_language jsonata cypher gql sparql mongodb'.split(' ')
+);
+
+// Large `number`s print inexactly (`2 ** 60` as `...847000`, not `...846976`)
+const toPrintedValue = (v: number | bigint) =>
+  Number.isInteger(v) && !Number.isSafeInteger(v) && Math.abs(v as number) < 1e21
+    ? BigInt(String(v))
+    : v;
 
 /**
  * Converts a non-expression `between`/`notBetween` value (array or comma-separated string)
@@ -26,10 +42,7 @@ export const mergeFunctionMeta = (
  */
 const getLiteralBetweenBounds = (
   rule: RuleType,
-  {
-    parseNumbers,
-    preserveValueOrder,
-  }: Pick<ValueProcessorOptions, 'parseNumbers' | 'preserveValueOrder'>
+  { bigIntOnOverflow, format, parseNumbers, preserveValueOrder }: RangeOptions
 ): Pick<ResolvedExpressions, 'rhs' | 'rhs2'> => {
   const values = toArray(rule.value);
   if (values.length < 2 || nullOrUndefinedOrEmpty(values[0]) || nullOrUndefinedOrEmpty(values[1])) {
@@ -53,11 +66,15 @@ const getLiteralBetweenBounds = (
   const numeric = shouldRenderAsNumber(a, parse) && shouldRenderAsNumber(b, parse);
   let [from, to] = (
     numeric
-      ? [parseNumber(a, { parseNumbers: parse }), parseNumber(b, { parseNumbers: parse })]
+      ? [
+          parseNumberForFormat(a, { parseNumbers: parse, bigIntOnOverflow }),
+          parseNumberForFormat(b, { parseNumbers: parse, bigIntOnOverflow }),
+        ]
       : [a, b]
   ) as [unknown, unknown];
-  if (numeric && !preserveValueOrder && (to as number | bigint) < (from as number | bigint)) {
-    [from, to] = [to, from];
+  if (numeric && !preserveValueOrder) {
+    const order = textFormats.has(format) ? toPrintedValue : (v: number | bigint) => v;
+    if (order(to as number | bigint) < order(from as number | bigint)) [from, to] = [to, from];
   }
   return { rhs: { kind: 'value', value: from }, rhs2: { kind: 'value', value: to } };
 };
@@ -73,7 +90,7 @@ const getLiteralBetweenBounds = (
  */
 export const getRuleExpressions = (
   rule: RuleType,
-  options: Pick<ValueProcessorOptions, 'parseNumbers' | 'preserveValueOrder'> = {}
+  options: RangeOptions = {}
 ): ResolvedExpressions | undefined => {
   const lhs = rule.lhs;
   const operator = lc(rule.operator);

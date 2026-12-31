@@ -3,8 +3,8 @@ import {
   betweenOperators,
   defaultRuleProcessorDrizzle,
   lc,
-  parseNumber,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultDrizzleSerializers } from '../functions/drizzle';
 import { defaultFunctionMeta } from '../functions/meta';
@@ -104,7 +104,10 @@ export const getExpressionRuleProcessorDrizzle =
       : rule.valueSource === 'field'
         ? columns[rule.value]
         : shouldRenderAsNumber(rule.value, opts.parseNumbers)
-          ? parseNumber(rule.value, { parseNumbers: opts.parseNumbers })
+          ? parseNumberForFormat(rule.value, {
+              parseNumbers: opts.parseNumbers,
+              bigIntOnOverflow: opts.bigIntOnOverflow,
+            })
           : rule.value;
     if (stringMatch) {
       const { kind, negate } = stringMatch;

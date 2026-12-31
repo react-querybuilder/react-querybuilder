@@ -26,7 +26,12 @@ const maxInt64 = BigInt('9223372036854775807');
 const maxUint64 = BigInt('18446744073709551615');
 
 // Unsuffixed integer literals are `int`s (64-bit) in CEL; larger values need `u` or `.0`
-const toCELNumber = (v: unknown) => {
+/**
+ * Renders a numeric value as a CEL number literal.
+ *
+ * @group Export
+ */
+export const toCELNumber = (v: unknown): string => {
   const s = renderNumber(v);
   if (!/^[+-]?\d+$/.test(s)) return s;
   const n = BigInt(s);

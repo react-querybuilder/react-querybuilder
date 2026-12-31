@@ -1,4 +1,4 @@
-import { isInt64Only, parseNumber, shouldRenderAsNumber } from '@react-querybuilder/core';
+import { isInt64Only, shouldRenderAsNumber, parseNumberForFormat } from '@react-querybuilder/core';
 import type { ExpressionNode } from '../types';
 
 type ValueNode = Extract<ExpressionNode, { kind: 'value' }>;
@@ -15,10 +15,14 @@ export const isNumericLeaf = (node: ValueNode): boolean =>
  * Coerces a `value` leaf to the value that should be bound/emitted: a `number` when
  * appropriate (numeric-typed leaf or `parseNumbers` enabled), otherwise the raw value.
  */
-export const coerceLeafValue = (node: ValueNode, parseNumbers?: boolean): unknown => {
+export const coerceLeafValue = (
+  node: ValueNode,
+  parseNumbers?: boolean,
+  bigIntOnOverflow?: boolean
+): unknown => {
   const pn = isNumericLeaf(node) ? true : parseNumbers;
   return shouldRenderAsNumber(node.value, pn)
-    ? parseNumber(node.value, { parseNumbers: pn })
+    ? parseNumberForFormat(node.value, { parseNumbers: pn, bigIntOnOverflow })
     : node.value;
 };
 

@@ -8,9 +8,9 @@ import {
   betweenOperators,
   defaultRuleProcessorJsonLogic,
   lc,
-  parseNumber,
   shouldRenderAsNumber,
   substringOperators,
+  parseNumberForFormat,
 } from '@react-querybuilder/core';
 import { defaultJsonLogicSerializers } from '../functions/jsonLogic';
 import { defaultFunctionMeta } from '../functions/meta';
@@ -52,7 +52,10 @@ const renderLeaf = (rule: RuleType, opts: ValueProcessorOptions): unknown =>
   rule.valueSource === 'field'
     ? { var: `${rule.value}` }
     : shouldRenderAsNumber(rule.value, opts.parseNumbers)
-      ? parseNumber(rule.value, { parseNumbers: opts.parseNumbers })
+      ? parseNumberForFormat(rule.value, {
+          parseNumbers: opts.parseNumbers,
+          bigIntOnOverflow: opts.bigIntOnOverflow,
+        })
       : rule.value;
 
 /**

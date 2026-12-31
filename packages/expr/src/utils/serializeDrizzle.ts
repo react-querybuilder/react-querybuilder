@@ -35,7 +35,7 @@ export const serializeDrizzle = (
     return node.parameter;
   }
   if (node.kind === 'value') {
-    return coerceLeafValue(node, options.parseNumbers ? true : undefined);
+    return coerceLeafValue(node, options.parseNumbers ? true : undefined, options.bigIntOnOverflow);
   }
   const serializer = serializers[node.fn];
   if (!serializer) {

@@ -1,5 +1,5 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
-import { defaultRuleProcessorSpEL } from '@react-querybuilder/core';
+import { defaultRuleProcessorSpEL, toSpELNumber } from '@react-querybuilder/core';
 import { defaultSpELSerializers } from '../functions/spel';
 import type { SQLSerializerRegistry } from '../types';
 import { quoteLeaf } from '../utils/serializeInfix';
@@ -10,7 +10,7 @@ const factory = makeStringExprProcessor({
   fallback: defaultRuleProcessorSpEL,
   dialect: {
     renderField: field => field,
-    renderLeaf: (node, opts) => quoteLeaf(node, `'`, opts, 'double'),
+    renderLeaf: (node, opts) => quoteLeaf(node, `'`, opts, 'double', toSpELNumber),
     renderParameter: parameter => parameter,
   },
   compare: { '=': '==', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>=' },

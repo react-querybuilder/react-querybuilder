@@ -25,7 +25,12 @@ const maxInt = BigInt('2147483647');
 const maxLong = BigInt('9223372036854775807');
 
 // Unsuffixed integer literals are `int`s in SpEL; larger values need `L`
-const toSpELNumber = (v: unknown) => {
+/**
+ * Renders a numeric value as a SpEL number literal.
+ *
+ * @group Export
+ */
+export const toSpELNumber = (v: unknown): string => {
   const s = renderNumber(v);
   if (!/^[+-]?\d+$/.test(s)) return s;
   const n = BigInt(s);

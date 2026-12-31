@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
 - [#1189] `parseCEL`, `parseSpEL`, `parseJSONata`, `parseCypher`/`parseGQL`, and `parseGremlin` support the `bigIntOnOverflow` option. When `true`, integers outside the safe range of the `number` type are imported as `bigint`s. They are still rounded by default.
 - [#1189] `stringifyWithBigInts`, which is like `JSON.stringify` but writes `bigint` values as JSON numbers with all of their digits.
+- [#1231] `formatQuery` supports the `bigIntOnOverflow` option. When `true` and numbers are parsed, integer strings outside the safe range of the `number` type become `bigint`s instead of being rounded in the "parameterized", "parameterized_named", "mongodb", "mongodb_query", "prisma", "prisma_orm", "jsonlogic", "elasticsearch", "drizzle", "sequelize", "tanstack_db", "json", and "json_without_ids" formats, and in `@react-querybuilder/expr` rule processors. Vector database formats are unaffected.
+  - Added `parseNumberForFormat`, `toCELNumber`, and `toSpELNumber` to `@react-querybuilder/core`.
 
 ### Fixed
 
@@ -45,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1228] `@react-querybuilder/expr`'s "mongodb_query" and "mongodb" rule processors, and `serializeMongoAgg`, convert `bigint`s to `number`s like other rules do, unless they're outside the safe range of the `number` type but fit in a 64-bit integer. Previously they were passed through, and the MongoDB driver silently wrapped those too large for a 64-bit integer (e.g. `2n ** 70n` became `0`).
   - The "mongodb" rule processors from `@react-querybuilder/expr` and `@react-querybuilder/datetime` omit rules with non-finite numbers (e.g. `bigint`s too large for a `number`), like the default one. Previously they were exported as `null`.
   - Added `isInt64Only` and `stringifyFinite` to `@react-querybuilder/core`.
+- [#1231] `@react-querybuilder/expr` rule processors render large integers in expressions as valid literals in the "cel", "spel", and "elasticsearch" formats, even without `bigIntOnOverflow`. "spel" and "elasticsearch" add an `L` suffix to integers outside the range of a 32-bit integer, and integers outside the 64-bit range are rendered as `new java.math.BigInteger('…')` or with `.0` ("spel"), `.0` ("elasticsearch"), or `u` or `.0` ("cel").
 - [#1232] `formatQuery` with the "cypher", "gql", "gremlin", and "sparql" formats always quotes values for the "contains", "beginsWith", and "endsWith" operators and their negations. Previously numbers, numeric strings with `parseNumbers`, booleans, and `bigint`s were unquoted, as were IRIs and prefixed names (like `a:b` or `:30`) in "sparql". Only variables remain unquoted. "sparql" also joins array values with commas for these operators instead of exporting them as JSON.
 - [#1233] `formatQuery` with the "prisma" and "jsonlogic" formats joins array values with commas for the "contains", "beginsWith", and "endsWith" operators and their negations (e.g. `['a']` is exported as `'a'`), like other formats. "prisma" also converts numbers, booleans, and `bigint`s to strings for these operators, since its string filters do not accept them. Objects, like field references, are unchanged, as are arrays containing `null`, `undefined`, objects, or arrays (except "jsonlogic" field references).
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
@@ -2935,6 +2938,7 @@ _TL;DR: These are probably not breaking changes._
 [#1226]: https://github.com/react-querybuilder/react-querybuilder/issues/1226
 [#1227]: https://github.com/react-querybuilder/react-querybuilder/issues/1227
 [#1228]: https://github.com/react-querybuilder/react-querybuilder/issues/1228
+[#1231]: https://github.com/react-querybuilder/react-querybuilder/issues/1231
 [#1232]: https://github.com/react-querybuilder/react-querybuilder/issues/1232
 [#1233]: https://github.com/react-querybuilder/react-querybuilder/issues/1233
 [#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234

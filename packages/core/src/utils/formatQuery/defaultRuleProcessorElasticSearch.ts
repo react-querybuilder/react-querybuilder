@@ -1,7 +1,6 @@
-import type { DefaultOperatorName, RuleProcessor } from '../../types';
+import type { DefaultOperatorName, RuleProcessor, ValueProcessorOptions } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorElasticSearch } from './defaultRuleGroupProcessorElasticSearch';
 import { containsNonFinite, scopeSubquery } from './internalUtils';
 import {
@@ -12,6 +11,7 @@ import {
   regexFallbackRule,
   sanitizeRegexFlags,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from './utils';
 
 type RangeOperator = 'gt' | 'gte' | 'lt' | 'lte';
@@ -68,11 +68,11 @@ const getTextScript = (f: string, o: Lowercase<DefaultOperatorName>, v: string) 
   return o.startsWith('d') ? `!${script}` : script;
 };
 
-const valueRenderer = (v: unknown, parseNumbers?: boolean) =>
+const valueRenderer = (v: unknown, { parseNumbers, bigIntOnOverflow }: ValueProcessorOptions) =>
   typeof v === 'boolean'
     ? v
     : shouldRenderAsNumber(v, parseNumbers)
-      ? parseNumber(v, { parseNumbers })
+      ? parseNumberForFormat(v, { parseNumbers, bigIntOnOverflow })
       : v;
 
 // Lucene regexp reserved chars
@@ -124,7 +124,7 @@ const processRule = (
   options: Parameters<RuleProcessor>[1] = {}
 ): ElasticSearchQuery | ElasticSearchRule | false => {
   const { field, operator, value, valueSource } = rule;
-  const { parseNumbers, preserveValueOrder } = options;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder } = options;
   const operatorLC = lc(operator) as Lowercase<DefaultOperatorName>;
 
   const matchEval = processMatchMode(rule);
@@ -286,16 +286,16 @@ const processRule = (
       return {
         range: {
           [field]: {
-            [rangeOperatorMap[operatorLC]]: valueRenderer(value, parseNumbers),
+            [rangeOperatorMap[operatorLC]]: valueRenderer(value, options),
           } as RangeRule,
         },
       };
 
     case '=':
-      return { term: { [field]: valueRenderer(value, parseNumbers) } };
+      return { term: { [field]: valueRenderer(value, options) } };
 
     case '!=':
-      return { bool: { must_not: { term: { [field]: valueRenderer(value, parseNumbers) } } } };
+      return { bool: { must_not: { term: { [field]: valueRenderer(value, options) } } } };
 
     case 'null':
       return { bool: { must_not: { exists: { field } } } };
@@ -305,9 +305,9 @@ const processRule = (
 
     case 'in':
     case 'notin': {
-      const valueAsArray = toArray(value).map(v => valueRenderer(v, parseNumbers));
+      const valueAsArray = toArray(value).map(v => valueRenderer(v, options));
       if (valueAsArray.length > 0) {
-        const arr = valueAsArray.map(v => ({ term: { [field]: valueRenderer(v, parseNumbers) } }));
+        const arr = valueAsArray.map(v => ({ term: { [field]: valueRenderer(v, options) } }));
         return { bool: operatorLC === 'in' ? { should: arr } : { must_not: arr } };
       }
       return false;
@@ -329,8 +329,14 @@ const processRule = (
           shouldRenderAsNumber(first, shouldParseNumbers) &&
           shouldRenderAsNumber(second, shouldParseNumbers)
         ) {
-          const firstNum = parseNumber(first, { parseNumbers: shouldParseNumbers });
-          const secondNum = parseNumber(second, { parseNumbers: shouldParseNumbers });
+          const firstNum = parseNumberForFormat(first, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
+          const secondNum = parseNumberForFormat(second, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
           if (!preserveValueOrder && secondNum < firstNum) {
             const tempNum = secondNum;
             second = firstNum;

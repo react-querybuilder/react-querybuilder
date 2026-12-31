@@ -8,7 +8,6 @@ import type {
 import { toArray } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import { lc } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorJsonLogic } from './defaultRuleGroupProcessorJsonLogic';
 import { scopeSubquery, toStringOperand } from './internalUtils';
 import {
@@ -17,6 +16,7 @@ import {
   regexFallbackRule,
   sanitizeRegexFlags,
   shouldRenderAsNumber,
+  parseNumberForFormat,
 } from './utils';
 
 const convertOperator = (op: '<' | '<=' | '=' | '!=' | '>' | '>=') =>
@@ -71,14 +71,14 @@ const processSubquery = (rule: RuleType, options: ValueProcessorOptions): RQBJso
  */
 export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {}): RQBJsonLogic => {
   const { field, operator, value, valueSource } = rule;
-  const { parseNumbers, preserveValueOrder } = options;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder } = options;
   const valueIsField = valueSource === 'field';
   const fieldObject: JsonLogicVar = { var: field };
   const fieldOrNumberRenderer = (v: unknown) =>
     valueIsField
       ? { var: `${v}` }
       : shouldRenderAsNumber(v, parseNumbers)
-        ? parseNumber(v, { parseNumbers })
+        ? parseNumberForFormat(v, { parseNumbers, bigIntOnOverflow })
         : v;
 
   const matchEval = processMatchMode(rule);
@@ -189,8 +189,14 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
           shouldRenderAsNumber(first, shouldParseNumbers) &&
           shouldRenderAsNumber(second, shouldParseNumbers)
         ) {
-          const firstNum = parseNumber(first, { parseNumbers: shouldParseNumbers });
-          const secondNum = parseNumber(second, { parseNumbers: shouldParseNumbers });
+          const firstNum = parseNumberForFormat(first, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
+          const secondNum = parseNumberForFormat(second, {
+            parseNumbers: shouldParseNumbers,
+            bigIntOnOverflow,
+          });
           if (!preserveValueOrder && secondNum < firstNum) {
             const tempNum = secondNum;
             second = firstNum;
