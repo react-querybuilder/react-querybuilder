@@ -13,6 +13,7 @@ import {
   decodeStringEscapes,
   filterRulesByFields,
   shouldParseRegex,
+  emptyGroup,
 } from '../parserUtils';
 
 // ─── Lexer Tokens ────────────────────────────────────────────────────────────
@@ -573,7 +574,7 @@ const visitAtomicExpression = (node: CstNode): RuleOrGroup[] => {
   if (node.children.condition) {
     return [visitCondition((node.children.condition as CstNode[])[0])];
   }
-  return [{ combinator: 'and', rules: [] }];
+  return [emptyGroup()];
 };
 
 /** Rules parsed from `literal <= field` (candidate between lower bounds) */

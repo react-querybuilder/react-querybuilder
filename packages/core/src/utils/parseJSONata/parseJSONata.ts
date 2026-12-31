@@ -14,7 +14,13 @@ import type {
 import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  emptyGroup,
+  fieldIsValidUtil,
+  getFieldsArray,
+  isEmptyGroup,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import type { RegexStringMatchOperator } from '../regexLiteral';
 import { regexToStringMatch } from '../regexLiteral';
@@ -38,6 +44,7 @@ import {
   isJSONataIdentifierList,
   isJSONataIn,
   isJSONataNot,
+  isJSONataNumber,
   isJSONataOr,
   isJSONataRegex,
   isJSONataString,
@@ -142,6 +149,8 @@ function parseJSONata(
       const blockOfExpr = parseJSONataAST(expr.expressions[0]);
       // v8 ignore else
       if (blockOfExpr) {
+        // Parenthesized match-all needs no wrapper
+        if (isEmptyGroup(blockOfExpr)) return blockOfExpr;
         return ic
           ? ({ rules: [blockOfExpr] } as DefaultRuleGroupTypeIC)
           : ({
@@ -347,6 +356,14 @@ function parseJSONata(
         }
       }
     } else if (isJSONataComparison(expr)) {
+      // `1 = 1`
+      if (
+        expr.value === '=' &&
+        [expr.lhs, expr.rhs].every(e => isJSONataNumber(e) && e.value === 1)
+      ) {
+        return emptyGroup(ic);
+      }
+
       let field: string | null = null;
       // oxlint-disable-next-line typescript/no-explicit-any
       let value: any = undefined;

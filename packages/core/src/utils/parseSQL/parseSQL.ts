@@ -13,7 +13,13 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, negateGroup, shouldParseRegex } from '../parserUtils';
+import {
+  emptyGroup,
+  fieldIsValidUtil,
+  getFieldsArray,
+  negateGroup,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { SQLParser } from './sqlParser';
 import type {
@@ -101,6 +107,18 @@ const normalizeParameterPlaceholders = (
   }
   return out;
 };
+
+const isOne = (expr: SQLExpression | SQLExpressionOperand) =>
+  expr.type === 'Number' && Number(expr.value) === 1;
+
+// `1 = 1`, w/ or w/o parentheses
+const isMatchAll = (expr: SQLExpression): boolean =>
+  expr.type === 'SimpleExprParentheses'
+    ? expr.value.value.length === 1 && isMatchAll(expr.value.value[0])
+    : expr.type === 'ComparisonBooleanPrimary' &&
+      expr.operator === '=' &&
+      isOne(expr.left) &&
+      isOne(expr.right);
 
 /**
  * Options object for {@link parseSQL}.
@@ -293,6 +311,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
   const processSQLExpression = (
     expr: SQLExpression
   ): DefaultRuleType | DefaultRuleGroupTypeAny | null => {
+    if (isMatchAll(expr)) return emptyGroup(ic);
     switch (expr.type) {
       case 'NotExpression': {
         const val =

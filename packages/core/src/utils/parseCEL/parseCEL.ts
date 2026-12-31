@@ -22,8 +22,10 @@ import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
   applyBigIntOnOverflow,
+  emptyGroup,
   fieldIsValidUtil,
   getFieldsArray,
+  negateGroup,
   shouldParseRegex,
 } from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
@@ -52,6 +54,7 @@ import {
   isCELExpressionOperand,
   isCELIdentifier,
   isCELIdentifierOrChain,
+  isCELIntegerLiteral,
   isCELLikeExpression,
   isCELList,
   isCELLiteral,
@@ -394,6 +397,14 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
           : { combinator: 'and' as DefaultCombinatorName, not: true, rules: [subqueryRule] };
       }
     } else if (isCELRelation(expr)) {
+      // `1 == 1`
+      if (
+        expr.operator === '==' &&
+        [expr.left, expr.right].every(e => isCELIntegerLiteral(e) && e.value === 1)
+      ) {
+        return forwardedNegation ? negateGroup(emptyGroup(ic)) : emptyGroup(ic);
+      }
+
       let field: string | null = null;
       // oxlint-disable-next-line typescript/no-explicit-any
       let value: any = undefined;

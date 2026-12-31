@@ -114,9 +114,23 @@ export const applyBigIntOnOverflow = (
     ? BigInt(source)
     : num;
 
-/** Negates a group. Already-negated groups are wrapped so neither negation is lost. */
+/** Import of a match-all condition, e.g. `1 = 1` (`formatQuery`'s output for empty groups) */
+export function emptyGroup(independentCombinators?: false): DefaultRuleGroupType;
+export function emptyGroup(independentCombinators: boolean): DefaultRuleGroupTypeAny;
+export function emptyGroup(independentCombinators?: boolean): DefaultRuleGroupTypeAny {
+  return independentCombinators ? { rules: [] } : { combinator: 'and', rules: [] };
+}
+
+export const isEmptyGroup = (
+  rg: DefaultRuleType | DefaultRuleGroupTypeAny
+): rg is DefaultRuleGroupTypeAny => isRuleGroup(rg) && rg.rules.length === 0;
+
+/**
+ * Negates a group. Already-negated groups are wrapped so neither negation is lost, as are empty
+ * groups since `formatQuery` ignores `not` on them.
+ */
 export const negateGroup = <RG extends DefaultRuleGroupTypeAny>(group: RG): RG =>
-  (group.not
+  (group.not || group.rules.length === 0
     ? { ...('combinator' in group && { combinator: 'and' }), not: true, rules: [group] }
     : { ...group, not: true }) as RG;
 

@@ -15,7 +15,7 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import { emptyGroup, fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { regexToStringMatch } from '../regexLiteral';
 import type {
@@ -31,6 +31,7 @@ import {
   isSpELBetweenValues,
   isSpELExpressionOperand,
   isSpELIdentifier,
+  isSpELNumericLiteral,
   isSpELOpAnd,
   isSpELOpMatches,
   isSpELOpOr,
@@ -277,6 +278,14 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
           : { field, operator: 'between', value };
       }
     } else if (isSpELRelationOp(expr)) {
+      // `1 == 1`
+      if (
+        expr.type === 'op-eq' &&
+        expr.children.every(c => isSpELNumericLiteral(c) && c.value === 1)
+      ) {
+        return emptyGroup(ic);
+      }
+
       let field: string | null = null;
       // oxlint-disable-next-line typescript/no-explicit-any
       let value: any = undefined;
