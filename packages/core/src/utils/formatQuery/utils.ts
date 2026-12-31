@@ -670,11 +670,13 @@ export const regexFallbackRule = <R extends RuleType>(rule: R): R => {
 
 /**
  * Determines whether a rule is a `matches`/`doesNotMatch` rule with an invalid pattern.
- * Rules with a `valueSource` other than `"value"` are never considered invalid.
+ * Rules with a `valueSource` other than `"value"` or a `match` mode are never considered invalid.
  *
  * @group Export
  */
 export const isRegexRuleInvalid = (rule: RuleType): boolean =>
+  // `operator` is ignored w/ match modes
+  processMatchMode(rule) === null &&
   isRegexOperator(rule.operator) &&
   (rule.valueSource ?? 'value') === 'value' &&
   !isValidRegex(rule.value, rule.regexFlags);

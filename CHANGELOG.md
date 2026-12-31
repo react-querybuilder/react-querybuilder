@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1222] `formatQuery` with the "ldap", "prisma", and "sequelize" formats omits every rule with a match mode, including invalid ones (a missing or negative `threshold`, or a `value` that isn't a rule group, e.g. `{ field: 'a', operator: '=', value: 'b', match: { mode: 'all' } }`). Previously those were exported as comparisons with `value`. "tanstack_db", which also doesn't support match modes, now omits these rules too.
 - [#1224] `@react-querybuilder/datetime` rule processors no longer treat the subquery of a rule with a match mode as a date. Rules within the subquery are processed individually, except that the "mongodb" and "mongodb_query" formats don't apply date handling to them, and most formats don't yet look up their field configuration (see `context.isDateField`).
   - With the "jsonlogic" format, a custom `ruleProcessor` now receives the rule of a single-rule subquery. Previously the default one always processed it.
+- [#1225] `formatQuery` no longer omits rules with a match mode if the `operator` is "matches" or "doesNotMatch". The subquery was being validated as a regular expression, and diagnostics reported it as an invalid one.
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
 - [#1190] Comparisons between fields are imported with `valueSource: "field"`, and are validated per the `fields` and `getValueSources` options:
   - `parseCypher`/`parseGQL`: property references to the right of an operator, including dotted ones (e.g. `n.a = m.b`, which previously caused the entire query to be dropped), all items in a list, or both bounds of `between`. Lists with both properties and literal values are ignored. Previously property names were imported as strings.
@@ -2908,6 +2909,7 @@ _TL;DR: These are probably not breaking changes._
 [#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 [#1222]: https://github.com/react-querybuilder/react-querybuilder/issues/1222
 [#1224]: https://github.com/react-querybuilder/react-querybuilder/issues/1224
+[#1225]: https://github.com/react-querybuilder/react-querybuilder/issues/1225
 [#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234
 
 <!-- #endregion -->
