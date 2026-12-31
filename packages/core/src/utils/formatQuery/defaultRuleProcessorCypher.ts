@@ -1,21 +1,11 @@
-import { defaultPlaceholderFieldName, defaultPlaceholderOperatorName } from '../../defaults';
-import type {
-  FormatQueryFinalOptions,
-  FullField,
-  RuleGroupType,
-  RuleProcessor,
-  RuleType,
-  ValueProcessorOptions,
-} from '../../types';
+import type { FullField, RuleProcessor, RuleType } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
 import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCypher } from './defaultRuleGroupProcessorCypher';
-import { orderBetweenValues, renderNumber } from './internalUtils';
+import { orderBetweenValues, renderNumber, scopeSubquery } from './internalUtils';
 import {
   getSubqueryElementAlias,
-  isRegexRuleInvalid,
   processMatchMode,
   quoteCypherIdentifier,
   regexFallbackRule,
@@ -57,39 +47,6 @@ const getElementFields = (fieldData: FullField | undefined, alias: string): Full
   ];
 };
 
-/** Rule group processor options for a subquery. Fills in anything missing from `opts`. */
-const getSubqueryOptions = (
-  opts: ValueProcessorOptions,
-  alias: string
-): FormatQueryFinalOptions => {
-  const {
-    fallbackExpression = '(1 = 1)',
-    fields = [],
-    getParseNumberBoolean = () => opts.parseNumbers,
-    placeholderFieldName = defaultPlaceholderFieldName,
-    placeholderOperatorName = defaultPlaceholderOperatorName,
-    ruleProcessor = defaultRuleProcessorCypher,
-    subqueryDepth = 0,
-    validationMap = {},
-    validateRule = r => [isRegexRuleInvalid(r) ? false : validationMap[`${r.id}`], undefined],
-  } = opts as Partial<FormatQueryFinalOptions>;
-  return {
-    ...(opts as FormatQueryFinalOptions),
-    fallbackExpression,
-    fields: [
-      ...toFlatOptionArray(toFullOptionList<FullField>(fields)),
-      ...getElementFields(opts.fieldData, alias),
-    ],
-    getParseNumberBoolean,
-    placeholderFieldName,
-    placeholderOperatorName,
-    ruleProcessor,
-    subqueryDepth: subqueryDepth + 1,
-    validateRule,
-    validationMap,
-  };
-};
-
 /**
  * Default rule processor used by {@link formatQuery} for "cypher" and "gql" formats.
  *
@@ -114,19 +71,20 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     const { mode, threshold } = matchEval;
 
     const elementAlias = getSubqueryElementAlias(opts.subqueryDepth);
-    const subqueryOptions = getSubqueryOptions(opts, elementAlias);
-    const { placeholderFieldName, placeholderValueName } = subqueryOptions;
 
     const elementFilter = defaultRuleGroupProcessorCypher(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r =>
-          // Placeholders must remain recognizable
-          r.field === placeholderFieldName ||
-          (placeholderValueName !== undefined && r.value === placeholderValueName)
-            ? r
-            : scopeToElement(r, elementAlias),
-      }),
-      subqueryOptions
+      ...scopeSubquery(
+        rule,
+        {
+          ...opts,
+          fields: [
+            ...toFlatOptionArray(toFullOptionList<FullField>(opts.fields ?? [])),
+            ...getElementFields(opts.fieldData, elementAlias),
+          ],
+        },
+        { ruleProcessor: defaultRuleProcessorCypher },
+        r => scopeToElement(r, elementAlias)
+      )
     );
 
     // All rules were omitted, or `fallbackExpression` is empty

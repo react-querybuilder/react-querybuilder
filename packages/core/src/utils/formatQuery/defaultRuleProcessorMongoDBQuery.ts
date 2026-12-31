@@ -1,10 +1,10 @@
-import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorMongoDBQuery } from './defaultRuleGroupProcessorMongoDBQuery';
+import { scopeSubquery } from './internalUtils';
 import {
   getJSPropertyAccessor,
   isValidValue,
@@ -61,30 +61,25 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
     const { mode, threshold } = matchEval;
 
     const totalCount = { $size: { $ifNull: [`$${field}`, []] } };
-    const subQueryNoAggCtx = defaultRuleGroupProcessorMongoDBQuery(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
-      }),
-      {
-        ...(options as FormatQueryFinalOptions),
-        // We have to override `ruleProcessor` in case original `format` is "mongodb"
-        ruleProcessor: defaultRuleProcessorMongoDBQuery,
-        subqueryDepth: (options.subqueryDepth ?? 0) + 1,
-        context: { ...options.context, avoidFieldsAsKeys: false },
-      }
-    );
-    const subQueryWithAggCtx = defaultRuleGroupProcessorMongoDBQuery(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `$item.${r.field}` : '$item' }),
-      }),
-      {
-        ...(options as FormatQueryFinalOptions),
-        // We have to override `ruleProcessor` in case original `format` is "mongodb"
-        ruleProcessor: defaultRuleProcessorMongoDBQuery,
-        subqueryDepth: (options.subqueryDepth ?? 0) + 1,
-        context: { ...options.context, avoidFieldsAsKeys: true, inExpressionContext: true },
-      }
-    );
+    const processSubquery = (elementRef: string, subqueryContext: Record<string, unknown>) =>
+      defaultRuleGroupProcessorMongoDBQuery(
+        ...scopeSubquery(
+          rule,
+          {
+            ...options,
+            // We have to override `ruleProcessor` in case original `format` is "mongodb"
+            ruleProcessor: defaultRuleProcessorMongoDBQuery,
+            context: { ...options.context, ...subqueryContext },
+          },
+          {},
+          r => ({ ...r, field: r.field ? `${elementRef}.${r.field}` : elementRef })
+        )
+      );
+    const subQueryNoAggCtx = processSubquery(field, { avoidFieldsAsKeys: false });
+    const subQueryWithAggCtx = processSubquery('$item', {
+      avoidFieldsAsKeys: true,
+      inExpressionContext: true,
+    });
 
     // Every subquery rule was omitted
     if (!subQueryNoAggCtx) return undefined;

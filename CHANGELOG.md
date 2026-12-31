@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1225] `formatQuery` no longer omits rules with a match mode if the `operator` is "matches" or "doesNotMatch". The subquery was being validated as a regular expression, and diagnostics reported it as an invalid one.
 - [#1238] `formatQuery` with the "jsonlogic" format no longer drops the negation of a subquery with a single rule.
 - [#1246] `formatQuery` omits nested groups in which every rule was omitted because of its match mode (unsupported by the format, or invalid), and rules whose subquery has nothing left for the same reason. Previously many formats exported such groups like empty ones (e.g. `(1 = 1)`), which matched everything within an `or` group, and "drizzle" generated invalid SQL for such subqueries. This affects the "sql", "parameterized", "parameterized_named", "mongodb", "mongodb_query", "cel", "spel", "jsonata", "jsonlogic", "natural_language", "ldap" (with a custom `fallbackExpression`), "prisma", "drizzle", and "tanstack_db" formats. "drizzle" also omits rules whose subquery is empty instead of generating invalid SQL.
+- [#1223] `formatQuery` ignores rules with a placeholder field in the subqueries of rules with a match mode. Previously they were exported with the array element's alias (e.g. `elem_alias.~ == "y"`) in the "sql", "parameterized", "parameterized_named", "mongodb", "mongodb_query", "cel", "jsonata", "elasticsearch", and "drizzle" formats.
+  - With the "jsonlogic" format, the rule of a single-rule subquery is now validated and ignored if it has a placeholder field, operator, or value. If a subquery has no rules left, or never had any, the rule with the match mode is omitted, as in the other formats without a fallback expression ("elasticsearch", "drizzle", and "qdrant"). Previously the condition was `false` (e.g. `{ none: [{ var: 'f' }, false] }`, which matches everything).
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
 - [#1190] Comparisons between fields are imported with `valueSource: "field"`, and are validated per the `fields` and `getValueSources` options:
   - `parseCypher`/`parseGQL`: property references to the right of an operator, including dotted ones (e.g. `n.a = m.b`, which previously caused the entire query to be dropped), all items in a list, or both bounds of `between`. Lists with both properties and literal values are ignored. Previously property names were imported as strings.
@@ -2910,6 +2912,7 @@ _TL;DR: These are probably not breaking changes._
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 [#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 [#1222]: https://github.com/react-querybuilder/react-querybuilder/issues/1222
+[#1223]: https://github.com/react-querybuilder/react-querybuilder/issues/1223
 [#1224]: https://github.com/react-querybuilder/react-querybuilder/issues/1224
 [#1225]: https://github.com/react-querybuilder/react-querybuilder/issues/1225
 [#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234

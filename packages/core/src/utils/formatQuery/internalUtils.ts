@@ -1,7 +1,15 @@
-import type { RuleGroupTypeAny, RuleType } from '../../types';
+import { defaultPlaceholderFieldName, defaultPlaceholderOperatorName } from '../../defaults';
+import type {
+  FormatQueryFinalOptions,
+  RuleGroupType,
+  RuleGroupTypeAny,
+  RuleType,
+  ValueProcessorOptions,
+} from '../../types';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { getLikeWildcards, shouldRenderAsNumber } from './utils';
+import { transformQuery } from '../transformQuery';
+import { getLikeWildcards, isRegexRuleInvalid, shouldRenderAsNumber } from './utils';
 
 // Internal helpers (not re-exported).
 
@@ -37,6 +45,51 @@ export const trackOmissions = (root: RuleGroupTypeAny, subqueryDepth?: number) =
       return true;
     },
   };
+};
+
+/**
+ * Prepares the subquery of a match mode rule. Returns arguments for a rule group processor.
+ *
+ * `scopeRule` points a rule's field at the current array element, e.g. `x` to `elem_alias.x`.
+ * Placeholder rules aren't scoped since they must remain recognizable. `defaults` fill in options
+ * missing from direct calls (`formatQuery` supplies all of them).
+ *
+ * @internal
+ */
+export const scopeSubquery = (
+  rule: RuleType,
+  opts: ValueProcessorOptions,
+  defaults: Partial<FormatQueryFinalOptions>,
+  scopeRule: (r: RuleType) => RuleType = r => r
+): [RuleGroupType, FormatQueryFinalOptions] => {
+  const options: FormatQueryFinalOptions = {
+    fallbackExpression: '(1 = 1)',
+    fields: [],
+    getParseNumberBoolean: () => opts.parseNumbers,
+    placeholderFieldName: defaultPlaceholderFieldName,
+    placeholderOperatorName: defaultPlaceholderOperatorName,
+    validationMap: {},
+    validateRule: r => [
+      isRegexRuleInvalid(r) ? false : options.validationMap[`${r.id}`],
+      undefined,
+    ],
+    ...defaults,
+    ...(opts as Partial<FormatQueryFinalOptions>),
+    subqueryDepth: (opts.subqueryDepth ?? 0) + 1,
+  } as FormatQueryFinalOptions;
+  const { placeholderFieldName, placeholderOperatorName, placeholderValueName } = options;
+
+  const isPlaceholder = (r: RuleType) =>
+    r.field === placeholderFieldName ||
+    r.operator === placeholderOperatorName ||
+    (placeholderValueName !== undefined && r.value === placeholderValueName);
+
+  const query = transformQuery(rule.value as RuleGroupType, {
+    omitPath: true,
+    ruleProcessor: r => (isPlaceholder(r) ? r : scopeRule(r)),
+  });
+
+  return [query, options];
 };
 
 // Integers, mixed numbers/fractions, and decimals w/ all-zero fractional digits (no separators)

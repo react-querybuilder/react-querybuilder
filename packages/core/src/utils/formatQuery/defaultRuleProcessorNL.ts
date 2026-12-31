@@ -1,7 +1,6 @@
 import type {
   DefaultOperatorName,
   ExportOperatorMap,
-  FormatQueryFinalOptions,
   FullOption,
   RuleProcessor,
 } from '../../types';
@@ -10,6 +9,7 @@ import { lc } from '../misc';
 import { getOption, toFullOptionList } from '../optGroupUtils';
 import { defaultRuleGroupProcessorNL } from './defaultRuleGroupProcessorNL';
 import { defaultValueProcessorNL } from './defaultValueProcessorNL';
+import { scopeSubquery } from './internalUtils';
 import {
   getQuotedFieldName,
   isRegexOperator,
@@ -148,13 +148,18 @@ export const defaultRuleProcessorNL: RuleProcessor = (rule, opts) => {
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
 
-    const nestedArrayFilter = defaultRuleGroupProcessorNL(rule.value, {
-      ...(opts as FormatQueryFinalOptions),
-      fields: toFullOptionList(fieldData?.subproperties ?? []),
-      // Post-process once, at top level only
-      nlPostProcessor: undefined,
-      subqueryDepth: ((opts as FormatQueryFinalOptions).subqueryDepth ?? 0) + 1,
-    });
+    const nestedArrayFilter = defaultRuleGroupProcessorNL(
+      ...scopeSubquery(
+        rule,
+        {
+          ...opts,
+          fields: toFullOptionList(fieldData?.subproperties ?? []),
+          // Post-process once, at top level only
+          nlPostProcessor: undefined,
+        },
+        { ruleProcessor: defaultRuleProcessorNL, fallbackExpression: '1 is 1', translations: {} }
+      )
+    );
     // Every subquery rule was omitted
     if (!nestedArrayFilter) return '';
 

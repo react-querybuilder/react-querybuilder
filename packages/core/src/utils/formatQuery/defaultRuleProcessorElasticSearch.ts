@@ -1,15 +1,9 @@
-import type {
-  DefaultOperatorName,
-  FormatQueryFinalOptions,
-  RuleGroupType,
-  RuleProcessor,
-} from '../../types';
+import type { DefaultOperatorName, RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorElasticSearch } from './defaultRuleGroupProcessorElasticSearch';
-import { containsNonFinite } from './internalUtils';
+import { containsNonFinite, scopeSubquery } from './internalUtils';
 import {
   escapeSingleQuotedString,
   isRegexOperator,
@@ -141,10 +135,10 @@ const processRule = (
     const { mode } = matchEval;
 
     const subQuery = defaultRuleGroupProcessorElasticSearch(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
-      }),
-      options as FormatQueryFinalOptions
+      ...scopeSubquery(rule, options, { ruleProcessor: defaultRuleProcessorElasticSearch }, r => ({
+        ...r,
+        field: r.field ? `${field}.${r.field}` : field,
+      }))
     ) as ElasticSearchQuery | ElasticSearchRule;
 
     // If the subquery didn't produce valid output, return false

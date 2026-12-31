@@ -1,13 +1,13 @@
-import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
+import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorJSONata } from './defaultRuleGroupProcessorJSONata';
 import {
   getNonFiniteLiteral,
   isRenderedLess,
   parseExactNumber,
   renderNumber,
+  scopeSubquery,
 } from './internalUtils';
 import {
   getQuotedFieldName,
@@ -84,13 +84,10 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
 
     const totalCount = `$count(${qfn(field)})`;
     const nestedArrayFilter = defaultRuleGroupProcessorJSONata(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `$v.${r.field}` : '$v' }),
-      }),
-      {
-        ...(options as FormatQueryFinalOptions),
-        subqueryDepth: (options.subqueryDepth ?? 0) + 1,
-      }
+      ...scopeSubquery(rule, options, { ruleProcessor: defaultRuleProcessorJSONata }, r => ({
+        ...r,
+        field: r.field ? `$v.${r.field}` : '$v',
+      }))
     );
     // Every subquery rule was omitted
     if (!nestedArrayFilter) return '';
