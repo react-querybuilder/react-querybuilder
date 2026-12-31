@@ -3,8 +3,8 @@ import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { escapeRegexLiteral } from '../regexLiteral';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorMongoDBQuery } from './defaultRuleGroupProcessorMongoDBQuery';
+import { scopeSubquery } from './internalUtils';
 import {
   getJSPropertyAccessor,
   isValidValue,
@@ -61,28 +61,31 @@ export const defaultRuleProcessorMongoDBQuery: RuleProcessor = (
     const { mode, threshold } = matchEval;
 
     const totalCount = { $size: { $ifNull: [`$${field}`, []] } };
-    const subQueryNoAggCtx = defaultRuleGroupProcessorMongoDBQuery(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
-      }),
-      {
-        ...(options as FormatQueryFinalOptions),
-        // We have to override `ruleProcessor` in case original `format` is "mongodb"
-        ruleProcessor: defaultRuleProcessorMongoDBQuery,
-        context: { ...options.context, avoidFieldsAsKeys: false },
-      }
+    const { validateRule } = options as FormatQueryFinalOptions;
+    const noAggCtx = scopeSubquery(
+      value as RuleGroupType,
+      r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
+      validateRule
     );
-    const subQueryWithAggCtx = defaultRuleGroupProcessorMongoDBQuery(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `$item.${r.field}` : '$item' }),
-      }),
-      {
-        ...(options as FormatQueryFinalOptions),
-        // We have to override `ruleProcessor` in case original `format` is "mongodb"
-        ruleProcessor: defaultRuleProcessorMongoDBQuery,
-        context: { ...options.context, avoidFieldsAsKeys: true, inExpressionContext: true },
-      }
+    const subQueryNoAggCtx = defaultRuleGroupProcessorMongoDBQuery(noAggCtx.subquery, {
+      ...(options as FormatQueryFinalOptions),
+      validateRule: noAggCtx.validateRule,
+      // We have to override `ruleProcessor` in case original `format` is "mongodb"
+      ruleProcessor: defaultRuleProcessorMongoDBQuery,
+      context: { ...options.context, avoidFieldsAsKeys: false },
+    });
+    const withAggCtx = scopeSubquery(
+      value as RuleGroupType,
+      r => ({ ...r, field: r.field ? `$item.${r.field}` : '$item' }),
+      validateRule
     );
+    const subQueryWithAggCtx = defaultRuleGroupProcessorMongoDBQuery(withAggCtx.subquery, {
+      ...(options as FormatQueryFinalOptions),
+      validateRule: withAggCtx.validateRule,
+      // We have to override `ruleProcessor` in case original `format` is "mongodb"
+      ruleProcessor: defaultRuleProcessorMongoDBQuery,
+      context: { ...options.context, avoidFieldsAsKeys: true, inExpressionContext: true },
+    });
 
     const filteredCount = {
       $size: {

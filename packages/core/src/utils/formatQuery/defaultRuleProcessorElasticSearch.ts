@@ -7,9 +7,8 @@ import type {
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorElasticSearch } from './defaultRuleGroupProcessorElasticSearch';
-import { containsNonFinite } from './internalUtils';
+import { containsNonFinite, scopeSubquery } from './internalUtils';
 import {
   escapeSingleQuotedString,
   isRegexOperator,
@@ -140,12 +139,15 @@ const processRule = (
   } else if (matchEval) {
     const { mode } = matchEval;
 
-    const subQuery = defaultRuleGroupProcessorElasticSearch(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
-      }),
-      options as FormatQueryFinalOptions
-    ) as ElasticSearchQuery | ElasticSearchRule;
+    const { subquery, validateRule } = scopeSubquery(
+      rule.value as RuleGroupType,
+      r => ({ ...r, field: r.field ? `${field}.${r.field}` : field }),
+      (options as FormatQueryFinalOptions).validateRule
+    );
+    const subQuery = defaultRuleGroupProcessorElasticSearch(subquery, {
+      ...(options as FormatQueryFinalOptions),
+      validateRule,
+    }) as ElasticSearchQuery | ElasticSearchRule;
 
     // If the subquery didn't produce valid output, return false
     if (Object.keys(subQuery).length === 0) {

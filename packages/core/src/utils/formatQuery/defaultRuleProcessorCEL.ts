@@ -1,7 +1,6 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
 import {
   escapeNewlines,
@@ -9,6 +8,7 @@ import {
   isRenderedLess,
   parseExactNumber,
   renderNumber,
+  scopeSubquery,
 } from './internalUtils';
 import {
   getSubqueryElementAlias,
@@ -71,11 +71,14 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
     const subqueryDepth = opts.subqueryDepth ?? 0;
     const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
 
-    const celQuery = transformQuery(rule.value as RuleGroupType, {
-      ruleProcessor: r => ({ ...r, field: `${arrayElementAlias}${r.field ? `.${r.field}` : ''}` }),
-    });
-    const nestedArrayFilter = defaultRuleGroupProcessorCEL(celQuery, {
+    const { subquery, validateRule } = scopeSubquery(
+      rule.value as RuleGroupType,
+      r => ({ ...r, field: `${arrayElementAlias}${r.field ? `.${r.field}` : ''}` }),
+      (opts as FormatQueryFinalOptions).validateRule
+    );
+    const nestedArrayFilter = defaultRuleGroupProcessorCEL(subquery, {
       ...(opts as FormatQueryFinalOptions),
+      validateRule,
       subqueryDepth: subqueryDepth + 1,
     });
 

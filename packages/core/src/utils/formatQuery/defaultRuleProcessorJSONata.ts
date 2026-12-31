@@ -1,13 +1,13 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorJSONata } from './defaultRuleGroupProcessorJSONata';
 import {
   getNonFiniteLiteral,
   isRenderedLess,
   parseExactNumber,
   renderNumber,
+  scopeSubquery,
 } from './internalUtils';
 import {
   getQuotedFieldName,
@@ -82,12 +82,15 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
 
+    const { subquery, validateRule } = scopeSubquery(
+      value as RuleGroupType,
+      r => ({ ...r, field: r.field ? `$v.${r.field}` : '$v' }),
+      (options as FormatQueryFinalOptions).validateRule
+    );
     const totalCount = `$count(${qfn(field)})`;
     const filteredCount = `$count($filter(${qfn(field)}, function($v) {${defaultRuleGroupProcessorJSONata(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: r.field ? `$v.${r.field}` : '$v' }),
-      }),
-      options as FormatQueryFinalOptions
+      subquery,
+      { ...(options as FormatQueryFinalOptions), validateRule }
     )}}))`;
 
     switch (mode) {

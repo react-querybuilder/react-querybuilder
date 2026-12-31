@@ -1,4 +1,4 @@
-import type { RuleGroupType } from '../../../types';
+import type { FormatQueryOptions, MatchConfig, RuleGroupType } from '../../../types';
 import { formatQuery } from '../formatQuery';
 import { stripParamPrefix, withParamPrefix } from '../utils';
 
@@ -173,6 +173,62 @@ describe('parameter value source', () => {
         })
       ).toBe('(f1 = :p1 and f2 = :p2)');
     });
+  });
+
+  describe('validation within subqueries', () => {
+    const sub = (
+      rules: RuleGroupType['rules'],
+      match: MatchConfig = { mode: 'some' }
+    ): RuleGroupType => ({
+      combinator: 'and',
+      rules: [{ field: 'f', operator: '=', match, value: { combinator: 'and', rules } }],
+    });
+    const param = (field: string, value: string) => ({
+      field,
+      operator: '=',
+      value,
+      valueSource: 'parameter' as const,
+    });
+    const getParameters = (field: string) => (field === 'x' ? [{ name: 'p', label: 'p' }] : []);
+    const options = { getParameters, preset: 'postgresql' } as const;
+
+    it.each([
+      ['cel', 'f.exists(elem_alias, elem_alias.x == p)'],
+      ['cypher', "any(elem_alias IN f WHERE elem_alias.x = 'p')"],
+      ['jsonata', '$count($filter(f, function($v) {$v.x = "p"})) > 0'],
+      ['mongodb_query', { 'f.x': 'p' }],
+      [
+        'elasticsearch',
+        {
+          bool: {
+            must: [
+              { nested: { path: 'f', query: { bool: { must: [{ term: { 'f.x': 'p' } }] } } } },
+            ],
+          },
+        },
+      ],
+      ['spel', 'f.?[x == p].size() >= 1'],
+    ] as const)(
+      'calls `getParameters` with the original field name for "%s"',
+      (format, expected) => {
+        const spy = vi.fn(getParameters);
+        expect(
+          formatQuery(sub([param('x', 'p')]), { format, getParameters: spy } as FormatQueryOptions)
+        ).toEqual(expected);
+        expect([...new Set(spy.mock.calls.map(([f]) => f))]).toEqual(['x']);
+      }
+    );
+
+    it.each(['cel', 'cypher', 'jsonata', 'mongodb_query', 'sql', 'parameterized'] as const)(
+      'still drops rules referencing unknown parameters for "%s"',
+      format => {
+        const kept = sub([param('x', 'p')]);
+        const both = sub([param('x', 'p'), param('x', 'unknown'), param('y', 'p')]);
+        expect(formatQuery(both, { format, ...options })).toEqual(
+          formatQuery(kept, { format, ...options })
+        );
+      }
+    );
   });
 
   describe('non-SQL formats', () => {
