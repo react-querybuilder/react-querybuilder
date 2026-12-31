@@ -36,7 +36,7 @@ export const parseExactNumber = (v: unknown): number | bigint => {
 };
 
 // Valid number literal in every format
-const plainNumberRegex = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+const plainNumberRegex = /^(-?)(0|[1-9]\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i;
 
 /**
  * Renders a numeric value (see {@link shouldRenderAsNumber}) as a number literal. Strings are
@@ -114,24 +114,39 @@ export const getLikeEscapeClause = (
     ? ` escape '${preset === 'mysql' ? '\\\\' : '\\'}'`
     : '';
 
-const decimalRegex = /^-?\d+(?:\.\d+)?$/;
-const toComparable = (s: string) => (/^-?\d+$/.test(s) ? BigInt(s) : Number(s));
+// Splits a number literal into the parts of `sign * 0.digits * 10 ** magnitude`
+const parseLiteral = (s: string) => {
+  const match = plainNumberRegex.exec(s);
+  if (!match) return null;
+  const [, minus, int, frac = '', exp = '0'] = match;
+  const allDigits = int + frac;
+  const digits = allDigits.replace(/^0+/, '');
+  return digits
+    ? {
+        sign: minus ? -1 : 1,
+        digits,
+        magnitude: BigInt(int.length - (allDigits.length - digits.length)) + BigInt(exp),
+      }
+    : { sign: 0, digits, magnitude: BigInt(0) };
+};
 
 /**
  * Whether `a` is less than `b` when both are rendered as number literals. Compares text since large
  * `number`s don't print their exact value (`2 ** 60` prints as `1152921504606847000`, not `...6976`).
+ * E notation is compared exactly, without expanding it.
  *
  * @internal
  */
 export const isRenderedLess = (a: unknown, b: unknown): boolean => {
   const [aText, bText] = [renderNumber(a), renderNumber(b)];
-  if (!decimalRegex.test(aText) || !decimalRegex.test(bText)) {
-    return toComparable(aText) < toComparable(bText);
-  }
-  const [aInt, aFrac = ''] = aText.split('.');
-  const [bInt, bFrac = ''] = bText.split('.');
-  const scale = Math.max(aFrac.length, bFrac.length);
-  return BigInt(aInt + aFrac.padEnd(scale, '0')) < BigInt(bInt + bFrac.padEnd(scale, '0'));
+  const [aLit, bLit] = [parseLiteral(aText), parseLiteral(bText)];
+  // `NaN`/`±Infinity`: any finite literal can be treated as 0
+  if (!aLit || !bLit) return (aLit ? 0 : Number(aText)) < (bLit ? 0 : Number(bText));
+  if (aLit.sign !== bLit.sign) return aLit.sign < bLit.sign;
+  const [small, large] = aLit.sign < 0 ? [bLit, aLit] : [aLit, bLit];
+  if (small.magnitude !== large.magnitude) return small.magnitude < large.magnitude;
+  const length = Math.max(small.digits.length, large.digits.length);
+  return small.digits.padEnd(length, '0') < large.digits.padEnd(length, '0');
 };
 
 /**

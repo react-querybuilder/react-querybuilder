@@ -199,6 +199,65 @@ it('orders integers and E notation exactly', () => {
   );
 });
 
+describe('orders E notation exactly', () => {
+  const pairs: [smaller: string, larger: string][] = [
+    ['1152921504606846979', '1.152921504606847e18'],
+    ['1.152921504606846978e18', '1152921504606846979'],
+    ['-1.152921504606847e18', '-1152921504606846979'],
+    // Overflow/underflow `number`
+    ['1e400', '1e500'],
+    ['-1e500', '-1e400'],
+    ['1e-500', '1e-400'],
+    ['-1e-400', '0e5'],
+    ['5', '1e999999999'],
+    // Unsafe integer exponents
+    ['2e9007199254740992', '1e9007199254740993'],
+    ['1e+9007199254740992', '1e+9007199254740993'],
+    ['1e-9007199254740993', '1e-9007199254740992'],
+    // Different digit counts
+    ['12e1', '120.5'],
+    ['0.05', '1.2e-1'],
+    ['9e2', '1E3'],
+  ];
+
+  it.each(pairs)('%s, %s', (smaller, larger) => {
+    for (const value of [
+      [smaller, larger],
+      [larger, smaller],
+    ]) {
+      expect(fq('gremlin', 'between', value)).toBe(`.has('f', between(${smaller}, ${larger}))`);
+      expect(fq('cypher', 'between', value)).toBe(`${smaller} <= f AND f <= ${larger}`);
+    }
+  });
+
+  it('sparql', () => {
+    const [smaller, larger] = pairs[0];
+    for (const value of [
+      [smaller, larger],
+      [larger, smaller],
+    ]) {
+      expect(fq('sparql', 'between', value)).toBe(`?f >= ${smaller} && ?f <= ${larger}`);
+    }
+  });
+
+  it.each([
+    ['12.5e1', '125'],
+    ['0e5', '-0.00'],
+    ['1e3', '1000.0'],
+  ])('does not swap equal values (%s, %s)', (a, b) => {
+    expect(fq('cypher', 'between', [a, b])).toBe(`${a} <= f AND f <= ${b}`);
+    expect(fq('cypher', 'between', [b, a])).toBe(`${b} <= f AND f <= ${a}`);
+  });
+
+  it('non-finite numbers', () => {
+    expect(fq('cypher', 'between', [Infinity, '1e400'])).toBe('1e400 <= f AND f <= Infinity');
+    expect(fq('cypher', 'between', ['-1e400', -Infinity])).toBe('-Infinity <= f AND f <= -1e400');
+    expect(fq('cypher', 'between', [Infinity, -Infinity])).toBe('-Infinity <= f AND f <= Infinity');
+    expect(fq('cypher', 'between', [Number.NaN, '-5'])).toBe('NaN <= f AND f <= -5');
+    expect(fq('cypher', 'between', ['5', Number.NaN])).toBe('5 <= f AND f <= NaN');
+  });
+});
+
 it('orders params by value', () => {
   // `Number('1152921504606846980')` is 1152921504606846976
   const [num, big] = [Number('1152921504606846980'), 1152921504606846978n];
