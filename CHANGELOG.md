@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1222] `formatQuery` with the "ldap", "prisma", and "sequelize" formats omits every rule with a match mode, including invalid ones (a missing or negative `threshold`, or a `value` that isn't a rule group, e.g. `{ field: 'a', operator: '=', value: 'b', match: { mode: 'all' } }`). Previously those were exported as comparisons with `value`. "tanstack_db", which also doesn't support match modes, now omits these rules too.
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
 - [#1190] Comparisons between fields are imported with `valueSource: "field"`, and are validated per the `fields` and `getValueSources` options:
   - `parseCypher`/`parseGQL`: property references to the right of an operator, including dotted ones (e.g. `n.a = m.b`, which previously caused the entire query to be dropped), all items in a list, or both bounds of `between`. Lists with both properties and literal values are ignored. Previously property names were imported as strings.
@@ -2903,6 +2904,8 @@ _TL;DR: These are probably not breaking changes._
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 [#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
+[#1222]: https://github.com/react-querybuilder/react-querybuilder/issues/1222
+[#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234
 
 <!-- #endregion -->
 

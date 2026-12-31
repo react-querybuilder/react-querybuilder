@@ -3,7 +3,7 @@ import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import type { TsDbExpression } from './tanStackDbTypes.ts';
-import { isValidValue, regexFallbackRule, shouldRenderAsNumber } from './utils';
+import { isValidValue, processMatchMode, regexFallbackRule, shouldRenderAsNumber } from './utils';
 
 /**
  * Default rule processor used by {@link formatQuery} for the "tanstack_db" format.
@@ -20,7 +20,8 @@ export const defaultRuleProcessorTanStackDB: RuleProcessor = (
   const refs = context._tanstackDbRefs;
   const primaryRef: string | undefined = context._tanstackDbPrimaryRef;
 
-  if (!ops || !refs || !primaryRef) return undefined;
+  // Match modes are not supported in this format
+  if (!ops || !refs || !primaryRef || processMatchMode(rule) !== null) return undefined;
 
   const { and, eq, gt, gte, inArray, isNull, like, lt, lte, not } = ops;
 
