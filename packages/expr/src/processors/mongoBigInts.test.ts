@@ -69,3 +69,12 @@ describe('"mongodb" non-finite values', () => {
     }
   );
 });
+
+// Like Mongoose subdocuments: internal cycles removed by `toJSON`
+it('serializes values with cycles removed by `toJSON`', () => {
+  const value: Record<string, unknown> = { toJSON: () => 'x' };
+  value.parent = value;
+  expect(expressionRuleProcessorMongoDB({ field: 'f', operator: '=', value }, {})).toBe(
+    '{"f":"x"}'
+  );
+});

@@ -2,7 +2,7 @@ import type { DefaultOperatorName, RuleProcessor, ValueProcessorOptions } from '
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { defaultRuleGroupProcessorElasticSearch } from './defaultRuleGroupProcessorElasticSearch';
-import { scopeSubquery } from './internalUtils';
+import { containsNonFinite, scopeSubquery } from './internalUtils';
 import {
   escapeSingleQuotedString,
   isRegexOperator,
@@ -11,7 +11,6 @@ import {
   regexFallbackRule,
   sanitizeRegexFlags,
   shouldRenderAsNumber,
-  containsNonFinite,
   parseNumberForFormat,
 } from './utils';
 

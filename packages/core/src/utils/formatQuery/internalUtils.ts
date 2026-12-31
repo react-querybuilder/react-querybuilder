@@ -128,7 +128,7 @@ export const scopeSubquery = (
   defaults: Partial<FormatQueryFinalOptions>,
   scopeRule: (r: RuleType) => RuleType = r => r
 ): [RuleGroupType, FormatQueryFinalOptions] => {
-  const options: FormatQueryFinalOptions = {
+  const allDefaults = {
     fallbackExpression: '(1 = 1)',
     fields: [],
     getParseNumberBoolean: () => opts.parseNumbers,
@@ -140,9 +140,16 @@ export const scopeSubquery = (
       getFieldData(r, options.fields)?.validator,
     ],
     ...defaults,
+  } as Partial<FormatQueryFinalOptions>;
+  const options = {
+    ...allDefaults,
     ...(opts as Partial<FormatQueryFinalOptions>),
     subqueryDepth: (opts.subqueryDepth ?? 0) + 1,
   } as FormatQueryFinalOptions;
+  // Explicitly `undefined` options don't override defaults
+  for (const [k, v] of Object.entries(allDefaults)) {
+    (options as unknown as Record<string, unknown>)[k] ??= v;
+  }
   const { placeholderFieldName, placeholderOperatorName, placeholderValueName } = options;
 
   const parent = (opts as ScopedOptions)[subqueryRuleInfo] ?? subqueryRules.get(rule);
@@ -278,6 +285,16 @@ export const getNonFiniteLiteral = (
   const n = toNonFinite(v, parseNumbers);
   return n === undefined ? undefined : Number.isNaN(n) ? nan : n > 0 ? inf : negInf;
 };
+
+/**
+ * Whether a rule processor result contains a `NaN`/`±Infinity` number at any depth.
+ *
+ * @internal
+ */
+export const containsNonFinite = (v: unknown): boolean =>
+  typeof v === 'number'
+    ? !Number.isFinite(v)
+    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));
 
 /**
  * Returns the ` escape '\'` clause for `LIKE` expressions when `escapeLikeWildcards` is set and

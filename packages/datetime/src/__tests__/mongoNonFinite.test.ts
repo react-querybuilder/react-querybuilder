@@ -20,3 +20,15 @@ describe('"mongodb" date/time non-finite values', () => {
     ).toBe('{"$and":[{"$expr":true}]}');
   });
 });
+
+// Like Mongoose subdocuments: internal cycles removed by `toJSON`
+it('serializes values with cycles removed by `toJSON`', () => {
+  const value: Record<string, unknown> = { toJSON: () => 'x' };
+  value.parent = value;
+  expect(
+    getDatetimeRuleProcessorMongoDB(rqbDateTimeLibraryAPI)(
+      { field: 'f', operator: '=', value },
+      { fieldData: { name: 'f' } as never }
+    )
+  ).toBe('{"f":"x"}');
+});
