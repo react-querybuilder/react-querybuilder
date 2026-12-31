@@ -22,9 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- [#1189] `formatQuery` with the "mongodb_query" format no longer rounds `bigint` values outside the safe range of the `number` type. They remain `bigint`s in the generated object (unless they don't fit in a 64-bit integer), so use `stringifyWithBigInts` instead of `JSON.stringify` if the object might contain them. The "mongodb" format writes these values with all of their digits.
+- [#1189] `formatQuery` with the "mongodb_query" format no longer rounds `bigint` values outside the safe range of the `number` type. They remain `bigint`s in the generated object (unless they don't fit in a 64-bit integer), so use `stringifyWithBigInts` instead of `JSON.stringify` if the object might contain them. The "mongodb" format writes the same values with all of their digits. Both formats still round values that don't fit in a 64-bit integer.
 - [#1189] `parseMongoDB` no longer ignores `bigint` values.
-- [#1189] `parseSQL` with `bigIntOnOverflow`, `parseNumber` with `bigIntOnOverflow`, and `coerceBigIntValue` no longer round large non-integers to a `bigint` (e.g. `9007199254740992.5` became `9007199254740993n`). They're parsed as `number`s instead.
+- [#1189] `parseSQL` with `bigIntOnOverflow`, `parseNumber` with `bigIntOnOverflow`, and `coerceBigIntValue` no longer round large non-integers to a `bigint` (e.g. `9007199254740992.5` became `9007199254740993n`). They're parsed as `number`s instead (`coerceBigIntValue` returns the original string if no parsing method is provided).
 - [#1199] `formatQuery` with `parseNumbers` exports numeric strings like `"1,234"`, `"1_234"`, and `"1 1/2"` as the parsed number in the "sql", "cypher", "gql", "gremlin", "sparql", "cel", "spel", "jsonata", "ldap", and "natural_language" formats. Previously they were exported verbatim, so `in ('1,234')` became `in (1,234)`.
   - Strings with a leading `+`, `.`, or `0` (e.g. `"+5"`, `".5"`, `"010"`) are also normalized since some of these languages reject or misinterpret them. Other plain numbers like `"1.50"` and `"1e3"` are unchanged.
   - "cypher", "gql", "gremlin", and "sparql" order "between" values that contain separators or fractions.
