@@ -5,8 +5,8 @@ import type { MongoDbSupportedOperators } from './types';
 export const getRegExStr = (re: string | RegExp): string =>
   typeof re === 'string' ? re : re.source;
 
-export const isPrimitive = (v: unknown): v is string | number | boolean =>
-  typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
+export const isPrimitive = (v: unknown): v is string | number | bigint | boolean =>
+  typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean';
 
 export const mongoDbToRqbOperatorMap: Partial<
   Record<MongoDbSupportedOperators, DefaultOperatorName>

@@ -18,10 +18,18 @@ import {
 // `$where` is server-side JS; non-identifier path segments → bracket access
 const jsRef = (f: unknown) => getJSPropertyAccessor(`${f}`);
 
+/** Unsafe integers that fit in `int64` stay `bigint`s. BSON drivers wrap anything larger. */
+const isInt64Only = (value: unknown): value is bigint =>
+  typeof value === 'bigint' &&
+  !Number.isSafeInteger(Number(value)) &&
+  BigInt.asIntN(64, value) === value;
+
 const processNumber = <T>(value: unknown, fallback: T, parseNumbers = false) =>
-  shouldRenderAsNumber(value, parseNumbers || typeof value === 'bigint')
-    ? Number(parseNumber(value, { parseNumbers: 'strict' }))
-    : fallback;
+  isInt64Only(value)
+    ? value
+    : shouldRenderAsNumber(value, parseNumbers || typeof value === 'bigint')
+      ? Number(parseNumber(value, { parseNumbers: 'strict' }))
+      : fallback;
 
 // `$regexMatch` errors on non-string (non-null) input; non-strings never match
 const regexMatch = (field: string, regex: unknown, neg: boolean, options?: string) => {

@@ -162,10 +162,10 @@ bytes_literal
   | "B" string_literal -> { type: 'BytesLiteral', value: $2 }
   ;
 number_literal
-  : INT_LIT -> { type: 'IntegerLiteral', value: parseInt($1, /x/.test($1) ? 16 : 10) }
-  | UINT_LIT = -> { type: 'UnsignedIntegerLiteral', value: parseInt($1.replace(/u$/i, ''), /^0x/.test($1) ? 16 : 10) }
+  : INT_LIT -> { type: 'IntegerLiteral', value: (yy.parseInteger || parseInt)($1) }
+  | UINT_LIT = -> { type: 'UnsignedIntegerLiteral', value: (yy.parseInteger || parseInt)($1.replace(/u$/i, '')) }
   | FLOAT_LIT = -> { type: 'FloatLiteral', value: parseFloat($1) }
-  | '-' INT_LIT -> { type: 'IntegerLiteral', value: -parseInt($2, /x/.test($2) ? 16 : 10) }
+  | '-' INT_LIT -> { type: 'IntegerLiteral', value: -(yy.parseInteger || parseInt)($2) }
   | '-' FLOAT_LIT -> { type: 'FloatLiteral', value: -parseFloat($2) }
   ;
 boolean_literal

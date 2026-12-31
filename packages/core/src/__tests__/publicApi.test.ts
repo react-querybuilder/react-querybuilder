@@ -277,6 +277,7 @@ const publicApi: string[] = [
   'sqlDialectPresets',
   'standardClassnames',
   'strictAbortReasons',
+  'stringifyWithBigInts',
   'stripParamPrefix',
   'structuralSignature',
   'subqueryElementAliasBase',
