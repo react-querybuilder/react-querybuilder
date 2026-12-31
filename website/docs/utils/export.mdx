@@ -233,6 +233,8 @@ Generate objects for Prisma ORM `where` properties using the "prisma" format:
 
 > _Note: This format does not support field-to-field comparisons, so rules with `valueSource: "field"` will always be invalid._
 
+For the "contains", "beginsWith", and "endsWith" operators and their negations, numbers, booleans, and `bigint`s are converted to strings, and arrays are joined with commas. Objects, like [field references](https://www.prisma.io/docs/orm/reference/prisma-client-reference#compare-columns-in-the-same-table), are passed through.
+
 ```ts
 const where = formatQuery(query, 'prisma');
 
@@ -534,6 +536,8 @@ Generate objects for JsonLogic `apply` function (see https://jsonlogic.com/):
 ```ts
 formatQuery(query, 'jsonlogic');
 ```
+
+Array values for the "contains", "beginsWith", and "endsWith" operators and their negations are joined with commas.
 
 Output (JSON object):
 

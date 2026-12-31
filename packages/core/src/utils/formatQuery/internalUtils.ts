@@ -190,6 +190,20 @@ export const scopeSubquery = (
   return [query, { ...options, fields, ruleProcessor, validateRule }];
 };
 
+/**
+ * Operand of a string operator like "contains" for targets that require a string. Arrays are
+ * comma-joined, like in the SQL formats. `null`, `undefined`, and objects (e.g. Prisma field
+ * references), incl. arrays containing them, are returned as is.
+ *
+ * @internal
+ */
+export const toStringOperand = (value: unknown): unknown =>
+  (Array.isArray(value) ? value : [value]).every(v =>
+    /^(?:string|number|boolean|bigint)$/.test(typeof v)
+  )
+    ? `${value}`
+    : value;
+
 // Integers, mixed numbers/fractions, and decimals w/ all-zero fractional digits (no separators)
 const exactIntegerRegex = /^([+-]?)\s*(?:(\d+)\s+)?(\d+)(?:\.0+|\s*\/\s*(\d+))?$/;
 

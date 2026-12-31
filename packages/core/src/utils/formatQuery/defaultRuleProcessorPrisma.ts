@@ -2,6 +2,7 @@ import type { ParseNumbersPropConfig, RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { toStringOperand } from './internalUtils';
 import {
   isValidValue,
   prismaOperators,
@@ -57,22 +58,22 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
     }
 
     case 'contains':
-      return { [field]: { contains: value } };
+      return { [field]: { contains: toStringOperand(value) } };
 
     case 'beginswith':
-      return { [field]: { startsWith: value } };
+      return { [field]: { startsWith: toStringOperand(value) } };
 
     case 'endswith':
-      return { [field]: { endsWith: value } };
+      return { [field]: { endsWith: toStringOperand(value) } };
 
     case 'doesnotcontain':
-      return { NOT: { [field]: { contains: value } } };
+      return { NOT: { [field]: { contains: toStringOperand(value) } } };
 
     case 'doesnotbeginwith':
-      return { NOT: { [field]: { startsWith: value } } };
+      return { NOT: { [field]: { startsWith: toStringOperand(value) } } };
 
     case 'doesnotendwith':
-      return { NOT: { [field]: { endsWith: value } } };
+      return { NOT: { [field]: { endsWith: toStringOperand(value) } } };
 
     case 'null':
       return { [field]: null };

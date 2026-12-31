@@ -36,6 +36,18 @@ const testPrisma = ({ query, expectedResult, fqOptions }: TestSQLParams) => {
 };
 
 describe('Prisma', () => {
+  test('passes field references through to string operators', async () => {
+    const value = prisma.superusers.fields.firstName;
+    const where = formatQuery(
+      { combinator: 'and', rules: [{ field: 'firstName', operator: 'contains', value }] },
+      'prisma'
+    );
+    expect(where).toStrictEqual({ firstName: { contains: value } });
+    await expect(prisma.superusers.findMany({ where })).resolves.toHaveLength(
+      superUsersPostgres.length
+    );
+  });
+
   // Prisma does not support field-to-field comparisons (returns undefined)
   for (const [name, t] of Object.entries(dbTests(superUsersPostgres)).filter(
     ([k]) => !k.startsWith('f2f ')
