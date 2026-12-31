@@ -1387,7 +1387,7 @@ describe('formatQuery("diagnostics")', () => {
         id: 'g-root',
         combinator: 'and',
         rules: [
-          { id: 'r-1', field: 'age', operator: '=', value: ' otherAge ', valueSource: 'field' },
+          { id: 'r-1', field: 'age', operator: 'in', value: [' otherAge '], valueSource: 'field' },
         ],
       };
       const result = formatQuery(query, {
