@@ -1,7 +1,22 @@
-import type { RuleProcessor } from '../../types';
+import { defaultPlaceholderFieldName, defaultPlaceholderOperatorName } from '../../defaults';
+import type {
+  FormatQueryFinalOptions,
+  FullField,
+  RuleGroupType,
+  RuleProcessor,
+  RuleType,
+  ValueProcessorOptions,
+} from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
-import { orderBetweenValues } from './internalUtils';
+import { lc } from '../misc';
+import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
+import { transformQuery } from '../transformQuery';
+import { defaultRuleGroupProcessorCypher } from './defaultRuleGroupProcessorCypher';
+import { orderBetweenValues, renderNumber } from './internalUtils';
 import {
+  getSubqueryElementAlias,
+  isRegexRuleInvalid,
+  processMatchMode,
   quoteCypherIdentifier,
   regexFallbackRule,
   shouldRenderAsNumber,
@@ -11,8 +26,74 @@ import {
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
   escapeQuotes ? `${v}`.replaceAll(/(['\\])/g, '\\$1') : `${v}`;
 
+/** Scopes a subquery rule's field(s) to the list element bound to `alias`. */
+const scopeToElement = (rule: RuleType, alias: string): RuleType => {
+  // Elements w/o properties can only be compared to fields outside the list
+  if (!rule.field) return { ...rule, field: alias };
+  const scope = (v: unknown) => (typeof v === 'string' ? `${alias}.${v.trim()}` : v);
+  const field = `${alias}.${rule.field}`;
+  if (rule.valueSource !== 'field' || rule.match?.mode) return { ...rule, field };
+  const isMultiValue =
+    Array.isArray(rule.value) || /^(?:not)?(?:in|between)$/.test(lc(rule.operator));
+  return {
+    ...rule,
+    field,
+    value: isMultiValue ? toArray(rule.value).map(scope) : scope(rule.value),
+  };
+};
+
+/**
+ * Field definitions for the list element bound to `alias` and its properties. Only `value` is
+ * aliased, so `fieldData` conditions based on `name` still apply.
+ */
+const getElementFields = (fieldData: FullField | undefined, alias: string): FullField[] => {
+  if (!fieldData) return [];
+  const { matchModes: _mm, subproperties, ...elementData } = fieldData;
+  return [
+    { ...elementData, value: alias },
+    ...toFlatOptionArray(toFullOptionList<FullField>(subproperties ?? [])).map(f =>
+      Object.assign({}, f, { value: `${alias}.${f.value}` })
+    ),
+  ];
+};
+
+/** Rule group processor options for a subquery. Fills in anything missing from `opts`. */
+const getSubqueryOptions = (
+  opts: ValueProcessorOptions,
+  alias: string
+): FormatQueryFinalOptions => {
+  const {
+    fallbackExpression = '(1 = 1)',
+    fields = [],
+    getParseNumberBoolean = () => opts.parseNumbers,
+    placeholderFieldName = defaultPlaceholderFieldName,
+    placeholderOperatorName = defaultPlaceholderOperatorName,
+    ruleProcessor = defaultRuleProcessorCypher,
+    subqueryDepth = 0,
+    validationMap = {},
+    validateRule = r => [isRegexRuleInvalid(r) ? false : validationMap[`${r.id}`], undefined],
+  } = opts as Partial<FormatQueryFinalOptions>;
+  return {
+    ...(opts as FormatQueryFinalOptions),
+    fallbackExpression,
+    fields: [
+      ...toFlatOptionArray(toFullOptionList<FullField>(fields)),
+      ...getElementFields(opts.fieldData, alias),
+    ],
+    getParseNumberBoolean,
+    placeholderFieldName,
+    placeholderOperatorName,
+    ruleProcessor,
+    subqueryDepth: subqueryDepth + 1,
+    validateRule,
+    validationMap,
+  };
+};
+
 /**
  * Default rule processor used by {@link formatQuery} for "cypher" and "gql" formats.
+ *
+ * Rules with a `match` mode are only supported for "cypher". They are omitted for "gql".
  *
  * @group Export
  */
@@ -24,6 +105,59 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
   const { escapeQuotes, parseNumbers, preserveValueOrder } = opts;
   const { operator, value, valueSource } = rule;
   const field = quoteCypherIdentifier(rule.field);
+  const matchEval = processMatchMode(rule);
+
+  if (matchEval !== null) {
+    // List predicates and comprehensions are not part of GQL
+    if (!matchEval || opts.format === 'gql') return '';
+
+    const { mode, threshold } = matchEval;
+
+    const elementAlias = getSubqueryElementAlias(opts.subqueryDepth);
+    const subqueryOptions = getSubqueryOptions(opts, elementAlias);
+    const { placeholderFieldName, placeholderValueName } = subqueryOptions;
+
+    const elementFilter = defaultRuleGroupProcessorCypher(
+      transformQuery(value as RuleGroupType, {
+        ruleProcessor: r =>
+          // Placeholders must remain recognizable
+          r.field === placeholderFieldName ||
+          (placeholderValueName !== undefined && r.value === placeholderValueName)
+            ? r
+            : scopeToElement(r, elementAlias),
+      }),
+      subqueryOptions
+    );
+
+    // All rules were omitted, or `fallbackExpression` is empty
+    if (!elementFilter) return '';
+
+    const filteredList = `${elementAlias} IN ${field} WHERE ${elementFilter}`;
+
+    switch (mode) {
+      case 'all':
+        return `all(${filteredList})`;
+
+      case 'none':
+        return `none(${filteredList})`;
+
+      case 'some':
+        return `any(${filteredList})`;
+
+      case 'atleast':
+      case 'atmost':
+      case 'exactly': {
+        const op = mode === 'atleast' ? '>=' : mode === 'atmost' ? '<=' : '=';
+        const count =
+          threshold > 0 && threshold < 1 ? `(size(${field}) * ${threshold})` : threshold;
+        return `size([${filteredList}]) ${op} ${count}`;
+      }
+
+      default:
+        return '';
+    }
+  }
+
   const valueIsField = valueSource === 'field';
   const operatorTL = operator.toLowerCase();
 
@@ -31,8 +165,7 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     if (v === null || v === undefined) return 'null';
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return quoteCypherIdentifier(trimIfString(v) as string);
-    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 

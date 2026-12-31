@@ -245,7 +245,8 @@ export const isValidValue = (value: unknown): boolean =>
 /**
  * Determines whether {@link formatQuery} should render the given value as a number.
  * As long as `parseNumbers` is `true`, `number` and `bigint` values will return `true` and
- * `string` values will return `true` if they test positive against {@link numericRegex}.
+ * `string` values will return `true` if they test positive against {@link numericRegex} and
+ * can be parsed (e.g. not `"0/0"`).
  *
  * @group Export
  */
@@ -253,7 +254,9 @@ export const shouldRenderAsNumber = (value: unknown, parseNumbers?: boolean): bo
   !!parseNumbers &&
   (typeof value === 'number' ||
     typeof value === 'bigint' ||
-    (typeof value === 'string' && numericRegex.test(value)));
+    (typeof value === 'string' &&
+      numericRegex.test(value) &&
+      typeof parseNumber(value, { parseNumbers: 'strict' }) === 'number'));
 
 /**
  * Used by {@link formatQuery} to determine whether the given value processor is a

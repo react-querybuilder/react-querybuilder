@@ -42,6 +42,8 @@ export const getDatetimeRuleProcessorCypher =
     const { context = {} } = opts;
 
     if (
+      // Date processing doesn't apply to subqueries
+      rule.match?.mode ||
       isNonDateValueSource(rule.valueSource) ||
       !processIsDateField(context.isDateField, rule, opts)
     ) {
