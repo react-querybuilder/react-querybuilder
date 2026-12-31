@@ -6,9 +6,10 @@ import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorParameterized } from './defaultRuleGroupProcessorParameterized';
 import { defaultOperatorProcessorSQL } from './defaultRuleProcessorSQL';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
-import { getLikeEscapeClause, orderBetweenValues } from './internalUtils';
+import { getLikeEscapeClause } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
+  getLikeWildcards,
   getQuotedFieldName,
   getSubqueryElementAlias,
   isRegexOperator,
@@ -243,12 +244,15 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
     return finalize(`${ruleField} ${sqlOperator} (${inParams.join(', ')})`);
   } else if (sqlOperatorLowerCase === 'between' || sqlOperatorLowerCase === 'not between') {
     const valueAsArray = toArray(rule.value, { retainEmptyStrings: true });
-    const [first, second] = orderBetweenValues(
-      valueAsArray
-        .slice(0, 2)
-        .map(v => (shouldRenderAsNumber(v, parseNumbers) ? parseNumber(v, { parseNumbers }) : v)),
-      { parseNumbers: !!parseNumbers, preserveValueOrder: opts?.preserveValueOrder }
-    );
+    const bounds: unknown[] = valueAsArray
+      .slice(0, 2)
+      .map(v => (shouldRenderAsNumber(v, parseNumbers) ? parseNumber(v, { parseNumbers }) : v));
+    // Params are bound as values, so compare values instead of rendered text
+    const isSwapped =
+      !opts?.preserveValueOrder &&
+      bounds.every(v => typeof v === 'number' || typeof v === 'bigint') &&
+      bounds[1] < bounds[0];
+    const [first, second] = isSwapped ? [bounds[1], bounds[0]] : bounds;
     if (parameterized) {
       params.push(first, second);
       return finalize(
@@ -267,13 +271,18 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
   }
 
   let paramValue = rule.value;
-  if (typeof rule.value === 'string') {
-    if (shouldRenderAsNumber(rule.value, parseNumbers)) {
+  // `LIKE` patterns are always strings, so non-string values (incl. arrays) need wildcards too
+  const isLike =
+    getLikeWildcards(lc(rule.operator)).some(Boolean) &&
+    rule.value !== null &&
+    rule.value !== undefined;
+  if (isLike || typeof rule.value === 'string') {
+    if (!isLike && shouldRenderAsNumber(rule.value, parseNumbers)) {
       paramValue = parseNumber(rule.value, { parseNumbers });
     } else {
       // Note that we're using `value` here, which has been processed through
       // a `valueProcessor`, as opposed to `rule.value` which has not
-      paramValue = /^'.*'$/g.test(value)
+      paramValue = /^'.*'$/s.test(value)
         ? value.replaceAll(/(^'|'$)/g, '')
         : /* v8 ignore next -- @preserve */ value;
     }

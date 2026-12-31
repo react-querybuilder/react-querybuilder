@@ -1,5 +1,5 @@
 import type { GrafeoDB as GrafeoDBType } from '@grafeo-db/js';
-import type { RuleGroupType } from '../../../types';
+import type { RuleGroupType, RuleType } from '../../../types';
 import { transformQuery } from '../../transformQuery';
 import type { SuperUser, TestSQLParams } from '../dbqueryTestUtils';
 import {
@@ -318,4 +318,75 @@ describe('Cypher (Grafeo) hostile field names', () => {
       []
     );
   });
+});
+
+describe('match modes (Grafeo)', () => {
+  let listDB: GrafeoDBType;
+
+  beforeAll(() => {
+    listDB = GrafeoDB.create();
+    listDB.createNode(['T'], {
+      id: 'full',
+      strs: ['x', 'y', 'y'],
+      objs: [
+        { p: 1, q: 1, tags: ['a', 'b'] },
+        { p: 2, q: 3, tags: ['a'] },
+      ],
+    });
+    listDB.createNode(['T'], { id: 'empty', strs: [], objs: [] });
+    listDB.createNode(['T'], { id: 'missing' });
+  });
+
+  afterAll(() => {
+    listDB?.close();
+  });
+
+  const str = (value: string): RuleGroupType => ({
+    combinator: 'and',
+    rules: [{ field: '', operator: '=', value }],
+  });
+  const objs = (rule: RuleGroupType['rules'][number]): RuleGroupType => ({
+    combinator: 'and',
+    rules: [rule],
+  });
+  const taggedA = {
+    field: 'tags',
+    operator: '=',
+    match: { mode: 'some' as const },
+    value: str('a'),
+  };
+
+  // Predicates on missing (`null`) lists are `null`, so 'missing' never matches
+  const cases: [string, string, RuleType['match'], RuleGroupType, string[]][] = [
+    ['all', 'strs', { mode: 'all' }, str('y'), ['empty']],
+    ['some', 'strs', { mode: 'some' }, str('x'), ['full']],
+    ['none', 'strs', { mode: 'none' }, str('x'), ['empty']],
+    ['atLeast', 'strs', { mode: 'atLeast', threshold: 2 }, str('y'), ['full']],
+    ['atMost', 'strs', { mode: 'atMost', threshold: 1 }, str('y'), ['empty']],
+    ['exactly', 'strs', { mode: 'exactly', threshold: 2 }, str('y'), ['full']],
+    ['atLeast (fraction)', 'strs', { mode: 'atLeast', threshold: 0.5 }, str('x'), ['empty']],
+    ['atMost (fraction)', 'strs', { mode: 'atMost', threshold: 0.5 }, str('x'), ['empty', 'full']],
+    ['nested', 'objs', { mode: 'exactly', threshold: 2 }, objs(taggedA), ['full']],
+    [
+      'value field',
+      'objs',
+      { mode: 'exactly', threshold: 1 },
+      objs({ field: 'p', operator: '=', value: 'q', valueSource: 'field' }),
+      ['full'],
+    ],
+  ];
+
+  for (const [name, field, match, value, expected] of cases) {
+    test(name, async () => {
+      const where = formatQuery(
+        { combinator: 'and', rules: [{ field: `t.${field}`, operator: '=', match, value }] },
+        'cypher'
+      );
+      // oxlint-disable-next-line typescript/no-explicit-any
+      const result = await (listDB as any).executeCypher(
+        `MATCH (t:T) WHERE ${where} RETURN t.id ORDER BY t.id`
+      );
+      expect(result.toArray()).toEqual(expected.map(id => ({ 't.id': id })));
+    });
+  }
 });

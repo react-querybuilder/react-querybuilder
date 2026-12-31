@@ -1,5 +1,5 @@
 import type { FullField, RuleProcessor, ValueSource } from '@react-querybuilder/core';
-import { getDatatypeCategory } from '@react-querybuilder/core';
+import { getDatatypeCategory, trimIfString } from '@react-querybuilder/core';
 import type {
   IsDateField,
   IsDateFieldFunction,
@@ -98,7 +98,8 @@ export const isDateLikeDatatype = (datatype: unknown, pattern: RegExp): boolean 
  * is an array) with a concrete ISO 8601 string, resolved via
  * {@link resolveRelativeDateTime}. The "now" reference can be pinned with
  * `opts.context.relativeDateTimeBase` for deterministic output; precision (date-only vs
- * full) follows the field's `datatype`. Non-relative values pass through unchanged.
+ * full) follows the field's `datatype`. Non-relative values pass through unchanged, except
+ * strings in arrays are trimmed (some date libraries reject or misread padded strings).
  */
 export const materializeRelativeValues = (
   apiFns: RQBDateTimeLibraryAPI,
@@ -112,7 +113,7 @@ export const materializeRelativeValues = (
     const resolved = resolveRelativeDateTime(apiFns, v, base);
     return dateOnly ? apiFns.toISOStringDateOnly(resolved) : apiFns.toISOString(resolved);
   };
-  return Array.isArray(value) ? value.map(conv) : conv(value);
+  return Array.isArray(value) ? value.map(v => trimIfString(conv(v))) : conv(value);
 };
 
 /**

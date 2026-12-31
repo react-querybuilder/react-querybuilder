@@ -1,7 +1,12 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
-import { escapeNewlines, orderBetweenValues } from './internalUtils';
-import { regexFallbackRule, shouldRenderAsNumber, toInlineFlagsRegex } from './utils';
+import { escapeNewlines, orderBetweenValues, renderNumber } from './internalUtils';
+import {
+  processMatchMode,
+  regexFallbackRule,
+  shouldRenderAsNumber,
+  toInlineFlagsRegex,
+} from './utils';
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
   escapeNewlines(escapeQuotes ? `${v}`.replaceAll(/(['\\])/g, '\\$1') : `${v}`);
@@ -18,6 +23,9 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
   // v8 ignore next
   opts = {}
 ) => {
+  // Match modes are not supported in this format
+  if (processMatchMode(rule) !== null) return '';
+
   const { escapeQuotes, parseNumbers, preserveValueOrder } = opts;
   const { field, operator, value, valueSource } = rule;
   const valueIsField = valueSource === 'field';
@@ -30,8 +38,7 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
     if (v === null || v === undefined) return 'null';
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return trimIfString(v) as string;
-    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 

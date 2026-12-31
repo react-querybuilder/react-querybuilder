@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [#1188] `formatQuery` supports all match modes in the "cypher" format, using `all()`, `any()`, `none()`, and `size()`.
 - [#1182] Support for Prisma ORM 8+ with the new "prisma_orm" format for `formatQuery`. It generates a function for the `.where()` method: `db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all()`. The "prisma" format is unchanged and still targets Prisma 7 and earlier.
   - `@react-querybuilder/datetime`: `datetimeRuleProcessorPrismaORM` and `getDatetimeRuleProcessorPrismaORM`.
   - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
@@ -20,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - [#1222] `formatQuery` with the "ldap", "prisma", and "sequelize" formats omits rules with an invalid match mode (e.g. a missing `threshold`). Previously the subquery was exported as a value.
+- [#1199] `formatQuery` with `parseNumbers` exports numeric strings like `"1,234"`, `"1_234"`, and `"1 1/2"` as the parsed number in the "sql", "cypher", "gql", "gremlin", "sparql", "cel", "spel", "jsonata", "ldap", and "natural_language" formats. Previously they were exported verbatim, so `in ('1,234')` became `in (1,234)`.
+  - Strings with a leading `+`, `.`, or `0` (e.g. `"+5"`, `".5"`, `"010"`) are also normalized since some of these languages reject or misinterpret them. Other plain numbers like `"1.50"` and `"1e3"` are unchanged.
+  - "cypher", "gql", "gremlin", and "sparql" order "between" values that contain separators or fractions.
+  - "sql", "cel", "spel", "jsonata", "ldap", and "natural_language" no longer round large integers in "between" values.
+  - `shouldRenderAsNumber` returns `false` for strings that can't be parsed (`"0/0"`), so they're exported as strings.
+- [#1196] `formatQuery` with the "parameterized" and "parameterized_named" formats:
+  - `LIKE` wildcards are added to arrays and other non-string values (except `null` and `undefined`), matching the "sql" format (e.g. `['50%']` with the "contains" operator is bound as `'%50%%'`). Numeric strings also get wildcards when `parseNumbers` is set. Previously these values were bound without wildcards.
+  - Strings containing line breaks are no longer bound with extra quotes around them.
+- [#1193] `toArray` no longer trims strings in arrays (elements of comma-separated strings are still trimmed). This affects list values in all `formatQuery` formats: `value: [' c ']` with the "in" operator is now exported as `' c '` instead of `'c'`. With `listsAsArrays`, it also allows typing spaces in "between" value editors.
+  - Field and parameter names in arrays aren't trimmed either, and "between" rules with whitespace-only strings in an array are no longer ignored.
+- [#1188] `formatQuery` omits rules with match modes in the "gql", "gremlin", and "sparql" formats, which don't support them. Previously the subquery was exported as a string (e.g. `f = '[object Object]'`).
+- [#1188] `@react-querybuilder/datetime`: the Cypher/GQL and SPARQL rule processors handle match modes on date fields the same way as `formatQuery`. Previously the rule was always omitted or, with duration operators, the subquery was exported as a string.
 - [#1215] `parseJsonLogic` fixes:
   - `in` operations with two fields (e.g. `{ in: [{ var: 'f2' }, { var: 'f1' }] }`) use the second operand as the `field` and the first as the `value`, matching the output of `formatQuery` for `contains` and `doesNotContain` rules. Previously they were swapped.
   - `in` lists containing a mix of strings, numbers, `bigint`s, and booleans are imported. Previously the rule was ignored.
@@ -2862,7 +2875,11 @@ _TL;DR: These are probably not breaking changes._
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
 [#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
 [#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
+[#1188]: https://github.com/react-querybuilder/react-querybuilder/issues/1188
+[#1193]: https://github.com/react-querybuilder/react-querybuilder/issues/1193
+[#1196]: https://github.com/react-querybuilder/react-querybuilder/issues/1196
 [#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
+[#1199]: https://github.com/react-querybuilder/react-querybuilder/issues/1199
 [#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
 [#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
 [#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215

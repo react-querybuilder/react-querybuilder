@@ -237,11 +237,11 @@ When a rule has a valid `match` property, the `operator` property is ignored. Th
 
 Export format support for subqueries varies by implementation:
 
-| Support level | Formats                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------- |
-| Full          | "jsonlogic"[^1], "jsonata", "cel", "spel", "natural_language", ~~"mongodb"~~, "mongodb_query" |
-| Partial       | "sql"[^2], "parameterized"[^2], "drizzle"[^2], "elasticsearch"[^3]                            |
-| None          | "parameterized_named"[^4], "prisma", "prisma_orm", "sequelize", "tanstack_db", "ldap"         |
+| Support level | Formats                                                                                                           |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Full          | "jsonlogic"[^1], "jsonata", "cel", "spel", "cypher", "natural_language", ~~"mongodb"~~, "mongodb_query"           |
+| Partial       | "sql"[^2], "parameterized"[^2], "drizzle"[^2], "elasticsearch"[^3]                                                |
+| None          | "parameterized_named"[^4], "prisma", "prisma_orm", "sequelize", "tanstack_db", "ldap", "gql", "gremlin", "sparql" |
 
 :::caution
 

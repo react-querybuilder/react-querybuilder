@@ -1,14 +1,14 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { parseNumber } from '../parseNumber';
+import { isRenderedLess, parseExactNumber, renderNumber } from './internalUtils';
 import { processMatchMode, regexFallbackRule, shouldRenderAsNumber } from './utils';
 
 const negateIf = (clause: string, negate: boolean) => (negate ? `(!${clause})` : `${clause}`);
 
 // RFC 4515 requires `*`, `(`, `)`, `\` and NUL to be escaped as `\XX` (two hex digits).
 const ldapEscape = (s: unknown) =>
-  `${trimIfString(s)}`.replaceAll(
+  `${s}`.replaceAll(
     /[\0()&|=<>~*\\/]/g,
     (m: string) => `\\${m.codePointAt(0)!.toString(16).padStart(2, '0')}`
   );
@@ -23,8 +23,9 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
   // v8 ignore next
   options = {}
 ) => {
-  const { field, operator, value, valueSource } = regexFallbackRule(rule);
-  const { preserveValueOrder } = options;
+  const { field, operator, value: rawValue, valueSource } = regexFallbackRule(rule);
+  const value = trimIfString(rawValue);
+  const { parseNumbers, preserveValueOrder } = options;
   const operatorLC = lc(operator);
 
   // Bail out if...
@@ -32,30 +33,33 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
     // This is a field comparison (which LDAP does not support), or
     valueSource === 'field' ||
     // `value` is null/undefined/empty and the operator is not unary, or
-    (nullOrUndefinedOrEmpty(value) && operatorLC !== 'null' && operatorLC !== 'notnull') ||
+    (nullOrUndefinedOrEmpty(rawValue) && operatorLC !== 'null' && operatorLC !== 'notnull') ||
     // a `match` property is found, valid or not (match modes are not supported in this format)
     processMatchMode(rule) !== null
   ) {
     return '';
   }
 
+  const fmtVal = (v: unknown) =>
+    ldapEscape(shouldRenderAsNumber(v, parseNumbers) ? renderNumber(v) : v);
+
   switch (operatorLC) {
     case '=':
     case '!=':
-      return negateIf(`(${field}=${ldapEscape(value)})`, operatorLC === '!=');
+      return negateIf(`(${field}=${fmtVal(value)})`, operatorLC === '!=');
 
     // LDAP only has `>=` and `<=`, so strict comparisons also exclude equality
     case '>':
     case '<': {
-      const v = ldapEscape(value);
+      const v = fmtVal(value);
       return `(&(${field}${operatorLC}=${v})(!(${field}=${v})))`;
     }
 
     case '>=':
-      return `(${field}>=${ldapEscape(value)})`;
+      return `(${field}>=${fmtVal(value)})`;
 
     case '<=':
-      return `(${field}<=${ldapEscape(value)})`;
+      return `(${field}<=${fmtVal(value)})`;
 
     case 'contains':
     case 'doesnotcontain':
@@ -77,7 +81,7 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
     case 'notin': {
       const valueAsArray = toArray(value);
       return negateIf(
-        `(|${valueAsArray.map(val => `(${field}=${ldapEscape(val)})`).join('')})`,
+        `(|${valueAsArray.map(val => `(${field}=${fmtVal(val)})`).join('')})`,
         operatorLC === 'notin'
       );
     }
@@ -94,12 +98,8 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
       }
 
       const [first, second] = valueAsArray;
-      const firstNum = shouldRenderAsNumber(first, true)
-        ? parseNumber(first, { parseNumbers: true })
-        : Number.NaN;
-      const secondNum = shouldRenderAsNumber(second, true)
-        ? parseNumber(second, { parseNumbers: true })
-        : Number.NaN;
+      const firstNum = shouldRenderAsNumber(first, true) ? parseExactNumber(first) : Number.NaN;
+      const secondNum = shouldRenderAsNumber(second, true) ? parseExactNumber(second) : Number.NaN;
       let firstValue = Number.isNaN(firstNum) ? first : firstNum;
       let secondValue = Number.isNaN(secondNum) ? second : secondNum;
 
@@ -107,7 +107,7 @@ export const defaultRuleProcessorLDAP: RuleProcessor = (
         !preserveValueOrder &&
         firstValue === firstNum &&
         secondValue === secondNum &&
-        secondNum < firstNum
+        isRenderedLess(secondNum, firstNum)
       ) {
         const tempNum = secondNum;
         secondValue = firstNum;

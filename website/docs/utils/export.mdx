@@ -831,6 +831,37 @@ Output (string):
 n.firstName = 'Steve' AND n.lastName = 'Vai'
 ```
 
+Rules with [match modes](../tips/subqueries) are exported to "cypher" as list predicates (`all()`, `any()`, `none()`) or, for modes with a threshold, as the `size()` of a filtered list. In subqueries on object properties, field names in rules with `valueSource: "field"` refer to properties of the same list element. GQL has no equivalent syntax, so these rules are omitted from "gql".
+
+```ts
+formatQuery(
+  {
+    combinator: 'and',
+    rules: [
+      {
+        field: 'n.tags',
+        operator: '=',
+        match: { mode: 'some' },
+        value: { combinator: 'and', rules: [{ field: '', operator: 'beginsWith', value: 'a' }] },
+      },
+      {
+        field: 'n.scores',
+        operator: '=',
+        match: { mode: 'atLeast', threshold: 2 },
+        value: { combinator: 'and', rules: [{ field: '', operator: '>', value: 90 }] },
+      },
+    ],
+  },
+  'cypher'
+);
+```
+
+Output (string):
+
+```
+any(elem_alias IN n.tags WHERE elem_alias STARTS WITH 'a') AND size([elem_alias IN n.scores WHERE elem_alias > 90]) >= 2
+```
+
 ### SPARQL
 
 Generate [SPARQL](https://www.w3.org/TR/sparql11-query/) `FILTER` expressions using the "sparql" format:
@@ -1129,6 +1160,23 @@ Pass an object as the second argument for fine-grained output control:
 ### Parse numbers
 
 Render values as numbers instead of quoted strings using `parseNumbers: true`. See [Number parsing](./misc#number-parsing) for details.
+
+Numeric strings that aren't plain number literals, like those with separators or fractions, are exported as the parsed number:
+
+```ts
+const query = {
+  combinator: 'and',
+  rules: [
+    { field: 'population', operator: 'in', value: ['1,234', '5_678'] },
+    { field: 'cups', operator: '=', value: '1 1/2' },
+  ],
+};
+
+formatQuery(query, { format: 'sql', parseNumbers: true });
+/*
+"(population in (1234, 5678) and cups = 1.5)"
+*/
+```
 
 #### Preserve value order
 
