@@ -544,6 +544,8 @@ function parseMongoDB(
         ? { ...only, not: true }
         : { combinator: 'and', not: true, rules: [only] };
     } else if (key === '$not' && isPojo(keyValue)) {
+      // Negated match-all => matches none
+      if (isMatchAll(keyValue)) return { combinator: 'and', not: true, rules: [] };
       const ruleOrGroup = processMongoDbQueryObject(keyValue);
       if (ruleOrGroup && unsupportedCount === previouslyUnsupported) {
         if (isRuleGroupType(ruleOrGroup)) {

@@ -700,7 +700,6 @@ it('ignores invalid stuff', () => {
   expect(parseMongoDB({ $and: ['Test'] })).toEqual(emptyRuleGroup);
   expect(parseMongoDB({ $and: [{}, {}] })).toEqual(emptyRuleGroup);
   expect(parseMongoDB({ $or: ['Test'] })).toEqual(emptyRuleGroup);
-  expect(parseMongoDB({ $not: {} })).toEqual(emptyRuleGroup);
   expect(parseMongoDB({ $expr: { $eq: 'invalid' } })).toEqual(emptyRuleGroup);
 });
 
@@ -960,6 +959,23 @@ describe('$nor (#1135)', () => {
     // parse-format-parse
     const once = parseMongoDB({ $nor: [{}] });
     expect(parseMongoDB(formatQuery(once, 'mongodb_query'))).toEqual(matchNone);
+  });
+
+  it('treats $not of a match-all condition as match-none', () => {
+    const matchNone = { combinator: 'and', not: true, rules: [] };
+    const b = { field: 'b', operator: '=', value: 'y' };
+    for (const $not of [{}, { $expr: true }, { $comment: 'x' }, { $and: [{ $expr: true }, {}] }]) {
+      expect(parseMongoDB({ $not })).toEqual(matchNone);
+      expect(parseMongoDB({ $and: [{ b: 'y' }, { $not }] })).toEqual({
+        combinator: 'and',
+        rules: [b, matchNone],
+      });
+      expect(parseMongoDB({ $not: { $not } })).toEqual({
+        combinator: 'and',
+        not: true,
+        rules: [matchNone],
+      });
+    }
   });
 
   it('drops unparseable $nor clauses', () => {
