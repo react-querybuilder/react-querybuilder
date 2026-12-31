@@ -107,20 +107,15 @@ export interface ParseMongoDbOptions extends ParserCommonOptions {
 
 const emptyRuleGroup: DefaultRuleGroupType = { combinator: 'and', rules: [] };
 
-// `{}`, `{$expr:true}` (formatter's empty-group output), or `$and` of only those
-const isMatchAll = (obj: Record<string, unknown>): boolean => {
-  const keys = objectKeys(obj);
-  if (keys.length === 0) return true;
-  if (keys.length !== 1) return false;
-  if (keys[0] === '$expr') return obj.$expr === true;
-  const v = obj.$and;
-  return (
-    keys[0] === '$and' &&
-    Array.isArray(v) &&
-    v.length > 0 &&
-    v.every(c => isPojo(c) && isMatchAll(c))
+// `{}`, `{$expr:true}` (formatter's empty-group output), or `$and` of only those, w/ or w/o
+// `$comment`
+const isMatchAll = (obj: Record<string, unknown>): boolean =>
+  Object.entries(obj).every(
+    ([k, v]) =>
+      k === '$comment' ||
+      (k === '$expr' && v === true) ||
+      (k === '$and' && Array.isArray(v) && v.length > 0 && v.every(c => isPojo(c) && isMatchAll(c)))
   );
-};
 
 /**
  * Converts a MongoDB query object or parseable string into a query suitable
@@ -316,18 +311,25 @@ function parseMongoDB(
   }
 
   /**
-   * Combines two comparisons of the same field to other fields into a "between"/"notBetween" rule.
-   * Returns `false` if the fields are invalid, `undefined` if not a range.
+   * Combines two comparisons of the same field to other fields into a "between"/"notBetween" rule,
+   * or a group if only the individual comparisons are valid. Returns `false` if either bound is
+   * invalid, `undefined` if not a range.
    */
   function processFieldRange(
     operator: 'between' | 'notBetween',
     lower: unknown,
     upper: unknown
-  ): DefaultRuleType | false | undefined {
+  ): DefaultRuleType | DefaultRuleGroupType | false | undefined {
     const [field, from] = mongoDbFieldPair(lower) ?? [];
     const [upperField, to] = mongoDbFieldPair(upper) ?? [];
     if (!field || !from || !to || field !== upperField) return undefined;
-    if (![from, to].every(f => fieldIsValid(field, operator, f))) return false;
+    if (![from, to].every(f => fieldIsValid(field, operator, f))) {
+      const between = operator === 'between';
+      const lowerRule = processFieldComparison(between ? '$gte' : '$lt', lower);
+      const upperRule = processFieldComparison(between ? '$lte' : '$gt', upper);
+      if (!lowerRule || !upperRule) return false;
+      return { combinator: between ? 'and' : 'or', rules: [lowerRule, upperRule] };
+    }
     const value = listsAsArrays ? [from, to] : joinWith([from, to], ',');
     return { field, operator, value, valueSource: 'field' };
   }
@@ -433,15 +435,13 @@ function parseMongoDB(
         return unsupported();
       }
 
-      let fieldRange: ReturnType<typeof processFieldRange>;
-
       // Check if this should result in a "between" clause
       if (keyValue.length === 2 && keyValue.every(kv => objectKeys(kv).length === 1)) {
         const [rule1, rule2] = keyValue;
         const [ruleKey1, ruleKey2] = keyValue.map(kv => objectKeys(kv)[0]);
         const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
-        fieldRange = processFieldRange('between', clauses.$gte, clauses.$lte);
-        if (fieldRange) return fieldRange;
+        const fieldRange = processFieldRange('between', clauses.$gte, clauses.$lte);
+        if (fieldRange !== undefined) return fieldRange;
         if (
           ruleKey1 === ruleKey2 &&
           !ruleKey1.startsWith('$') &&
@@ -474,8 +474,6 @@ function parseMongoDB(
         | DefaultRuleGroupType
       )[];
 
-      // Don't keep only one bound of a range
-      if (fieldRange === false && rules.length < 2) return false;
       return rules.length > 0 ? { combinator: 'and', rules } : false;
     } else if (key === '$or') {
       if (!Array.isArray(keyValue) || keyValue.length === 0 || !keyValue.every(v => isPojo(v))) {
@@ -516,10 +514,10 @@ function parseMongoDB(
         }
       }
 
-      const rules = keyValue.map(l => processMongoDbQueryObject(l)).filter(Boolean) as (
-        | DefaultRuleType
-        | DefaultRuleGroupType
-      )[];
+      // Match-all clauses are kept as empty groups since omitting them would narrow the `$or`
+      const rules = keyValue
+        .map(l => (isMatchAll(l) ? { combinator: 'and', rules: [] } : processMongoDbQueryObject(l)))
+        .filter(Boolean) as (DefaultRuleType | DefaultRuleGroupType)[];
 
       if (unsupportedCount > previouslyUnsupported) return false;
       return rules.length > 0 ? { combinator: 'or', rules } : false;
