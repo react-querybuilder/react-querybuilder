@@ -69,9 +69,10 @@ it('works for basic relations', () => {
   expectParseCEL('f1 < 1', wrapRule({ field: 'f1', operator: '<', value: 1 }));
   expectParseCEL('f1 <= 1', wrapRule({ field: 'f1', operator: '<=', value: 1 }));
   expectParseCEL('f1 == 12.14', wrapRule({ field: 'f1', operator: '=', value: 12.14 }));
-  // TODO: fix hexadecimal processing
-  // testParseCEL('f1 == 0x1214', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
-  // testParseCEL('f1 == 0x1214u', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == 0x1214', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == 0x1214u', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == -0xaF', wrapRule({ field: 'f1', operator: '=', value: -0xaf }));
+  expectParseCEL('f1 in [0x5, 0x6U]', wrapRule({ field: 'f1', operator: 'in', value: '5,6' }));
   expectParseCEL('f1 == 1214u', wrapRule({ field: 'f1', operator: '=', value: 1214 }));
   expectParseCEL('f1 == null', wrapRule({ field: 'f1', operator: 'null', value: null }));
   expectParseCEL('f1 != null', wrapRule({ field: 'f1', operator: 'notNull', value: null }));
@@ -1336,5 +1337,22 @@ describe('string escapes (#1135)', () => {
         expect(parseCEL(formatQuery(q, 'cel'))).toEqual(expected);
       }
     }
+  });
+});
+
+describe('hexadecimal bigints (#1229)', () => {
+  const big = 0x20_00_00_00_00_00_01n;
+
+  it.each([
+    ['0x20000000000001', big],
+    ['-0x20000000000001', -big],
+    ['0x20000000000001u', big],
+    ['0x5', 5],
+    ['-0x5', -5],
+  ])('imports %s', (literal, value) => {
+    expect(parseCEL(`f == ${literal} && g == 1`, { bigIntOnOverflow: true }).rules).toEqual([
+      { field: 'f', operator: '=', value },
+      { field: 'g', operator: '=', value: 1 },
+    ]);
   });
 });
