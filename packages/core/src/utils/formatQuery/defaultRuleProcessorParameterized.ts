@@ -76,7 +76,8 @@ export const defaultRuleProcessorParameterized: RuleProcessor = (rule, opts, met
       ...scopeSubquery(rule, opts, { ruleProcessor: defaultRuleProcessorParameterized }, r => ({
         ...r,
         field: arrayElementAlias,
-      }))
+      })),
+      meta
     );
     // Ignore the "parameterized_named" case because PostgreSQL doesn't support named parameters
     if (Array.isArray(nestedParams)) {

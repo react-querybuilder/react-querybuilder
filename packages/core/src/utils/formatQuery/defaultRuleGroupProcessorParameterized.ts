@@ -4,11 +4,20 @@ import type {
   RuleGroupProcessor,
   RuleGroupTypeAny,
   RuleType,
+  ValueProcessorOptions,
 } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { isPojo } from '../misc';
 import { getFieldData, trackOmissions } from './internalUtils';
+
+interface NamedParams {
+  fieldParams: Map<string, Set<string>>;
+  usedParamNames: Set<string>;
+}
+
+// Keyed by `getNextNamedParam`, so subqueries share names w/ the outer query
+const namedParams = new WeakMap<(field: string) => string, NamedParams>();
 
 /**
  * Rule group processor used by {@link formatQuery} for "parameterized" and
@@ -18,7 +27,7 @@ import { getFieldData, trackOmissions } from './internalUtils';
  */
 export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
   ParameterizedSQL | ParameterizedNamedSQL
-> = (ruleGroup, options) => {
+> = (ruleGroup, options, meta) => {
   const {
     format,
     fields,
@@ -38,12 +47,18 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
   const params: any[] = [];
   // oxlint-disable-next-line typescript/no-explicit-any
   const paramsNamed: Record<string, any> = {};
-  const fieldParams: Map<string, Set<string>> = new Map();
-  const usedParamNames = new Set<string>();
+  // Set for subqueries, which continue the outer query's params
+  const outerParams = Array.isArray(meta?.processedParams) ? meta.processedParams : [];
+  const { getNextNamedParam: outerGetNextNamedParam } = options as ValueProcessorOptions;
+  const { fieldParams, usedParamNames } = (outerGetNextNamedParam &&
+    namedParams.get(outerGetNextNamedParam)) ?? {
+    fieldParams: new Map<string, Set<string>>(),
+    usedParamNames: new Set<string>(),
+  };
 
   // Non-word chars (e.g. `.` in `t.a`) are invalid in named params; replace w/ `_` and skip
   // names already taken (e.g. by field `t_a`)
-  const getNextNamedParam = (field: string) => {
+  const generateNamedParam = (field: string) => {
     if (!fieldParams.has(field)) {
       fieldParams.set(field, new Set());
     }
@@ -55,6 +70,8 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     usedParamNames.add(nextNamedParam);
     return nextNamedParam;
   };
+  const getNextNamedParam = outerGetNextNamedParam ?? generateNamedParam;
+  namedParams.set(getNextNamedParam, { fieldParams, usedParamNames });
 
   const processRule = (rule: RuleType) => {
     const [validationResult, fieldValidator] = validateRule(rule);
@@ -84,7 +101,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
         fieldParamNames,
         fieldData,
       },
-      { processedParams: params }
+      { processedParams: outerParams.length > 0 ? [...outerParams, ...params] : params }
     );
 
     omissions.rule(rule, isPojo(processedRule) && processedRule.sql);

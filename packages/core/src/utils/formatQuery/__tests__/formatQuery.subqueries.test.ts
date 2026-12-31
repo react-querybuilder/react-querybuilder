@@ -418,6 +418,105 @@ describe('field data in subqueries', () => {
   });
 });
 
+describe('params in subqueries', () => {
+  const a: RuleType = { field: 'a', operator: '=', value: 'a' };
+  const inner = (value: unknown, operator = '='): RuleType => ({ field: 'x', operator, value });
+  const deep = group(
+    a,
+    some('f', inner('b'), some('g', inner('c'), inner(['d', 'e'], 'in')), inner('f')),
+    { combinator: 'or', rules: [some('f', inner(['g', 'h'], 'between')), inner('i')] },
+    { ...a, value: 'j' }
+  );
+  const letters = [...'abcdefghij'];
+
+  it.each([
+    [{}, '$'],
+    [{ paramPrefix: '@p' }, '@p'],
+    [{ paramPrefix: ':' }, ':'],
+  ] as const)('are numbered consecutively (%o)', (options, prefix) => {
+    const { sql, params } = formatQuery(deep, {
+      format: 'parameterized',
+      preset: 'postgresql',
+      ...options,
+    });
+    expect(params).toEqual(letters);
+    expect(sql.split(/[ (),]/).filter(s => s.startsWith(prefix))).toEqual(
+      letters.map((_, i) => `${prefix}${i + 1}`)
+    );
+  });
+
+  it('are numbered consecutively (exact output)', () => {
+    expect(
+      formatQuery(group(a, some('f', inner('y')), a), {
+        format: 'parameterized',
+        preset: 'postgresql',
+      })
+    ).toEqual({
+      sql: '("a" = $1 and exists (select 1 from unnest("f") as "elem_alias" where ("elem_alias" = $2)) and "a" = $3)',
+      params: ['a', 'y', 'a'],
+    });
+  });
+
+  it('remain unnumbered w/o `numberedParams`', () => {
+    const { sql, params } = formatQuery(deep, {
+      format: 'parameterized',
+      preset: 'postgresql',
+      numberedParams: false,
+    });
+    expect(params).toEqual(letters);
+    expect(sql.match(/\?/g)).toHaveLength(letters.length);
+  });
+
+  it.each([
+    {},
+    { paramPrefix: ':' },
+    { paramsKeepPrefix: true },
+    { paramPrefix: '@', paramsKeepPrefix: true },
+  ])('have unique names (%o)', options => {
+    const { sql, params } = formatQuery(deep, {
+      format: 'parameterized_named',
+      preset: 'postgresql',
+      ...options,
+    });
+    const prefix = options.paramPrefix ?? '$';
+    const names = sql.split(/[ (),]/).filter(s => s.startsWith(prefix));
+    expect(names.map(n => params[options.paramsKeepPrefix ? n : n.slice(1)])).toEqual(letters);
+    expect(Object.keys(params)).toHaveLength(letters.length);
+  });
+
+  it('have unique names w/ custom rule processors', () => {
+    const query = group(some('f', inner('b'), inner('c')), some('f', inner('d')), a);
+    const base = { format: 'parameterized_named', preset: 'postgresql' } as const;
+    // Named w/o `getNextNamedParam`
+    const seen: unknown[] = [];
+    const { params } = formatQuery(query, {
+      ...base,
+      ruleProcessor: (rule, opts, meta) => {
+        seen.push(opts?.fieldParamNames);
+        return rule.value === 'b'
+          ? { sql: 'b = :elem_alias_1', params: { elem_alias_1: 'b' } }
+          : defaultRuleProcessorParameterized(rule, opts, meta);
+      },
+    });
+    expect(params).toEqual({ elem_alias_1: 'b', elem_alias_2: 'c', elem_alias_3: 'd', a_1: 'a' });
+    expect(seen.at(-1)).toEqual({ elem_alias: ['elem_alias_2', 'elem_alias_3'] });
+
+    // Replaces `getNextNamedParam`
+    let n = 0;
+    expect(
+      formatQuery(query, {
+        ...base,
+        ruleProcessor: (rule, opts, meta) =>
+          defaultRuleProcessorParameterized(
+            rule,
+            { ...opts, getNextNamedParam: () => `p${++n}` },
+            meta
+          ),
+      }).params
+    ).toEqual({ p1: 'b', p2: 'c', p3: 'd', p4: 'a' });
+  });
+});
+
 describe('custom rule processors that copy rules', () => {
   const ruleProcessors: Record<Format, RuleProcessor> = {
     sql: defaultRuleProcessorSQL,
