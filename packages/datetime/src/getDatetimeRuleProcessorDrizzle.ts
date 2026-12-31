@@ -10,12 +10,16 @@ import {
   toCalendarDate,
 } from './utils';
 
+// Time or offset after the date
+const hasTime = /-\d{1,2}(?:t|\s*z|\s+\d|\+)/i;
+
 /**
  * Generates a rule processor with date/time features for use by
  * {@link @react-querybuilder/core!formatQuery formatQuery} with the "drizzle" format.
  * Relative values are materialized and all date/time values are converted to `Date`
  * objects (Drizzle column operators compare against native `Date` values), except in subqueries,
- * where they are ISO 8601 strings.
+ * where they are strings: date-only strings as is, date/times as
+ * ISO 8601 in UTC.
  */
 export const getDatetimeRuleProcessorDrizzle =
   (apiFns: RQBDateTimeLibraryAPI): RuleProcessor =>
@@ -33,18 +37,30 @@ export const getDatetimeRuleProcessorDrizzle =
     if (context.useRawFields) {
       // Values compared w/ raw SQL (e.g. array elements) aren't encoded per the column type, and
       // some drivers reject `Date`s
-      const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), opts);
+      const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), {
+        ...opts,
+        preserveValueOrder: true,
+      });
       const dateOnly = isDateOnlyDatatype(opts.fieldData?.datatype);
       const toDriverValue = (v: unknown) =>
-        dateOnly ? toCalendarDate(apiFns, v) : v instanceof Date ? apiFns.toISOString(v) : v;
-      return defaultRuleProcessorDrizzle(
-        {
-          ...rule,
-          operator,
-          value: Array.isArray(value) ? value.map(toDriverValue) : toDriverValue(value),
-        },
-        opts
-      );
+        dateOnly
+          ? toCalendarDate(apiFns, v)
+          : v instanceof Date || (typeof v === 'string' && hasTime.test(v) && apiFns.isValid(v))
+            ? apiFns.toISOString(v)
+            : v;
+      const driverValue = Array.isArray(value) ? value.map(toDriverValue) : toDriverValue(value);
+      // Order bounds as the database compares them (date-only = midnight UTC, not local)
+      if (!opts.preserveValueOrder && /^(?:not)?between$/i.test(operator)) {
+        const [first, second] = Array.isArray(driverValue) ? driverValue : [];
+        if (
+          apiFns.isValid(first) &&
+          apiFns.isValid(second) &&
+          Date.parse(second) < Date.parse(first)
+        ) {
+          (driverValue as unknown[]).splice(0, 2, second, first);
+        }
+      }
+      return defaultRuleProcessorDrizzle({ ...rule, operator, value: driverValue }, opts);
     }
 
     const { operator, value } = materializeForExport(apiFns, rule, opts, true);

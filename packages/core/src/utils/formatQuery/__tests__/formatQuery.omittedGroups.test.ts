@@ -1,9 +1,13 @@
 /* @vitest-environment node */
 
 import { describe, expect, it } from 'vitest';
-import type { RuleGroupType, RuleType } from '../../../types';
+import type { RuleGroupType, RuleProcessor, RuleType } from '../../../types';
 import { convertToIC } from '../../convertQuery';
 import { defaultRuleProcessorDrizzle } from '../defaultRuleProcessorDrizzle';
+import { defaultRuleProcessorElasticSearch } from '../defaultRuleProcessorElasticSearch';
+import { defaultRuleProcessorJsonLogic } from '../defaultRuleProcessorJsonLogic';
+import { defaultRuleProcessorParameterized } from '../defaultRuleProcessorParameterized';
+import { defaultRuleProcessorQdrant } from '../defaultRuleProcessorQdrant';
 import { formatQuery } from '../formatQuery';
 
 const matchRule = (rules: RuleGroupType['rules'], threshold?: number): RuleType => ({
@@ -140,9 +144,72 @@ describe('natural_language XOR groups', () => {
 });
 
 describe('subqueries of originally empty groups', () => {
-  it.each(['sql', 'cel', 'spel', 'jsonata', 'mongodb_query'] as const)('are kept (%s)', format => {
-    const options = { format, preset: 'postgresql' } as const;
-    expect(formatQuery(or(a, matchRule([])), options)).not.toEqual(formatQuery(or(a), options));
+  it.each([
+    ['sql', '("a" = \'b\' or exists (select 1 from unnest("f") as "elem_alias" where (1 = 1)))'],
+    ['cel', 'a == "b" || f.exists(elem_alias, 1 == 1)'],
+    ['spel', "a == 'b' or f.?[1 == 1].size() >= 1"],
+    ['jsonata', 'a = "b" or $count($filter(f, function($v) {(1 = 1)})) > 0'],
+    ['mongodb_query', { $or: [{ a: 'b' }, { $and: [{ $expr: true }] }] }],
+  ] as const)('are kept (%s)', (format, expected) => {
+    expect(formatQuery(or(a, matchRule([])), { format, preset: 'postgresql' })).toEqual(expected);
+  });
+});
+
+describe('subqueryDepth', () => {
+  it.each(['jsonlogic', 'elasticsearch', 'qdrant'] as const)(
+    'is incremented for subquery rules (%s)',
+    format => {
+      const sub: RuleType = { field: 'g', operator: '=', value: 'y' };
+      for (const rg of [group(sub), { ...group(sub), not: true }, group(sub, sub)]) {
+        const depths: unknown[] = [];
+        const base = {
+          jsonlogic: defaultRuleProcessorJsonLogic,
+          elasticsearch: defaultRuleProcessorElasticSearch,
+          qdrant: defaultRuleProcessorQdrant,
+        }[format];
+        formatQuery(group(matchRule(rg.rules), a), {
+          format,
+          ruleProcessor: (r, o) => {
+            depths.push(o?.subqueryDepth ?? 0);
+            return base(r.match ? { ...r, value: rg } : r, o);
+          },
+        });
+        expect(depths).toEqual([0, ...rg.rules.map(() => 1), 0]);
+      }
+    }
+  );
+});
+
+describe('direct calls w/ undefined options', () => {
+  it('use defaults', () => {
+    const rule = matchRule([{ field: 'g', operator: '=', value: 'y' }]);
+    expect(
+      defaultRuleProcessorJsonLogic(rule, { ruleProcessor: undefined, fields: undefined })
+    ).toEqual({ some: [{ var: 'f' }, { '==': [{ var: 'g' }, 'y'] }] });
+  });
+});
+
+describe('wrapped getNextNamedParam', () => {
+  it('keeps manual and generated params distinct in subqueries', () => {
+    const rule = matchRule([
+      { field: 'x', operator: '=', value: 'b' },
+      { field: 'x', operator: '=', value: 'c' },
+    ]);
+    const ruleProcessor: RuleProcessor = (r, o, meta) =>
+      r.value === 'b'
+        ? { sql: '$elem_alias_1', params: { elem_alias_1: 'b' } }
+        : defaultRuleProcessorParameterized(
+            r,
+            { ...o, getNextNamedParam: f => o!.getNextNamedParam!(f) },
+            meta
+          );
+    expect(
+      formatQuery(group(rule), {
+        format: 'parameterized_named',
+        preset: 'postgresql',
+        ruleProcessor,
+      }).params
+    ).toEqual({ elem_alias_1: 'b', elem_alias_2: 'c' });
   });
 });
 
