@@ -350,3 +350,30 @@ describe('parseSpELExpression via handler directly', () => {
     });
   });
 });
+
+it('respects bigIntOnOverflow', () => {
+  const options = { ...opt, bigIntOnOverflow: true };
+  expect(parseSpEL('price == (cost + 9007199254740993)', options).rules).toEqual([
+    {
+      field: 'price',
+      operator: '=',
+      value: {
+        kind: 'func',
+        fn: 'add',
+        args: [
+          { kind: 'field', field: 'cost' },
+          { kind: 'value', value: 9007199254740993n },
+        ],
+      },
+      valueSource: 'expression',
+    },
+  ]);
+  expect(parseSpEL('T(java.lang.Math).abs(-9007199254740993) == price', options).rules).toEqual([
+    {
+      field: 'price',
+      operator: '=',
+      value: { kind: 'func', fn: 'abs', args: [{ kind: 'value', value: -9007199254740993n }] },
+      valueSource: 'expression',
+    },
+  ]);
+});

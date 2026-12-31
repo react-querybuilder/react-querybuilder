@@ -333,6 +333,12 @@ describe('mongodb (deprecated string format)', () => {
     expect(out).toContain('birthdate');
   });
 
+  test('keeps all digits of bigints', () => {
+    expect(ruleProcessor({ field: 'f', operator: '=', value: 9007199254740993n })).toBe(
+      '{"f":9007199254740993}'
+    );
+  });
+
   test('returns an empty string when the query object is falsy', () => {
     // `between` with a single operand yields an empty mongodb_query result.
     const out = ruleProcessor(

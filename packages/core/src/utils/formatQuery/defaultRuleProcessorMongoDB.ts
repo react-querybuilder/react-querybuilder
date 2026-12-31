@@ -1,6 +1,7 @@
 import type { RuleProcessor } from '../../types';
 import { defaultRuleProcessorMongoDBQuery } from './defaultRuleProcessorMongoDBQuery';
 import { containsNonFinite } from './internalUtils';
+import { stringifyWithBigInts } from './utils';
 
 /**
  * Default rule processor used by {@link formatQuery} for "mongodb" format.
@@ -12,5 +13,5 @@ import { containsNonFinite } from './internalUtils';
 export const defaultRuleProcessorMongoDB: RuleProcessor = (rule, options) => {
   const queryObj = defaultRuleProcessorMongoDBQuery(rule, options);
   // JSON has no `NaN`/`Infinity` (they'd become `null`)
-  return queryObj && !containsNonFinite(queryObj) ? JSON.stringify(queryObj) : '';
+  return queryObj && !containsNonFinite(queryObj) ? stringifyWithBigInts(queryObj) : '';
 };

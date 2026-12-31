@@ -20,7 +20,12 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  applyBigIntOnOverflow,
+  fieldIsValidUtil,
+  getFieldsArray,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { CELParser } from './celParser';
 import type {
@@ -544,7 +549,11 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
 
   const prepare = options.generateIDs ? prepareRuleGroup : <T>(g: T) => g;
 
-  const celParser = new CELParser();
+  const celParser = new CELParser(
+    options.bigIntOnOverflow
+      ? { parseInteger: (s: string) => applyBigIntOnOverflow(Number.parseInt(s), s, true) }
+      : {}
+  );
   let processedCEL: CELExpression;
   try {
     processedCEL = (celParser.parse(cel) as ParsedCEL).value;

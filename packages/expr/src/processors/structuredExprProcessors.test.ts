@@ -240,6 +240,21 @@ describe('MongoDBQuery processor', () => {
     expect(out).toContain('$multiply');
     expect(typeof out).toBe('string');
   });
+
+  it('mongodb (deprecated) wrapper keeps all digits of bigints', () => {
+    const big = 9007199254740993n;
+    const toMongoDB = (rule: RuleType) =>
+      formatQuery(group(rule), {
+        format: 'mongodb',
+        ruleProcessor: expressionRuleProcessorMongoDB,
+      });
+    expect(toMongoDB({ field: 'f', operator: '=', value: big })).toBe(`{"f":${big}}`);
+    expect(
+      toMongoDB(
+        exprRule({ operator: '=' }, { lhs: fn('add', field('price'), value(1)), rhs: value(big) })
+      )
+    ).toBe(`{"$expr":{"$eq":[{"$add":["$price",1]},${big}]}}`);
+  });
 });
 
 describe('Drizzle processor', () => {

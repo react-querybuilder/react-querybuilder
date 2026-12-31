@@ -1,4 +1,5 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
+import { stringifyWithBigInts } from '@react-querybuilder/core';
 import { getDatetimeRuleProcessorMongoDBQuery } from './getDatetimeRuleProcessorMongoDBQuery';
 import type { RQBDateTimeLibraryAPI } from './types';
 
@@ -12,6 +13,6 @@ export const getDatetimeRuleProcessorMongoDB = (apiFns: RQBDateTimeLibraryAPI): 
   const mongoDBQueryProcessor = getDatetimeRuleProcessorMongoDBQuery(apiFns);
   return (rule, options) => {
     const queryObj = mongoDBQueryProcessor(rule, options);
-    return queryObj ? JSON.stringify(queryObj) : '';
+    return queryObj ? stringifyWithBigInts(queryObj) : '';
   };
 };
