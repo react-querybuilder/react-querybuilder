@@ -8,6 +8,31 @@ export const getRegExStr = (re: string | RegExp): string =>
 export const isPrimitive = (v: unknown): v is string | number | bigint | boolean =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean';
 
+// String literals are matched so digits within them are skipped
+const jsonStringOrNumber = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?/g;
+
+/** Replaces each string in `quoted` that is a number in `parsed` with a `bigint`. */
+const restoreBigInts = (parsed: unknown, quoted: unknown): unknown => {
+  if (typeof parsed === 'number' && typeof quoted === 'string') return BigInt(quoted);
+  if (parsed !== null && typeof parsed === 'object') {
+    const target = quoted as Record<string, unknown>;
+    for (const [k, v] of Object.entries(parsed)) target[k] = restoreBigInts(v, target[k]);
+  }
+  return quoted;
+};
+
+/**
+ * `JSON.parse`, but integers outside the safe range of `number` are parsed as `bigint`s. (The
+ * reviver's `context.source` isn't available in all runtimes.)
+ */
+export const parseJsonWithBigInts = (json: string): unknown => {
+  const parsed: unknown = JSON.parse(json);
+  const quoted = json.replaceAll(jsonStringOrNumber, m =>
+    /^-?\d+$/.test(m) && !Number.isSafeInteger(Number(m)) ? `"${m}"` : m
+  );
+  return restoreBigInts(parsed, JSON.parse(quoted));
+};
+
 /**
  * Whether a value can be a list item, range bound, or `$expr` operand. (Direct comparisons like
  * `$eq` also accept arrays and objects.)

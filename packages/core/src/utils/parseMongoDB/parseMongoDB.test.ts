@@ -1204,3 +1204,55 @@ describe('null bounds (#1254)', () => {
     expect(result.rules).toEqual([{ field: 'f', operator, value }]);
   });
 });
+
+describe('large integers in string input (#1230)', () => {
+  const big = 9_007_199_254_740_993n;
+  const options = { bigIntOnOverflow: true, listsAsArrays: true };
+  const value = (json: string) => parseMongoDB(`{ "f": ${json} }`, options).rules[0];
+
+  it.each<[string, unknown]>([
+    ['9007199254740993', big],
+    ['-9007199254740993', -big],
+    ['123456789012345678901234567890', 123_456_789_012_345_678_901_234_567_890n],
+    ['9007199254740991', Number.MAX_SAFE_INTEGER],
+    ['9007199254740993.5', 9_007_199_254_740_994],
+    ['9007199254740993.0', 9_007_199_254_740_992],
+    ['9007199254740993e0', 9_007_199_254_740_992],
+    ['1E+30', 1e30],
+    ['"9007199254740993"', '9007199254740993'],
+    [String.raw`"a\" : 9007199254740993, \\"`, 'a" : 9007199254740993, \\'],
+  ])('parses %s', (json, expected) => {
+    expect(value(json)).toEqual({ field: 'f', operator: '=', value: expected });
+  });
+
+  it('parses nested values', () => {
+    const json = `{ "$and": [
+      { "a": { "$in": [9007199254740993, "9007199254740993", 1, null] } },
+      { "b": { "$gte": -9007199254740993, "$lte": 9007199254740993 } },
+      { "__proto__": 9007199254740993 }
+    ] }`;
+    expect(parseMongoDB(json, options).rules).toEqual([
+      { field: 'a', operator: 'in', value: [big, '9007199254740993', 1, null] },
+      { field: 'b', operator: 'between', value: [-big, big] },
+      { field: '__proto__', operator: '=', value: big },
+    ]);
+  });
+
+  it('round-trips the "mongodb" format', () => {
+    const query = { combinator: 'and', rules: [{ field: 'f', operator: '=', value: big }] };
+    expect(parseMongoDB(formatQuery(query, 'mongodb'), options)).toEqual(query);
+  });
+
+  it('rounds them without `bigIntOnOverflow`', () => {
+    expect(parseMongoDB('{ "f": 9007199254740993 }').rules).toEqual([
+      { field: 'f', operator: '=', value: 9_007_199_254_740_992 },
+    ]);
+  });
+
+  it.each(['{ 9007199254740993: 1 }', '{ "f": 09007199254740993 }', '{ "f": "a }'])(
+    'still rejects invalid JSON: %s',
+    json => {
+      expect(parseMongoDB(json, options)).toEqual(emptyRuleGroup);
+    }
+  );
+});

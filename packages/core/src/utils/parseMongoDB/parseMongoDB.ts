@@ -41,6 +41,7 @@ import {
   mongoDbFieldPair,
   mongoDbFieldRef,
   mongoDbToRqbOperatorMap,
+  parseJsonWithBigInts,
 } from './utils';
 
 /**
@@ -810,7 +811,9 @@ function parseMongoDB(
   let mongoDbPOJO = mongoDbRules;
   if (typeof mongoDbRules === 'string') {
     try {
-      mongoDbPOJO = JSON.parse(mongoDbRules);
+      mongoDbPOJO = (
+        options.bigIntOnOverflow ? parseJsonWithBigInts(mongoDbRules) : JSON.parse(mongoDbRules)
+      ) as Record<string, unknown>;
     } catch {
       return prepare(emptyRuleGroup);
     }

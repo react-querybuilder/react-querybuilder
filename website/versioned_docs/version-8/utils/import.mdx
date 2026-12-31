@@ -712,7 +712,7 @@ parseCEL('id == 9007199254740993', { bigIntOnOverflow: true });
 // { combinator: 'and', rules: [{ field: 'id', operator: '=', value: 9007199254740993n }] }
 ```
 
-This option applies to `parseSQL`, `parseSpEL`, `parseCEL`, `parseJSONata`, `parseCypher`/`parseGQL`, `parseSPARQL`, and `parseGremlin`. Integers within the safe range are always `number`s. `parseMongoDB` keeps any `bigint` values in the object it's given, but numbers in a JSON string are rounded.
+This option applies to `parseSQL`, `parseSpEL`, `parseCEL`, `parseJSONata`, `parseCypher`/`parseGQL`, `parseSPARQL`, `parseGremlin`, and `parseMongoDB`. Integers within the safe range are always `number`s. `parseMongoDB` always keeps `bigint` values in the object it's given; the option only affects numbers in a JSON string.
 
 ### Independent combinators
 
