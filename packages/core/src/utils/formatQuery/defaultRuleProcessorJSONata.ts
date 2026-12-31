@@ -1,10 +1,14 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorJSONata } from './defaultRuleGroupProcessorJSONata';
-import { getNonFiniteLiteral } from './internalUtils';
+import {
+  getNonFiniteLiteral,
+  isRenderedLess,
+  parseExactNumber,
+  renderNumber,
+} from './internalUtils';
 import {
   getQuotedFieldName,
   processMatchMode,
@@ -19,7 +23,7 @@ const shouldNegate = (op: string) => op.startsWith('not') || op.startsWith('does
 
 // Backslashes escaped first so they can't consume the following quote/char
 const quote = (v: unknown, escapeQuotes?: boolean) =>
-  `"${typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll('\\', '\\\\').replaceAll(`"`, `\\"`)}"`;
+  `"${escapeQuotes ? `${v}`.replaceAll('\\', '\\\\').replaceAll(`"`, `\\"`) : v}"`;
 
 const negate = (clause: string, neg: boolean) => (neg ? `$not(${clause})` : clause);
 
@@ -133,7 +137,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         valueIsField
           ? qfn(trimIfString(value))
           : useBareValue
-            ? (nonFinite(value) ?? trimIfString(value))
+            ? (nonFinite(value) ?? renderNumber(value))
             : quote(value, escapeQuotes)
       }`;
 
@@ -177,7 +181,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
             valueIsField
               ? `${qfn(trimIfString(val))}`
               : isNumeric(val) || typeof val === 'boolean'
-                ? (nonFinite(val) ?? `${trimIfString(val)}`)
+                ? (nonFinite(val) ?? renderNumber(val))
                 : quote(val, escapeQuotes)
           )
           .join(', ')}]`,
@@ -205,7 +209,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         typeof v === 'number' || typeof v === 'bigint'
           ? v
           : shouldRenderAsNumber(v, shouldParseNumbers)
-            ? parseNumber(v, { parseNumbers: shouldParseNumbers })
+            ? parseExactNumber(v)
             : Number.NaN;
       const firstNum = toNum(first);
       const secondNum = toNum(second);
@@ -216,7 +220,7 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
         !preserveValueOrder &&
         firstValue === firstNum &&
         secondValue === secondNum &&
-        secondNum < firstNum
+        isRenderedLess(secondNum, firstNum)
       ) {
         const tempNum = secondNum;
         secondValue = firstNum;

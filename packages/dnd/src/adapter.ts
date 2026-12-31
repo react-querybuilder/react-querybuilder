@@ -7,7 +7,7 @@ import type {
   RuleType,
   Schema,
 } from 'react-querybuilder';
-import type { CustomCanDropParams, OnRuleDropCallback } from './types';
+import type { CustomCanDropParams, OnDragMoveCallback, OnRuleDropCallback } from './types';
 
 /**
  * Parameters for the adapter's `useRuleDnD` hook.
@@ -51,8 +51,8 @@ export interface DndAdapterRuleGroupDnDParams {
  * Parameters for the adapter's `useInlineCombinatorDnD` hook.
  */
 export interface DndAdapterInlineCombinatorDnDParams {
-  /** A sibling insertion point on a group's bottom edge, even during a drag preview. */
-  afterGroup?: boolean;
+  /** Group immediately before this insertion point, for drops on its bottom edge. */
+  afterGroup?: RuleGroupTypeAny;
   path: Path;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
@@ -132,6 +132,10 @@ export interface DndAdapterProviderProps {
    * using the standard drop-indicator approach.
    */
   updateWhileDragging?: boolean;
+  /**
+   * Callback to invoke each time the preview changes when `updateWhileDragging` is enabled.
+   */
+  onDragMove?: OnDragMoveCallback;
   /**
    * Milliseconds after hovering a drop target before the drop effect
    * automatically switches to "copy".

@@ -179,3 +179,20 @@ describe('cross-format hostile field names', () => {
     for (const s of strs) expect(s.replaceAll(strip, '')).not.toContain('true');
   });
 });
+
+// Painless string literals only support the `\\` and `\'` escape sequences
+it('does not escape newlines in Painless scripts', () => {
+  expect(
+    formatQuery(
+      {
+        combinator: 'and',
+        rules: [{ field: 'a\nb', operator: '=', value: 'c', valueSource: 'field' }],
+      },
+      'elasticsearch'
+    )
+  ).toEqual({
+    bool: {
+      must: [{ bool: { filter: { script: { script: "doc['a\nb'].value == doc['c'].value" } } } }],
+    },
+  });
+});

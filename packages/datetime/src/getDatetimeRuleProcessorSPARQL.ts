@@ -19,6 +19,12 @@ const shouldNegate = (op: string) => /^(does)?not/i.test(op);
 const sparqlTemporal = (iso: string, dateOnly: boolean): string =>
   dateOnly ? `"${iso}"^^xsd:date` : `"${iso}"^^xsd:dateTime`;
 
+const sparqlDuration = (value: unknown): string =>
+  `"${`${value}`
+    .replaceAll(/(["\\])/g, String.raw`\$1`)
+    .replaceAll('\n', String.raw`\n`)
+    .replaceAll('\r', String.raw`\r`)}"^^xsd:duration`;
+
 /**
  * Generates a rule processor with date/time features for use by
  * {@link @react-querybuilder/core!formatQuery formatQuery} with the "sparql" format.
@@ -36,6 +42,8 @@ export const getDatetimeRuleProcessorSPARQL =
     const { context = {} } = opts;
 
     if (
+      // Date processing doesn't apply to subqueries
+      rule.match?.mode ||
       isNonDateValueSource(rule.valueSource) ||
       !processIsDateField(context.isDateField, rule, opts)
     ) {
@@ -49,10 +57,10 @@ export const getDatetimeRuleProcessorSPARQL =
 
     // Duration math operators — compare elapsed time against an xsd:duration literal
     if (operatorTL === 'olderthanduration') {
-      return `NOW() - ${field} > "${value}"^^xsd:duration`;
+      return `NOW() - ${field} > ${sparqlDuration(value)}`;
     }
     if (operatorTL === 'withinduration') {
-      return `NOW() - ${field} <= "${value}"^^xsd:duration`;
+      return `NOW() - ${field} <= ${sparqlDuration(value)}`;
     }
 
     // Resolve any relative value(s) to concrete literals (SPARQL has no symbolic relative form).

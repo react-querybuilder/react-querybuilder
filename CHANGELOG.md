@@ -9,17 +9,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- [#1188] `formatQuery` supports all match modes in the "cypher" format, using `all()`, `any()`, `none()`, and `size()`.
 - [#1182] Support for Prisma ORM 8+ with the new "prisma_orm" format for `formatQuery`. It generates a function for the `.where()` method: `db.orm.public.User.where(formatQuery(query, 'prisma_orm')).all()`. The "prisma" format is unchanged and still targets Prisma 7 and earlier.
   - `@react-querybuilder/datetime`: `datetimeRuleProcessorPrismaORM` and `getDatetimeRuleProcessorPrismaORM`.
   - `@react-querybuilder/expr`: `expressionRuleProcessorPrismaORM`, `getExpressionRuleProcessorPrismaORM`, `defaultPrismaORMSerializers`, and `serializePrismaORM`.
 - [#1174] `recordHistory`, `undoHistory`, `redoHistory`, and `clearHistory`: pure functions for managing undo/redo state, plus the `QueryHistoryState` type. Used by both `QueryManager` and `react-querybuilder/history`.
 - [#1174] `validationMapsAreEqual`, which compares two validation maps by value.
+- [#1174] `useReusedValue` hook, which returns the previous value, in whole or in part, when it is equivalent to the new one.
 - [#1174] Documentation of the built-in methods that must be available at runtime, including in React Native.
+- [#1189] `parseCEL`, `parseSpEL`, `parseJSONata`, `parseCypher`/`parseGQL`, and `parseGremlin` support the `bigIntOnOverflow` option. When `true`, integers outside the safe range of the `number` type are imported as `bigint`s. They are still rounded by default.
+- [#1189] `stringifyWithBigInts`, which is like `JSON.stringify` but writes `bigint` values as JSON numbers with all of their digits.
 
 ### Fixed
 
+- [#1189] `formatQuery` with the "mongodb_query" format no longer rounds `bigint` values outside the safe range of the `number` type. They remain `bigint`s in the generated object (unless they don't fit in a 64-bit integer), so use `stringifyWithBigInts` instead of `JSON.stringify` if the object might contain them. The "mongodb" format writes the same values with all of their digits. Both formats still round values that don't fit in a 64-bit integer.
+- [#1189] `parseMongoDB` no longer ignores `bigint` values.
+- [#1189] `parseSQL` with `bigIntOnOverflow`, `parseNumber` with `bigIntOnOverflow`, and `coerceBigIntValue` no longer round large non-integers to a `bigint` (e.g. `9007199254740992.5` became `9007199254740993n`). They're parsed as `number`s instead (`coerceBigIntValue` returns the original string if no parsing method is provided).
+- [#1199] `formatQuery` with `parseNumbers` exports numeric strings like `"1,234"`, `"1_234"`, and `"1 1/2"` as the parsed number in the "sql", "cypher", "gql", "gremlin", "sparql", "cel", "spel", "jsonata", "ldap", and "natural_language" formats. Previously they were exported verbatim, so `in ('1,234')` became `in (1,234)`.
+  - Strings with a leading `+`, `.`, or `0` (e.g. `"+5"`, `".5"`, `"010"`) are also normalized since some of these languages reject or misinterpret them. Other plain numbers like `"1.50"` and `"1e3"` are unchanged.
+  - "cypher", "gql", "gremlin", and "sparql" order "between" values that contain separators or fractions.
+  - "sql", "cel", "spel", "jsonata", "ldap", and "natural_language" no longer round large integers in "between" values.
+  - `shouldRenderAsNumber` returns `false` for strings that can't be parsed (`"0/0"`), so they're exported as strings.
+- [#1196] `formatQuery` with the "parameterized" and "parameterized_named" formats:
+  - `LIKE` wildcards are added to arrays and other non-string values (except `null` and `undefined`), matching the "sql" format (e.g. `['50%']` with the "contains" operator is bound as `'%50%%'`). Numeric strings also get wildcards when `parseNumbers` is set. Previously these values were bound without wildcards.
+  - Strings containing line breaks are no longer bound with extra quotes around them.
+- [#1193] `toArray` no longer trims strings in arrays (elements of comma-separated strings are still trimmed). This affects list values in all `formatQuery` formats: `value: [' c ']` with the "in" operator is now exported as `' c '` instead of `'c'`. With `listsAsArrays`, it also allows typing spaces in "between" value editors.
+  - Field and parameter names in arrays aren't trimmed either, and "between" rules with whitespace-only strings in an array are no longer ignored.
+- [#1188] `formatQuery` omits rules with match modes in the "gql", "gremlin", and "sparql" formats, which don't support them. Previously the subquery was exported as a string (e.g. `f = '[object Object]'`).
+- [#1188] `@react-querybuilder/datetime`: the Cypher/GQL and SPARQL rule processors handle match modes on date fields the same way as `formatQuery`. Previously the rule was always omitted or, with duration operators, the subquery was exported as a string.
+- [#1215] `parseJsonLogic` fixes:
+  - `in` operations with two fields (e.g. `{ in: [{ var: 'f2' }, { var: 'f1' }] }`) use the second operand as the `field` and the first as the `value`, matching the output of `formatQuery` for `contains` and `doesNotContain` rules. Previously they were swapped.
+  - `in` lists containing a mix of strings, numbers, `bigint`s, and booleans are imported. Previously the rule was ignored.
+  - `between` rules with `bigint` bounds are imported. Previously they were ignored.
+  - Exclusive ranges (e.g. `{ '<': [1, { var: 'f1' }, 5] }`) are ignored if `fields` is provided (and not empty) and doesn't include the field. Previously they were imported as empty groups, including within `all`/`none`/`some` operations, where fields aren't validated and the rules are now retained.
+  - Ranges are ignored if only one of the bounds is valid per `fields`/`getValueSources` (e.g. `{ '<=': [{ var: 'f2' }, { var: 'f1' }, { var: 'missing' }] }`). Previously the invalid bound was dropped and the other was kept, except for inclusive ranges with `listsAsArrays`.
+  - Inclusive ranges between fields are imported if "field" is the only value source allowed for the field. Previously they were ignored.
+  - Exclusive ranges are imported correctly when a custom `and` operation returns a rule. Previously the negation was lost for `!`, and the result was a rule instead of a group if the range was outermost.
+  - An outermost `!!` operation always produces a group. Previously the result could be a rule.
+  - Negations of negated groups (e.g. `{ '!': { '!': { and: [...] } } }`) are preserved. Previously one of the negations was dropped, which inverted the meaning.
+  - Groups with independent combinators returned from `jsonLogicOperations` are converted to standard groups unless `independentCombinators` is `true`. Previously they were left as is, which could produce invalid queries.
+- [#1212] `parseSpEL` ignores `between` expressions with more than two values (e.g. `a between {1,2,3}`), which are invalid in SpEL. Previously the extra values were dropped.
+- [#1197] `parseGremlin` ignores predicates with the wrong number of arguments (e.g. `between(1, )` or `gt(1, 2)`). Previously missing arguments were skipped and extra ones were dropped.
+- [#1185] `formatQuery` with the "sparql", "gremlin", and "milvus" formats escapes line feeds and carriage returns in strings as `\n` and `\r`. Previously they were emitted verbatim, which is invalid in SPARQL, Groovy, and Milvus string literals.
+- [#1185] `parseGremlin` fixes:
+  - `\n`, `\r`, `\t`, `\b`, `\f`, and `\uXXXX` are decoded. Previously only the backslash was removed (e.g. `\n` became `n`). Line continuations (a backslash before a line break) are removed, and other unknown escape sequences still lose their backslash.
+  - Strings containing unescaped line terminators no longer cause the rule to be ignored.
+- [#1185] `parseCypher`/`parseGQL` decode the same escape sequences in `=~` patterns.
+- [#1185] `parseJSONata`, `parseSpEL`, and `parseMongoDB` decode line terminators in patterns imported as `beginsWith`, `endsWith`, and similar operators. Previously they were imported as escape sequences (e.g. a backslash followed by `n`).
+- [#1185] `@react-querybuilder/expr`: string values within expressions are always escaped. Previously, quotes were not escaped in rules with `valueSource` "expression" or "parameter" for several formats, including "sql", "sequelize", "cel", "spel", "cypher", "gql", "sparql", "jsonata", and "natural_language", so a value could break out of its string literal. The "cel" and "sparql" formats also escape newlines.
+- [#1185] `@react-querybuilder/datetime`: values of `olderThanDuration` and `withinDuration` rules are escaped in the "sparql", "cypher", and "gql" formats. Previously a value could break out of its string literal.
+- [#1185] `formatQuery` escapes array values that are exported as a single string, such as `value: ["it's"]` with the "=" operator, in the "sql", "cel", "spel", "cypher", "gql", "gremlin", "jsonata", and "natural_language" formats. Previously a value could break out of its string literal.
+- [#1185] `formatQuery` escapes parameter names (`valueSource: "parameter"`) in formats that export them as string literals: "cypher", "gql", "gremlin", "sparql", "jsonata", and "natural_language".
+- [#1184] `@react-querybuilder/dnd` fixes:
+  - With `updateWhileDragging`, moving over several targets in one drag no longer drops the item in the wrong place, and returning it to its original position restores the original query.
+  - With `updateWhileDragging`, dragging no longer affects other query builders within the same `QueryBuilderDnD`. Dropping on a different query builder cancels the drag.
+  - With `updateWhileDragging`, `copyModeModifierKey` and `groupModeModifierKey` are respected. Previously the copy key was ignored and the group key was always <kbd>Ctrl</kbd>. Pressing or releasing either key right before dropping also takes effect, and disabled rules are never grouped.
+  - With `updateWhileDragging`, dropping on a target rejected by `canDrop` cancels the drag. Previously the last valid preview was applied.
+  - With `updateWhileDragging`, the `hovering` object passed to `canDrop` has the contents of the target in the original query, not the live preview.
+  - With `updateWhileDragging`, the preview updates when a modifier key is pressed or released, or a hover timer fires, without moving the pointer.
+  - With `updateWhileDragging` and `@dnd-kit/core`, the preview updates when the pointer moves between the upper and lower edges of the same rule.
+  - The `copyModeAfterHoverMs` and `groupModeAfterHoverMs` timers restart when moving to a different query builder or (with `@atlaskit/pragmatic-drag-and-drop`) to an inline combinator, and no longer restart when the live preview shifts the current target.
+  - The `onDragMove` callback is now called. Previously it was ignored.
+  - `computeShadowQuery` returns the correct `previewPath` for nested destinations, independent combinators, and group mode.
+  - Dropping on an inline combinator in a different query builder is no longer rejected when its path is close to that of the dragged item.
+  - Dropping on an inline combinator after `groupModeAfterHoverMs` has elapsed inserts the item instead of creating a group.
 - [#1182] `@react-querybuilder/datetime` rule processors now respect the `preserveValueOrder` option for `between`/`notBetween`. The option has no effect on "jsonlogic", which orders the dates during evaluation.
 - [#1182] `formatQuery` handles `and`/`or` combinators case-insensitively in all formats. Previously `"OR"` was treated as "and" by "drizzle", "ldap", and "tanstack_db", and uppercase combinators produced invalid output for "cel", "cypher", "gql", "sparql", "jsonata", and "jsonlogic".
+- [#1181] `parseGremlin` fixes:
+  - `.and()`, `.or()`, and `.not()` steps are imported as groups (previously ignored, losing the rules within them), so nested, negated, and "or" groups from `formatQuery` round-trip. `.or()` and `.not()` steps are ignored entirely if any part can't be represented.
+  - Predicates prefixed with `P.` or `TextP.` (e.g. `P.gt(30)`) and numbers with type suffixes (e.g. `30L`) are parsed correctly.
+  - Values that aren't literals (e.g. variables or `1 + 2`) are ignored instead of being imported as strings.
 - [#1176] `formatQuery` with the "cel" and "spel" formats no longer quotes number and boolean values in `in`/`notIn` rules when `parseNumbers` isn't set, and "jsonata" no longer quotes boolean values.
 - [#1177] Non-finite values (`NaN` and `±Infinity`, including numeric strings like `"1e999"` when `parseNumbers` is set) no longer produce invalid or misleading output:
   - "cel", "spel", "jsonata", and "sparql" use each language's expression for the value, which `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` can import.
@@ -62,6 +121,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1173] Rule groups with a missing `combinator` are no longer deep cloned during render, which threw an error if a rule contained a function.
 - [#1173] `prepareRule` and `prepareRuleGroup` return the same object when a rule with a match mode is already prepared.
 - [#1173] Undo/redo history from `react-querybuilder/history` no longer merges a change into the previous undo step when the system clock has moved backwards, matching `QueryManager`.
+- [#1213] `parseJSONata` no longer sets `valueSource: "field"` on rules with an empty list (e.g. `f in []`), and validates the field against the `fields` option.
 
 ## [v8.29.4] - 2026-12-21
 
@@ -2815,7 +2875,19 @@ _TL;DR: These are probably not breaking changes._
 [#1177]: https://github.com/react-querybuilder/react-querybuilder/pull/1177
 [#1179]: https://github.com/react-querybuilder/react-querybuilder/pull/1179
 [#1180]: https://github.com/react-querybuilder/react-querybuilder/pull/1180
+[#1181]: https://github.com/react-querybuilder/react-querybuilder/pull/1181
 [#1182]: https://github.com/react-querybuilder/react-querybuilder/pull/1182
+[#1184]: https://github.com/react-querybuilder/react-querybuilder/pull/1184
+[#1185]: https://github.com/react-querybuilder/react-querybuilder/pull/1185
+[#1188]: https://github.com/react-querybuilder/react-querybuilder/issues/1188
+[#1189]: https://github.com/react-querybuilder/react-querybuilder/issues/1189
+[#1193]: https://github.com/react-querybuilder/react-querybuilder/issues/1193
+[#1196]: https://github.com/react-querybuilder/react-querybuilder/issues/1196
+[#1197]: https://github.com/react-querybuilder/react-querybuilder/pull/1197
+[#1199]: https://github.com/react-querybuilder/react-querybuilder/issues/1199
+[#1212]: https://github.com/react-querybuilder/react-querybuilder/pull/1212
+[#1213]: https://github.com/react-querybuilder/react-querybuilder/pull/1213
+[#1215]: https://github.com/react-querybuilder/react-querybuilder/pull/1215
 
 <!-- #endregion -->
 

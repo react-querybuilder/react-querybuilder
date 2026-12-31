@@ -65,6 +65,34 @@ bun run build
 - `bun run build:sequential` - Sequential (better for debugging)
 - Individual packages: `bun build:rqb`, `bun build:antd`, etc.
 
+## Pre-PR review (required for every behavior change)
+
+Before declaring work done, try to break it. Passing tests + 100% coverage ≠ done.
+
+1. **Input matrix**: test each applicable case, or state why N/A:
+   - `valueSource`: `value`, `field`, `parameter`
+   - Standard + independent combinators; uppercase combinators; nested, negated, muted, empty groups
+   - Match modes, incl. nested subqueries/subproperties
+   - Values: `''`, `null`, `undefined`, `NaN`, `±Infinity`, `bigint`, numeric strings, `[]`, comma-separated strings, reversed bounds
+   - Strings: quotes, backslashes, newlines, `%`/`_`, `$`, Unicode
+   - Options: `parseNumbers` variants, `preserveValueOrder`, `escapeLikeWildcards`, custom processors, presets
+   - Lookups keyed by user strings: own properties only (`constructor`)
+2. **Siblings**: grep for the same pattern in other formatters, parsers, and `datetime`/`expr` processors. Fix or report.
+3. **Parsers**: never broaden or narrow meaning silently. If part of an `OR`/`NOT` is unsupported, drop the whole expression. Test round trips.
+4. **Target semantics**: verify against the spec or real engine, not memory.
+5. **Reuse logic**: don't reimplement another module's parsing/coercion; extract and share it. Prefer existing parsers over new regexes.
+6. **React/state**: test same-tick calls, pre-mount/post-unmount calls, Strict Mode, inline callbacks, missing/duplicate `id`s. Memoize; avoid direct DOM manipulation.
+7. **Tests**: assert exact output. Confirm new tests fail without the fix.
+8. **Docs**: examples must compile and show actual output. Check "all"/"every"/"only" claims against code.
+9. **Fresh review**: have a subagent review the diff with only the requirements, not the implementation reasoning. Ask for reproducible counterexamples. Fix valid ones before finishing.
+
+### Addressing review feedback
+
+- Treat each comment as an example of a bug class. State the root cause, then search for other instances.
+- Two comments on the same mechanism: stop patching, reconsider the design.
+- Rerun steps 1–9 on the fix itself.
+- Batch fixes into one push.
+
 ## Code Style
 
 ### Structure
@@ -316,17 +344,6 @@ RQB_QDRANT_URL=http://localhost:6333 RQB_CHROMA_URL=http://localhost:8000 \
 3. Update documentation
 4. Push release commit
 5. Lerna handles package publishing
-
-## Pitfalls
-
-1. Breaking changes in minor versions
-2. Missing memoization
-3. Missing `import type`
-4. Direct DOM manipulation
-5. Prop drilling
-6. Manually editing generated files
-7. Missing tests
-8. Missing accessibility
 
 ## IDE
 

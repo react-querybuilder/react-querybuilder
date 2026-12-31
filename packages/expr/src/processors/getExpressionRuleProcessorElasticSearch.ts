@@ -40,7 +40,7 @@ const STRING_MATCH: Record<
 // Painless field access: `doc['field'].value`. String leaves use single quotes (escaped).
 const dialect: InfixDialect = {
   renderField: field => `doc['${escapeSingleQuotedString(field)}'].value`,
-  renderLeaf: (node, opts) => quoteLeaf(node, `'`, { ...opts, escapeQuotes: true }),
+  renderLeaf: (node, opts) => quoteLeaf(node, `'`, opts),
 };
 
 const wrapScript = (script: string) => ({ bool: { filter: { script: { script } } } });

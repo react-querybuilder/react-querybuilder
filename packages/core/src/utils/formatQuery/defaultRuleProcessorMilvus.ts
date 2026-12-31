@@ -2,6 +2,7 @@ import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
+import { escapeNewlines } from './internalUtils';
 import { regexFallbackRule } from './utils';
 import {
   coerceBoolean,
@@ -24,8 +25,9 @@ const negatedLikeOps: Record<string, string> = {
   doesnotendwith: 'endswith',
 };
 
-/** Double-quoted Milvus string literal (escapes `\` and `"`). */
-const quote = (s: string) => `"${s.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+/** Double-quoted Milvus string literal (escapes `\`, `"`, and newlines). */
+const quote = (s: string) =>
+  `"${escapeNewlines(s.replaceAll('\\', '\\\\').replaceAll('"', '\\"'))}"`;
 
 /** Escapes `like` wildcards/escape char so user values match literally. */
 const escapeLike = (s: string) => s.replaceAll(/[\\%_]/g, '\\$&');
@@ -37,8 +39,8 @@ const escapeLike = (s: string) => s.replaceAll(/[\\%_]/g, '\\$&');
  *
  * - Field names are emitted verbatim (incl. JSON paths like `meta["k"]`). They are **not**
  *   escaped; whitelist field names.
- * - Strings are double-quoted (`\` and `"` escaped). String operators use `like`; `%`, `_`,
- *   and `\` in values are escaped.
+ * - Strings are double-quoted (`\`, `"`, and newlines escaped). String operators use `like`;
+ *   `%`, `_`, and `\` in values are escaped.
  * - Range operators (incl. `between`) coerce numeric strings to numbers; other strings are
  *   compared as strings. Store dates as epoch ms numbers.
  * - `null`/`notNull` → `is null`/`is not null` (Milvus 2.5+).

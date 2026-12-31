@@ -5,14 +5,19 @@ import type {
   DefaultRuleType,
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
-import { filterRulesByFields, shouldParseRegex } from '../parserUtils';
+import {
+  applyBigIntOnOverflow,
+  decodeStringEscapes,
+  filterRulesByFields,
+  shouldParseRegex,
+} from '../parserUtils';
 
 /**
  * Options for {@link parseGremlin}.
  */
 export interface ParseGremlinOptions extends Pick<
   ParserCommonOptions,
-  'fields' | 'getValueSources' | 'parseRegex'
+  'bigIntOnOverflow' | 'fields' | 'getValueSources' | 'parseRegex'
 > {
   independentCombinators?: boolean;
 }
@@ -124,7 +129,7 @@ const parseGremlinTraversal = (
     }
 
     // .hasNot('prop') — null check
-    const hasNotMatch = step.match(/^hasNot\('((?:[^'\\]|\\.)+)'\)$/);
+    const hasNotMatch = step.match(/^hasNot\('((?:[^'\\]|\\[\s\S])+)'\)$/);
     if (hasNotMatch) {
       rules.push({
         field: unescape(hasNotMatch[1]),
@@ -135,7 +140,7 @@ const parseGremlinTraversal = (
     }
 
     // .has('prop') — property exists
-    const hasExistsMatch = step.match(/^has\('((?:[^'\\]|\\.)+)'\)$/);
+    const hasExistsMatch = step.match(/^has\('((?:[^'\\]|\\[\s\S])+)'\)$/);
     if (hasExistsMatch) {
       rules.push({
         field: unescape(hasExistsMatch[1]),
@@ -146,7 +151,7 @@ const parseGremlinTraversal = (
     }
 
     // .has('prop', value) — equality or predicate
-    const hasEqMatch = step.match(/^has\('((?:[^'\\]|\\.)+)',\s*(.+)\)$/);
+    const hasEqMatch = step.match(/^has\('((?:[^'\\]|\\[\s\S])+)',([\s\S]+)\)$/);
     if (hasEqMatch) {
       const [, prop, rawValue] = hasEqMatch;
       const parsed = parseGremlinPredicate(unescape(prop), rawValue.trim(), options);
@@ -189,11 +194,11 @@ const tokenizeGremlinSteps = (gremlin: string): string[] => {
   return splitTopLevel(str, '.');
 };
 
-/** Unescapes backslash sequences (`\\x` → `x`) */
-const unescape = (s: string) => s.replaceAll(/\\(.)/g, '$1');
+/** Decodes escape sequences. Unknown ones lose their backslash; line continuations are removed. */
+const unescape = (s: string) => decodeStringEscapes(s, (_, ch) => (/[\r\n]/.test(ch) ? '' : ch));
 
-/** Splits on `sep` outside parens and quoted strings (quote/escape-aware); trims, drops empties. */
-const splitTopLevel = (str: string, sep: string): string[] => {
+/** Splits on `sep` outside parens and quoted strings (quote/escape-aware); trims, drops empties unless `keepEmpty`. */
+const splitTopLevel = (str: string, sep: string, keepEmpty = false): string[] => {
   const parts: string[] = [];
   let depth = 0;
   let quote = '';
@@ -211,13 +216,13 @@ const splitTopLevel = (str: string, sep: string): string[] => {
     else if (ch === '(') depth++;
     else if (ch === ')') depth--;
     else if (ch === sep && depth === 0) {
-      if (current.trim()) parts.push(current.trim());
+      if (keepEmpty || current.trim()) parts.push(current.trim());
       current = '';
       continue;
     }
     current += ch;
   }
-  if (current.trim()) parts.push(current.trim());
+  if (keepEmpty || current.trim()) parts.push(current.trim());
 
   return parts;
 };
@@ -229,10 +234,10 @@ const parseGremlinPredicate = (
   options: ParseGremlinOptions
 ): DefaultRuleType | null => {
   // TextP.regex()/notRegex() (`TextP.` optional); find semantics w/ optional inline flags
-  const regexMatch = rawValue.match(/^(?:TextP\.)?(regex|notRegex)\('((?:[^'\\]|\\.)*)'\)$/);
+  const regexMatch = rawValue.match(/^(?:TextP\.)?(regex|notRegex)\('((?:[^'\\]|\\[\s\S])*)'\)$/);
   if (regexMatch) {
     const isMatch = regexMatch[1] === 'regex';
-    const src = regexMatch[2].replaceAll(/\\(.)/g, '$1');
+    const src = unescape(regexMatch[2]);
     if (!shouldParseRegex(options, prop)) {
       return { field: prop, operator: isMatch ? 'contains' : 'doesNotContain', value: src };
     }
@@ -250,13 +255,16 @@ const parseGremlinPredicate = (
 
   // Predicate functions: gt(), lt(), gte(), lte(), neq(), within(), without(), between(), outside()
   // (`P.`/`TextP.` optional)
-  const predicateMatch = rawValue.match(/^(?:(?:P|TextP)\.)?(\w+)\((.+)\)$/);
+  const predicateMatch = rawValue.match(/^(?:(?:P|TextP)\.)?(\w+)\(([\s\S]+)\)$/);
   if (predicateMatch) {
     const [, predName, args] = predicateMatch;
-    const rawArgs = splitTopLevel(args, ',');
+    const rawArgs = splitTopLevel(args, ',', true);
     // Composed predicates, traversals, function calls, etc. can't be represented
     if (!rawArgs.every(isGremlinLiteral)) return null;
-    const parsedArgs = rawArgs.map(parseGremlinLiteral);
+    // within()/without() are variadic; between()/outside() take two args, all others take one
+    const arity = /^(?:between|outside)$/.test(predName) ? 2 : 1;
+    if (!/^with(?:in|out)$/.test(predName) && rawArgs.length !== arity) return null;
+    const parsedArgs = rawArgs.map(arg => parseGremlinLiteral(arg, options.bigIntOnOverflow));
 
     switch (predName) {
       case 'gt':
@@ -277,13 +285,13 @@ const parseGremlinPredicate = (
         return {
           field: prop,
           operator: 'between',
-          value: parsedArgs.slice(0, 2),
+          value: parsedArgs,
         } as DefaultRuleType;
       case 'outside':
         return {
           field: prop,
           operator: 'notBetween',
-          value: parsedArgs.slice(0, 2),
+          value: parsedArgs,
         } as DefaultRuleType;
       case 'containing':
         return { field: prop, operator: 'contains', value: parsedArgs[0] } as DefaultRuleType;
@@ -309,7 +317,11 @@ const parseGremlinPredicate = (
   if (!isGremlinLiteral(rawValue)) return null;
 
   // Plain value — equality
-  return { field: prop, operator: '=', value: parseGremlinLiteral(rawValue) } as DefaultRuleType;
+  return {
+    field: prop,
+    operator: '=',
+    value: parseGremlinLiteral(rawValue, options.bigIntOnOverflow),
+  } as DefaultRuleType;
 };
 
 /** Parses a number w/ optional type suffix (e.g. `30L`, `1.5d`); `NaN` if invalid. */
@@ -319,13 +331,18 @@ const parseGremlinNumber = (raw: string) =>
 /** Tests for a single quoted string, number, boolean, or `null`. */
 const isGremlinLiteral = (raw: string) =>
   /^(?:'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|true|false|null)$/.test(raw) ||
-  !Number.isNaN(parseGremlinNumber(raw));
+  (raw !== '' && !Number.isNaN(parseGremlinNumber(raw)));
 
 /** Parses a Gremlin literal value (see {@link isGremlinLiteral}). */
-const parseGremlinLiteral = (raw: string): unknown => {
+const parseGremlinLiteral = (raw: string, bigIntOnOverflow?: boolean): unknown => {
   if (/^'[\s\S]*'$|^"[\s\S]*"$/.test(raw)) return unescape(raw.slice(1, -1));
   if (raw === 'null') return null;
   if (raw === 'true') return true;
   if (raw === 'false') return false;
-  return parseGremlinNumber(raw);
+  // Suffixes other than `d`, `f`, and `m` denote integers
+  return applyBigIntOnOverflow(
+    parseGremlinNumber(raw),
+    raw.replace(/^([+-]?\d+)[bsnil]$/i, '$1'),
+    bigIntOnOverflow
+  );
 };

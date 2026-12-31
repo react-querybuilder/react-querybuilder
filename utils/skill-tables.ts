@@ -126,7 +126,11 @@ const formats = {
   },
   ldap: { target: 'LDAP', returns: 'string', notes: "No `valueSource: 'field'`." },
   cypher: { target: 'Cypher (Neo4j)', returns: 'string', notes: '`WHERE` expression.' },
-  gql: { target: 'GQL (ISO graph)', returns: 'string', notes: 'Same output as `cypher`.' },
+  gql: {
+    target: 'GQL (ISO graph)',
+    returns: 'string',
+    notes: 'Same output as `cypher`, except match modes are not supported.',
+  },
   sparql: { target: 'SPARQL', returns: 'string', notes: '`FILTER` expression.' },
   gremlin: {
     target: 'Gremlin',

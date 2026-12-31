@@ -306,10 +306,10 @@ export const unescapeCELString = (s: string): string =>
 
 export function evalCELLiteralValue(literal: CELStringLiteral): string;
 export function evalCELLiteralValue(literal: CELBooleanLiteral): boolean;
-export function evalCELLiteralValue(literal: CELNumericLiteral): number | null;
+export function evalCELLiteralValue(literal: CELNumericLiteral): number | bigint | null;
 export function evalCELLiteralValue(literal: CELBytesLiteral): null;
 export function evalCELLiteralValue(literal: CELNullLiteral): null;
-export function evalCELLiteralValue(literal: CELLiteral): string | boolean | number | null;
+export function evalCELLiteralValue(literal: CELLiteral): string | boolean | number | bigint | null;
 export function evalCELLiteralValue(literal: CELLiteral) {
   switch (literal.type) {
     case 'StringLiteral': {

@@ -19,6 +19,8 @@ When the `enableDragAndDrop` prop is `true`, a [drag handle](./components/dragha
 
 To place a rule or group **after** a nested group, drop it on the bottom edge of the group, below its last rule. If an inline combinator follows the group, drop on that combinator instead. Dropping on the group header still inserts the item **inside** the group as its first child.
 
+You can drop below a locked group if its parent is editable. The target is hidden when its parent is locked or when drag and drop is disabled, including inside subqueries.
+
 The default styles use the group's bottom padding for this target (`.ruleGroup-dropAfter`). If you replace the `ruleGroup` component, render its `dropAfter` prop just after the group body. If you suppress standard class names, use `controlClassnames.dropAfterGroup` to style the target.
 
 ### Using the `@atlaskit/pragmatic-drag-and-drop` adapter
@@ -256,7 +258,7 @@ When `true`, disables the default browser drag preview during drag operations. T
 
 `boolean`
 
-When `true`, the query tree visually rearranges in real-time as the user drags rules and groups, providing immediate spatial feedback instead of showing a drop indicator line. The actual `onQueryChange` callback only fires once when the item is dropped — intermediate positions are purely visual. If the drag is cancelled (e.g., by releasing outside a valid target), the query reverts to its original state.
+When `true`, the query tree visually rearranges in real-time as the user drags rules and groups, providing immediate spatial feedback instead of showing a drop indicator line. The actual `onQueryChange` callback only fires once when the item is dropped — intermediate positions are purely visual. If the drag is cancelled (e.g., by releasing outside a valid target, over a target rejected by [`canDrop`](#candrop), or over a different query builder), the query reverts to its original state.
 
 Currently supported by the `@atlaskit/pragmatic-drag-and-drop` and `@dnd-kit/core` adapters. The `react-dnd` adapter ignores this prop and falls back to the standard drop-indicator behavior.
 

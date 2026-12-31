@@ -1,10 +1,15 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc, nullOrUndefinedOrEmpty } from '../misc';
-import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCEL } from './defaultRuleGroupProcessorCEL';
-import { getNonFiniteLiteral } from './internalUtils';
+import {
+  escapeNewlines,
+  getNonFiniteLiteral,
+  isRenderedLess,
+  parseExactNumber,
+  renderNumber,
+} from './internalUtils';
 import {
   getSubqueryElementAlias,
   processMatchMode,
@@ -22,7 +27,7 @@ const maxUint64 = BigInt('18446744073709551615');
 
 // Unsuffixed integer literals are `int`s (64-bit) in CEL; larger values need `u` or `.0`
 const toCELNumber = (v: unknown) => {
-  const s = `${trimIfString(v)}`;
+  const s = renderNumber(v);
   if (!/^[+-]?\d+$/.test(s)) return s;
   const n = BigInt(s);
   if (n >= minInt64 && n <= maxInt64) return s;
@@ -30,11 +35,7 @@ const toCELNumber = (v: unknown) => {
 };
 
 const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string'
-    ? `${v}`
-    : (escapeQuotes ? v.replaceAll(/(["\\])/g, '\\$1') : v)
-        .replaceAll('\n', '\\n')
-        .replaceAll('\r', '\\r');
+  escapeNewlines(escapeQuotes ? `${v}`.replaceAll(/(["\\])/g, '\\$1') : `${v}`);
 
 /**
  * Default rule processor used by {@link formatQuery} for "cel" format.
@@ -186,10 +187,10 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
         // unless parseNumbers is explicitly set to false
         const shouldParseNumbers = !(parseNumbers === false);
         const firstNum = shouldRenderAsNumber(first, shouldParseNumbers)
-          ? parseNumber(first, { parseNumbers: shouldParseNumbers })
+          ? parseExactNumber(first)
           : Number.NaN;
         const secondNum = shouldRenderAsNumber(second, shouldParseNumbers)
-          ? parseNumber(second, { parseNumbers: shouldParseNumbers })
+          ? parseExactNumber(second)
           : Number.NaN;
         let firstValue = Number.isNaN(firstNum)
           ? valueIsField
@@ -206,7 +207,7 @@ export const defaultRuleProcessorCEL: RuleProcessor = (
           !preserveValueOrder &&
           firstValue === firstNum &&
           secondValue === secondNum &&
-          secondNum < firstNum
+          isRenderedLess(secondNum, firstNum)
         ) {
           const tempNum = secondNum;
           secondValue = firstNum;

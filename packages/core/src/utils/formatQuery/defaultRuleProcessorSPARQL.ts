@@ -1,11 +1,21 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
 import { nameChars, pnBase, pnPrefix } from '../sparqlGrammar';
-import { getNonFiniteLiteral, orderBetweenValues } from './internalUtils';
-import { regexFallbackRule, sanitizeRegexFlags, shouldRenderAsNumber } from './utils';
+import {
+  escapeNewlines,
+  getNonFiniteLiteral,
+  orderBetweenValues,
+  renderNumber,
+} from './internalUtils';
+import {
+  processMatchMode,
+  regexFallbackRule,
+  sanitizeRegexFlags,
+  shouldRenderAsNumber,
+} from './utils';
 
-const escapeDoubleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(/(["\\])/g, '\\$1');
+const escapeDoubleQuotes = (v: string, escapeQuotes?: boolean) =>
+  escapeNewlines(escapeQuotes ? v.replaceAll(/(["\\])/g, '\\$1') : v);
 
 const nonFiniteSPARQL = ['"NaN"^^xsd:double', '"INF"^^xsd:double', '"-INF"^^xsd:double'] as const;
 
@@ -50,6 +60,9 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
   // v8 ignore next
   opts = {}
 ) => {
+  // Match modes are not supported in this format
+  if (processMatchMode(rule) !== null) return '';
+
   const { escapeQuotes, parseNumbers, preserveValueOrder } = opts;
   const { field: rawField, operator, value, valueSource } = rule;
   const valueIsField = valueSource === 'field';
@@ -63,8 +76,7 @@ export const defaultRuleProcessorSPARQL: RuleProcessor = (
     if (valueIsField) return sparqlVar(trimIfString(v) as string);
     const nonFinite = getNonFiniteLiteral(v, nonFiniteSPARQL, parseNumbers);
     if (nonFinite) return nonFinite;
-    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     /* v8 ignore start -- @preserve */
     const s = typeof v === 'string' ? v : (JSON.stringify(v) ?? '');
     /* v8 ignore stop -- @preserve */

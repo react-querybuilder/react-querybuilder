@@ -44,6 +44,7 @@ import {
   isJSONataValidValue,
   negatedLikeOperators,
   normalizeOperator,
+  restoreJSONataBigInts,
 } from './utils';
 
 /**
@@ -338,7 +339,9 @@ function parseJSONata(
         // v8 ignore else
         if (
           field &&
-          value.every(v => fieldIsValid(field, 'in', valueSource === 'field' ? v : undefined))
+          (valueSource === 'field'
+            ? value.every(v => fieldIsValid(field, 'in', v))
+            : fieldIsValid(field, 'in'))
         ) {
           return { field, operator: 'in', value, ...(valueSource ? { valueSource } : {}) };
         }
@@ -453,6 +456,7 @@ function parseJSONata(
     return prepare(emptyQuery);
   }
   const jsonataAST = jsonataExpr.ast() as JSONataExprNode;
+  if (options.bigIntOnOverflow) restoreJSONataBigInts(jsonataAST, jsonataInput);
 
   const result = parseJSONataAST(jsonataAST);
   if (result) {

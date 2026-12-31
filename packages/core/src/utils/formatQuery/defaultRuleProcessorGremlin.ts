@@ -1,15 +1,15 @@
 import type { RuleProcessor } from '../../types';
 import { toArray, trimIfString } from '../arrayUtils';
-import { orderBetweenValues } from './internalUtils';
+import { escapeNewlines, orderBetweenValues, renderNumber } from './internalUtils';
 import {
-  escapeSingleQuotedString,
+  processMatchMode,
   regexFallbackRule,
   shouldRenderAsNumber,
   toInlineFlagsRegex,
 } from './utils';
 
 const escapeSingleQuotes = (v: unknown, escapeQuotes?: boolean) =>
-  typeof v !== 'string' || !escapeQuotes ? `${v}` : v.replaceAll(/(['\\])/g, '\\$1');
+  escapeNewlines(escapeQuotes ? `${v}`.replaceAll(/(['\\])/g, '\\$1') : `${v}`);
 
 /**
  * Default rule processor used by {@link formatQuery} for "gremlin" format.
@@ -23,20 +23,22 @@ export const defaultRuleProcessorGremlin: RuleProcessor = (
   // v8 ignore next
   opts = {}
 ) => {
+  // Match modes are not supported in this format
+  if (processMatchMode(rule) !== null) return '';
+
   const { escapeQuotes, parseNumbers, preserveValueOrder } = opts;
   const { field, operator, value, valueSource } = rule;
   const valueIsField = valueSource === 'field';
   const operatorTL = operator.toLowerCase();
 
   // Last segment of dotted field names is the property key; always escaped (string literal)
-  const prop = escapeSingleQuotedString(field.includes('.') ? field.split('.').pop()! : field);
+  const prop = escapeSingleQuotes(field.includes('.') ? field.split('.').pop()! : field, true);
 
   const fmtVal = (v: unknown): string => {
     if (v === null || v === undefined) return 'null';
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return trimIfString(v) as string;
-    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 

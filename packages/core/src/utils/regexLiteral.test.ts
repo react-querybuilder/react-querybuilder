@@ -10,6 +10,15 @@ describe('escapeRegexLiteral/unescapeRegexLiteral', () => {
     expect(unescapeRegexLiteral(String.raw`a\x2db\/c\-d`)).toBe('a-b/c-d');
   });
 
+  it('decodes line terminators', () => {
+    const s = 'a\nb\rc\u2028d\u2029e';
+    expect(unescapeRegexLiteral(new RegExp(s).source)).toBe(s);
+    expect(unescapeRegexLiteral(String.raw`\n\r\u2028\u2029`)).toBe('\n\r\u2028\u2029');
+    expect(unescapeRegexLiteral(String.raw`a\\nb`)).toBe(String.raw`a\nb`);
+    expect(unescapeRegexLiteral(String.raw`a\nb\d`)).toBeNull();
+    expect(unescapeRegexLiteral(String.raw`\u0041`)).toBeNull();
+  });
+
   it('returns null for regex syntax', () => {
     expect(unescapeRegexLiteral('a.b')).toBeNull();
     expect(unescapeRegexLiteral(String.raw`\d`)).toBeNull();

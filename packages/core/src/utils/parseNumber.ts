@@ -1,5 +1,6 @@
 import { numericQuantity } from 'numeric-quantity';
 import type { ParseNumberMethod } from '../types';
+import { isFractional } from './isFractional';
 
 /**
  * Options object for {@link parseNumber}.
@@ -36,7 +37,8 @@ export const parseNumber = (
     // TODO?: Make these options configurable
     numericQuantity(val, {
       allowTrailingInvalid: parseNumbers === 'enhanced',
-      bigIntOnOverflow,
+      // `numericQuantity` would round non-integers to `bigint`s
+      bigIntOnOverflow: bigIntOnOverflow && !(typeof val === 'string' && isFractional(val)),
       romanNumerals: false,
       round: false,
     });

@@ -10,7 +10,7 @@ const factory = makeStringExprProcessor({
   fallback: defaultRuleProcessorCEL,
   dialect: {
     renderField: field => field,
-    renderLeaf: (node, opts) => quoteLeaf(node, `"`, opts),
+    renderLeaf: (node, opts) => quoteLeaf(node, `"`, opts, 'backslash-newlines'),
     renderParameter: parameter => parameter,
   },
   compare: { '=': '==', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>=' },

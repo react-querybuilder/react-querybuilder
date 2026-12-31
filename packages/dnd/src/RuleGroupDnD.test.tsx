@@ -14,10 +14,11 @@ import type {
   FullField,
   FullOperator,
   QueryBuilderProps,
+  RuleGroupProps,
   RuleGroupType,
   RuleGroupTypeIC,
 } from 'react-querybuilder';
-import { QueryBuilder, TestID, standardClassnames as sc } from 'react-querybuilder';
+import { QueryBuilder, RuleGroup, TestID, standardClassnames as sc } from 'react-querybuilder';
 import { QueryBuilderDnD } from './QueryBuilderDnD';
 import type { QueryBuilderDndProps } from './types';
 
@@ -218,13 +219,69 @@ describe('dropping after a group', () => {
     expect(onQueryChange).not.toHaveBeenCalled();
   });
 
-  it('omits drop targets for locked groups', () => {
+  it('allows a drop below a locked group but not inside it', () => {
+    const onQueryChange = vi.fn();
+    const locked = { ...first, disabled: true, rules: [second] };
     render(
       <QBforDnD
-        query={{ combinator: 'and', rules: [{ ...first, disabled: true, rules: [second] }] }}
+        query={{ combinator: 'and', rules: [rule, locked] }}
+        onQueryChange={onQueryChange}
       />
     );
-    expect(screen.queryAllByTestId(TestID.dropAfterGroup)).toHaveLength(0);
+    const edge = screen.getByTestId(TestID.dropAfterGroup);
+    const groups = screen.getAllByTestId(TestID.ruleGroup);
+    expect(groups[1]).toContainElement(edge);
+    expect(groups[2]).not.toContainElement(edge);
+    simulateDragDrop(
+      getHandlerId(screen.getByTestId(TestID.rule), 'drag'),
+      getHandlerId(edge, 'drop'),
+      getDndBackend()
+    );
+    expect(onQueryChange).toHaveBeenCalledWith({ combinator: 'and', rules: [locked, rule] });
+  });
+
+  it('omits group edges inside a subquery where drag and drop is disabled', () => {
+    render(
+      <QBforDnD
+        fields={[{ name: 'f1', label: 'F1', matchModes: true }]}
+        defaultQuery={{
+          combinator: 'and',
+          rules: [
+            first,
+            {
+              field: 'f1',
+              operator: '=',
+              match: { mode: 'all' },
+              value: { combinator: 'and', rules: [second] },
+            },
+          ],
+        }}
+      />
+    );
+    const groups = screen.getAllByTestId(TestID.ruleGroup);
+    expect(groups).toHaveLength(3);
+    expect(groups[1]).toContainElement(screen.getByTestId(TestID.dropAfterGroup));
+  });
+
+  it('does not rerender a sibling group when editing a rule', async () => {
+    const rendered = vi.fn();
+    const Group = React.memo((props: RuleGroupProps) => {
+      if (props.path.length > 0) rendered();
+      return <RuleGroup {...props} />;
+    });
+    const [Builder] = wrapWithTestBackend(() => (
+      <QueryBuilderDnD
+        dnd={{ ...ReactDnD, ...ReactDnDHTML5Backend }}
+        controlElements={{ ruleGroup: Group }}>
+        <QueryBuilder defaultQuery={{ combinator: 'and', rules: [rule, first] }} />
+      </QueryBuilderDnD>
+    ));
+    render(<Builder />);
+    expect(rendered).toHaveBeenCalled();
+    rendered.mockClear();
+    await user.type(screen.getByDisplayValue('Steve'), 'n');
+    expect(screen.getByDisplayValue('Steven')).toBeInTheDocument();
+    expect(rendered).not.toHaveBeenCalled();
   });
 
   it.each([true, false])(

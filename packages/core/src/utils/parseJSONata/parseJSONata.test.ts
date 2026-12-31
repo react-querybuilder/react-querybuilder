@@ -482,6 +482,17 @@ it('handles "in" operator', () => {
   );
 });
 
+it('handles empty lists', () => {
+  const rule: DefaultRuleType = { field: 'f1', operator: 'in', value: [] };
+  expectParseJSONata('f1 in []', wrapRule(rule));
+  expectParseJSONata('$not(f1 in [])', { ...wrapRule(rule), not: true });
+  expect(parseJSONata('f1 in []', { independentCombinators: true })).toEqual(wrapRuleIC(rule));
+
+  const fields: Field[] = [{ name: 'f1', label: 'F1' }];
+  expectParseJSONata('f1 in []', wrapRule(rule), { fields });
+  expectParseJSONata('f2 in []', wrapRule(), { fields });
+});
+
 it('handles multiple negations', () => {
   expectParseJSONata('$not($not($not($contains(f1, "Test"))))', {
     combinator: 'and',
@@ -603,4 +614,25 @@ it('round-trips formatQuery "jsonata" matches output', () => {
       });
     }
   }
+});
+
+it('decodes line terminators in string-match patterns', () => {
+  for (const operator of [
+    'beginsWith',
+    'endsWith',
+    'doesNotBeginWith',
+    'doesNotEndWith',
+  ] as const) {
+    for (const value of ['a\nb', 'a\rb', 'a\r\nb', 'a\u2028b', 'a\u2029b', String.raw`a\nb`]) {
+      const query = wrapRule({ field: 'f1', operator, value });
+      expect(parseJSONata(formatQuery(query, 'jsonata'))).toEqual(query);
+    }
+  }
+  expect(parseJSONata(String.raw`$contains(f1, /^a\nb/)`)).toEqual(
+    wrapRule({ field: 'f1', operator: 'beginsWith', value: 'a\nb' })
+  );
+  // Actual regex syntax is kept as is
+  expect(parseJSONata(String.raw`$contains(f1, /^a\n\d/)`)).toEqual(
+    wrapRule({ field: 'f1', operator: 'beginsWith', value: String.raw`a\n\d` })
+  );
 });

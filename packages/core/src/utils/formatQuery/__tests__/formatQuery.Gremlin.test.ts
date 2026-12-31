@@ -1,5 +1,5 @@
 import { defaultPlaceholderFieldName, defaultPlaceholderOperatorName } from '../../../defaults';
-import type { RuleGroupType, RuleGroupTypeIC, RuleProcessor } from '../../../types';
+import type { RuleGroupType, RuleGroupTypeIC, RuleProcessor, RuleType } from '../../../types';
 import { add } from '../../queryTools';
 import { defaultRuleProcessorGremlin } from '../defaultRuleProcessorGremlin';
 import { formatQuery } from '../formatQuery';
@@ -10,6 +10,7 @@ import {
   queryAllOperatorsRandomCase,
   queryForNumberParsing,
   queryIC,
+  queryWithMatchModes,
   queryWithValueSourceField,
   testQueryDQ,
   testQuerySQ,
@@ -308,4 +309,61 @@ it('drops invalid IC rules w/ their preceding combinator before grouping', () =>
   expect(formatQuery({ rules: [a, 'OR', b, 'and', c] }, 'gremlin')).toBe(
     `.or(__.has('a', 'x'), __.and(__.has('b', 'y'), __.has('c', 'z')))`
   );
+});
+
+it('escapes newlines in string literals', () => {
+  const fq = (operator: string, value: unknown, field = 'f') =>
+    formatQuery({ combinator: 'and', rules: [{ field, operator, value }] }, 'gremlin');
+  expect(fq('=', 'a\nb\rc\r\nd')).toBe(String.raw`.has('f', 'a\nb\rc\r\nd')`);
+  expect(fq('contains', 'a\nb')).toBe(String.raw`.has('f', containing('a\nb'))`);
+  expect(fq('in', ['a\nb', 'c'])).toBe(String.raw`.has('f', within('a\nb', 'c'))`);
+  expect(fq('matches', 'a\nb')).toBe(String.raw`.has('f', regex('a\nb'))`);
+  expect(fq('=', 'x', "f\n'g")).toBe(String.raw`.has('f\n\'g', 'x')`);
+  // Backslash + n stays distinct
+  expect(fq('=', String.raw`a\nb`)).toBe(String.raw`.has('f', 'a\\nb')`);
+});
+
+it('escapes newlines regardless of escapeQuotes', () => {
+  expect(
+    defaultRuleProcessorGremlin(
+      { field: 'f', operator: '=', value: "a\n'b" },
+      { escapeQuotes: false }
+    )
+  ).toBe(String.raw`.has('f', 'a\n'b')`);
+});
+
+describe('match modes', () => {
+  const before = { field: 'a', operator: '=', value: 'b' };
+  const after = { field: 'c', operator: '=', value: 'd' };
+  const matchRule = queryWithMatchModes.rules[0] as RuleType;
+
+  it('omits rules with match modes', () => {
+    expect(formatQuery(queryWithMatchModes, 'gremlin')).toBe(``);
+    expect(formatQuery({ combinator: 'and', rules: [matchRule, before] }, 'gremlin')).toBe(
+      `.has('a', 'b')`
+    );
+    expect(formatQuery({ rules: [before, 'and', matchRule, 'or', after] }, 'gremlin')).toBe(
+      `.or(__.has('a', 'b'), __.has('c', 'd'))`
+    );
+  });
+
+  it('omits rules with invalid match modes', () => {
+    for (const rule of [
+      { ...before, match: { mode: 'all' as const } },
+      { ...matchRule, match: { mode: 'atLeast' as const } },
+      { ...matchRule, match: { mode: 'exactly' as const, threshold: -1 } },
+    ]) {
+      expect(formatQuery({ combinator: 'and', rules: [rule, after] }, 'gremlin')).toBe(
+        `.has('c', 'd')`
+      );
+    }
+  });
+
+  it('treats negated groups of omitted rules as empty', () => {
+    const negatedGroup = { combinator: 'and', not: true, rules: [matchRule] };
+    expect(formatQuery({ combinator: 'and', rules: [before, negatedGroup] }, 'gremlin')).toBe(
+      `.has('a', 'b')`
+    );
+    expect(formatQuery(negatedGroup, 'gremlin')).toBe(``);
+  });
 });

@@ -1,4 +1,12 @@
-import type { DraggedItem, RuleGroupType, RuleGroupTypeIC, RuleType } from 'react-querybuilder';
+import type {
+  DraggedItem,
+  Path,
+  RuleGroupType,
+  RuleGroupTypeAny,
+  RuleGroupTypeIC,
+  RuleType,
+} from 'react-querybuilder';
+import { findPath, getParentPath, isAncestor, pathsAreEqual } from 'react-querybuilder';
 import { computeDestinationFromQuadrant, computeShadowQuery } from './shadowQuery';
 
 // #region Test data
@@ -94,14 +102,14 @@ describe('computeShadowQuery', () => {
       originalQuery: { combinator: 'and', rules: [rule1, ...twoGroupsQuery.rules] },
       draggedItem: createDragItem([0]),
       draggedPath: [0],
-      targetPath: [2, 2],
+      targetPath: [2, 1],
       targetType: 'inlineCombinator',
       quadrant: 'upper',
       dropEffect: 'move',
       groupItems: false,
     });
-    expect(result?.previewPath).toEqual([1, 2]);
-    expect(result?.shadowQuery.rules[1]).toMatchObject({ rules: [rule3, rule4, rule1] });
+    expect(result?.previewPath).toEqual([1, 1]);
+    expect(result?.shadowQuery.rules[1]).toMatchObject({ rules: [rule3, rule1, rule4] });
   });
 
   it.each([
@@ -126,9 +134,102 @@ describe('computeShadowQuery', () => {
     }
   );
 
-  it('never groups with an insertion point after the last group', () => {
+  describe('group mode previewPath', () => {
+    const groupOnto = (
+      originalQuery: RuleGroupTypeAny,
+      draggedPath: Path,
+      targetPath: Path,
+      dropEffect: 'move' | 'copy' = 'move'
+    ) =>
+      computeShadowQuery({
+        originalQuery,
+        draggedItem: createDragItem(draggedPath),
+        draggedPath,
+        targetPath,
+        targetType: Array.isArray((findPath(targetPath, originalQuery) as RuleGroupType)?.rules)
+          ? 'ruleGroup'
+          : 'rule',
+        quadrant: 'upper',
+        dropEffect,
+        groupItems: true,
+      })!;
+
+    it('points to the dragged item inside the new group', () => {
+      expect(groupOnto(baseQuery, [0], [1]).previewPath).toEqual([0, 1]);
+      expect(groupOnto(baseQuery, [2], [1]).previewPath).toEqual([1, 1]);
+      expect(groupOnto(baseQuery, [0], [1], 'copy').previewPath).toEqual([1, 1]);
+      expect(groupOnto(nestedQuery, [0], [1, 1]).previewPath).toEqual([0, 1, 1]);
+      const ic: RuleGroupTypeIC = { rules: [rule1, 'and', rule2] };
+      expect(groupOnto(ic, [0], [2]).previewPath).toEqual([0, 2]);
+      expect(groupOnto(ic, [0], [2], 'copy').previewPath).toEqual([2, 2]);
+    });
+
+    const tagged = (tag: string) => ({ ...rule1, tag });
+    const standard = {
+      combinator: 'and',
+      rules: [
+        tagged('a'),
+        { tag: 'g', combinator: 'or', rules: [tagged('b'), tagged('c')] },
+        {
+          tag: 'h',
+          combinator: 'or',
+          rules: [{ tag: 'i', combinator: 'and', rules: [tagged('d')] }],
+        },
+        tagged('e'),
+      ],
+    };
+    const independent = {
+      rules: [
+        tagged('a'),
+        'and',
+        { tag: 'g', rules: [tagged('b'), 'or', tagged('c')] },
+        'or',
+        { tag: 'h', rules: [{ tag: 'i', rules: [tagged('d')] }] },
+        'and',
+        tagged('e'),
+      ],
+    };
+    const getPaths = (rg: RuleGroupTypeAny, parent: Path = []): Path[] =>
+      rg.rules.flatMap((r, i) => {
+        if (typeof r === 'string') return [];
+        const path = [...parent, i];
+        return 'rules' in r ? [path, ...getPaths(r, path)] : [path];
+      });
+
+    it.each([
+      ['standard', 'move', standard],
+      ['standard', 'copy', standard],
+      ['independent', 'move', independent],
+      ['independent', 'copy', independent],
+    ] as const)('matches group() for every %s %s', (_type, dropEffect, q) => {
+      const original = q as RuleGroupTypeAny;
+      const paths = getPaths(original);
+      for (const source of paths) {
+        for (const target of paths) {
+          if (pathsAreEqual(source, target) || isAncestor(source, target)) continue;
+          const { shadowQuery, previewPath } = groupOnto(original, source, target, dropEffect);
+          const tagAt = (path: Path, rg: RuleGroupTypeAny) =>
+            (findPath(path, rg) as { tag?: string } | null)?.tag;
+          const newGroup = getParentPath(previewPath);
+          expect({
+            source,
+            target,
+            children: [tagAt([...newGroup, 0], shadowQuery), tagAt(previewPath, shadowQuery)],
+            newGroup: tagAt(newGroup, shadowQuery),
+          }).toEqual({
+            source,
+            target,
+            children: [tagAt(target, original), tagAt(source, original)],
+            newGroup: undefined,
+          });
+        }
+      }
+    });
+  });
+
+  it('never groups with an inline combinator', () => {
     const result = computeShadowQuery({
-      originalQuery: nestedQuery,
+      originalQuery: baseQuery,
       draggedItem: createDragItem([0]),
       draggedPath: [0],
       targetPath: [2],
@@ -137,7 +238,7 @@ describe('computeShadowQuery', () => {
       dropEffect: 'move',
       groupItems: true,
     });
-    expect(result?.shadowQuery.rules).toEqual([nestedQuery.rules[1], rule1]);
+    expect(result?.shadowQuery.rules).toEqual([rule2, rule1, rule3]);
   });
 
   it('restores the original independent combinator when returning to the source gap', () => {
