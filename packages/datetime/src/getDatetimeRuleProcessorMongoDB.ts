@@ -1,5 +1,5 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
-import { containsNonFinite, stringifyWithBigInts } from '@react-querybuilder/core';
+import { stringifyFinite } from '@react-querybuilder/core';
 import { getDatetimeRuleProcessorMongoDBQuery } from './getDatetimeRuleProcessorMongoDBQuery';
 import type { RQBDateTimeLibraryAPI } from './types';
 
@@ -13,7 +13,6 @@ export const getDatetimeRuleProcessorMongoDB = (apiFns: RQBDateTimeLibraryAPI): 
   const mongoDBQueryProcessor = getDatetimeRuleProcessorMongoDBQuery(apiFns);
   return (rule, options) => {
     const queryObj = mongoDBQueryProcessor(rule, options);
-    // JSON has no `NaN`/`Infinity` (they'd become `null`)
-    return queryObj && !containsNonFinite(queryObj) ? stringifyWithBigInts(queryObj) : '';
+    return queryObj ? stringifyFinite(queryObj) : '';
   };
 };

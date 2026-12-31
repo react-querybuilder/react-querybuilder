@@ -3,7 +3,7 @@ import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorElasticSearch } from './defaultRuleGroupProcessorElasticSearch';
-import { scopeSubquery } from './internalUtils';
+import { containsNonFinite, scopeSubquery } from './internalUtils';
 import {
   escapeSingleQuotedString,
   isRegexOperator,
@@ -12,7 +12,6 @@ import {
   regexFallbackRule,
   sanitizeRegexFlags,
   shouldRenderAsNumber,
-  containsNonFinite,
 } from './utils';
 
 type RangeOperator = 'gt' | 'gte' | 'lt' | 'lte';

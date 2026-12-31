@@ -542,28 +542,48 @@ export const subqueryElementAliasBase = 'elem_alias';
 export const getSubqueryElementAlias = (subqueryDepth = 0): string =>
   subqueryDepth > 0 ? `${subqueryElementAliasBase}_${subqueryDepth}` : subqueryElementAliasBase;
 
-/**
- * Equivalent to `JSON.stringify(value)`, except `bigint` values are written as JSON numbers with all
- * of their digits instead of throwing an error.
- *
- * @group Export
- */
-export const stringifyWithBigInts = (value: unknown): string => {
+const serializeWithBigInts = (value: unknown, visit?: (v: unknown) => void): string => {
   // Write bigints as "#123". Strings that already look like that get an extra "#". Single pass
   // since getters and `toJSON` can return something different each time.
-  const json = JSON.stringify(value, (_key, v: unknown) =>
-    typeof v === 'bigint' ||
-    // Includes boxed strings
-    (Object.prototype.toString.call(v) === '[object String]' && /^#+-?\d+$/.test(v as string))
+  const json = JSON.stringify(value, (_key, v: unknown) => {
+    visit?.(v);
+    return typeof v === 'bigint' ||
+      // Includes boxed strings
+      (Object.prototype.toString.call(v) === '[object String]' && /^#+-?\d+$/.test(v as string))
       ? `#${v}`
-      : v
-  );
+      : v;
+  });
   // Quotes within strings follow a backslash, and keys precede a colon, so neither match. `json`
   // can be `undefined` despite its type.
   return json?.replaceAll(
     /(^|[,:[])"#(#*-?\d+)"(?!:)/g,
     (_match, before: string, text: string) => before + (text.startsWith('#') ? `"${text}"` : text)
   );
+};
+
+/**
+ * Equivalent to `JSON.stringify(value)`, except `bigint` values are written as JSON numbers with all
+ * of their digits instead of throwing an error.
+ *
+ * @group Export
+ */
+export const stringifyWithBigInts = (value: unknown): string => serializeWithBigInts(value);
+
+/**
+ * {@link stringifyWithBigInts}, but returns `''` if the output would contain `NaN` or `±Infinity`,
+ * which `JSON.stringify` writes as `null`. Checks values after `toJSON`.
+ *
+ * @group Export
+ */
+export const stringifyFinite = (value: unknown): string => {
+  let finite = true;
+  const json = serializeWithBigInts(value, v => {
+    // Incl. boxed numbers
+    if (Object.prototype.toString.call(v) === '[object Number]' && !Number.isFinite(Number(v))) {
+      finite = false;
+    }
+  });
+  return finite ? json : '';
 };
 
 /**
@@ -680,14 +700,3 @@ export const isRegexRuleInvalid = (rule: RuleType): boolean =>
   isRegexOperator(rule.operator) &&
   (rule.valueSource ?? 'value') === 'value' &&
   !isValidRegex(rule.value, rule.regexFlags);
-
-/**
- * Whether a value is, or contains, `NaN` or `±Infinity`. `JSON.stringify` writes those as
- * `null`, which would change the meaning of a query.
- *
- * @group Export
- */
-export const containsNonFinite = (v: unknown): boolean =>
-  typeof v === 'number'
-    ? !Number.isFinite(v)
-    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));

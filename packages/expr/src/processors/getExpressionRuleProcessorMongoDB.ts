@@ -1,5 +1,5 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
-import { containsNonFinite, stringifyWithBigInts } from '@react-querybuilder/core';
+import { stringifyFinite } from '@react-querybuilder/core';
 import type { MongoAggSerializerRegistry } from '../types';
 import { getExpressionRuleProcessorMongoDBQuery } from './getExpressionRuleProcessorMongoDBQuery';
 
@@ -13,6 +13,5 @@ export const getExpressionRuleProcessorMongoDB =
   (rule, options) => {
     const queryObj = getExpressionRuleProcessorMongoDBQuery(serializers)(rule, options);
     if (!queryObj || typeof queryObj !== 'object') return queryObj;
-    // JSON has no `NaN`/`Infinity` (they'd become `null`)
-    return containsNonFinite(queryObj) ? '' : stringifyWithBigInts(queryObj);
+    return stringifyFinite(queryObj);
   };
