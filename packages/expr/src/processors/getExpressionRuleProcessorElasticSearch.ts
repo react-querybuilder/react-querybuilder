@@ -40,6 +40,8 @@ const STRING_MATCH: Record<
 
 // Like SpEL, except integers too large for `long` become `double`s
 const toPainlessNumber = (v: number | bigint) => {
+  // Min `long`: `double` would match neighbors
+  if (typeof v === 'bigint' && v === -(2n ** 63n)) return '(-9223372036854775807L - 1L)';
   const s = toSpELNumber(v);
   return s.startsWith('new ') ? `${v}.0` : s;
 };

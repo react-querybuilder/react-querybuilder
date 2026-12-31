@@ -191,36 +191,48 @@ describe('subqueries', () => {
 
   it('applies', () => {
     expect(sub('parameterized')).toHaveProperty('params', [n]);
-    for (const format of ['mongodb_query', 'jsonlogic', 'elasticsearch'] as const) {
-      expect(
-        JSON.stringify(sub(format), (_k, v) => (typeof v === 'bigint' ? `${v}n` : v))
-      ).toContain(`"${s}n"`);
-    }
+    expect(sub('mongodb_query')).toStrictEqual({ 'f.e': n });
+    expect(sub('jsonlogic')).toStrictEqual({
+      and: [{ some: [{ var: 'f' }, { '==': [{ var: 'e' }, n] }] }],
+    });
+    expect(sub('elasticsearch')).toStrictEqual({
+      bool: {
+        must: [{ nested: { path: 'f', query: { bool: { must: [{ term: { 'f.e': n } }] } } } }],
+      },
+    });
   });
 });
 
 describe('E notation and overflow', () => {
-  it.each(['1e20', '-1E20', '1e400', '1e30000', '9007199254740993e0', '9'.repeat(400)])(
-    'ignores the option for %s',
-    value => {
-      for (const format of [
-        'parameterized',
-        'mongodb_query',
-        'prisma',
-        'jsonlogic',
-        'elasticsearch',
-        'json',
-        'diagnostics',
-      ]) {
-        for (const operator of ['=', 'between']) {
-          const v = operator === '=' ? value : [value, value];
-          expect(run(format, operator, v)).toStrictEqual(
-            run(format, operator, v, { bigIntOnOverflow: false })
-          );
-        }
+  it.each([
+    '1e20',
+    '-1E20',
+    '- 1e20',
+    '+\n1e20',
+    '1e²⁰',
+    '¹e20',
+    '1e400',
+    '1e30000',
+    '9007199254740993e0',
+    '9'.repeat(400),
+  ])('ignores the option for %s', value => {
+    for (const format of [
+      'parameterized',
+      'mongodb_query',
+      'prisma',
+      'jsonlogic',
+      'elasticsearch',
+      'json',
+      'diagnostics',
+    ]) {
+      for (const operator of ['=', 'between']) {
+        const v = operator === '=' ? value : [value, value];
+        expect(run(format, operator, v)).toStrictEqual(
+          run(format, operator, v, { bigIntOnOverflow: false })
+        );
       }
     }
-  );
+  });
 });
 
 describe.each(['native', 'native-limited', 'enhanced', 'strict', 'strict-limited'] as const)(
@@ -253,6 +265,9 @@ it.each<[string, unknown]>([
   [`${s} eggs`, { $bigint: s }],
   [`${s}.0`, { $bigint: s }],
   [`${s}.5`, 9007199254740994],
+  [`${s}.`, { $bigint: s }],
+  [`${s}.e2`, 900719925474099300],
+  [`${s}.0e2`, 900719925474099300],
   ['9_007_199_254_740_993', 9],
   ['.5e20', 5e19],
 ])('applies the option to the part "native" parses of %s', (value, expected) => {

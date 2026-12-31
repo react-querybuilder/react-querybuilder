@@ -265,8 +265,8 @@ export const shouldRenderAsNumber = (value: unknown, parseNumbers?: boolean): bo
       typeof parseNumber(value, { parseNumbers: 'strict' }) === 'number'));
 
 // `parseFloat`'s grammar, minus `Infinity`
-const nativeNumberRegex = /^\s*[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?/i;
-const eNotationRegex = /^\s*[+-]?[\p{Nd},_.]+e[+-]?\p{Nd}/iu;
+const nativeNumberRegex = /^\s*[+-]?\d+(?:\.\d*)?(?:e[+-]?\d+)?/i;
+const eNotationRegex = /^\s*(?:[+-]\s*)?[\p{Nd},_.]+e[+-]?\p{Nd}/iu;
 
 /**
  * {@link parseNumber} as {@link formatQuery} applies it: with `bigIntOnOverflow`, integers outside
@@ -290,8 +290,10 @@ export const parseNumberForFormat = (
     return n;
   }
   const native = parseNumbers === 'native';
-  const source = native ? (nativeNumberRegex.exec(val)?.[0] ?? '') : val;
-  if (eNotationRegex.test(source)) return n;
+  // Strict reparse rejects trailing `.`
+  const source = native ? (nativeNumberRegex.exec(val)?.[0].replace(/\.$/, '') ?? '') : val;
+  // NFKC: superscript/subscript digits
+  if (eNotationRegex.test(source.normalize('NFKC'))) return n;
   const exact = parseNumber(source, {
     parseNumbers: native ? true : parseNumbers,
     bigIntOnOverflow,

@@ -65,11 +65,14 @@ describe('expression `bigIntOnOverflow`', () => {
         { field: 'f', operator: 'between', value: [s, '5'], lhs } as never,
         options
       )
-    ).toMatchObject({ rhs: { kind: 'value', value: 5 }, rhs2: { kind: 'value', value: n } });
+    ).toStrictEqual({ lhs, rhs: { kind: 'value', value: 5 }, rhs2: { kind: 'value', value: n } });
   });
 
   it('applies to plain values compared to an expression', () => {
-    expect(run('parameterized', { operator: '=', value: s, lhs })).toHaveProperty('params', [n]);
+    expect(run('parameterized', { operator: '=', value: s, lhs })).toStrictEqual({
+      sql: '(ABS(g) = ?)',
+      params: [n],
+    });
     expect(run('jsonlogic', { operator: '=', value: s, lhs })).toStrictEqual({
       and: [{ '==': [{ abs: { var: 'g' } }, n] }],
     });

@@ -42,7 +42,10 @@ describe('`bigIntOnOverflow` w/ plain values compared to an expression', () => {
       columns: { f: 'f', g: 'g' },
       drizzleOperators: { sql: Object.assign(tag, { raw: String }) },
     });
-    expect(result.values.at(-1)).toBe(n);
+    expect(result).toStrictEqual({
+      strings: ['', ' ', ' ', ''],
+      values: [{ strings: ['abs(', ')'], values: ['g'] }, '=', n],
+    });
   });
 
   it('applies in Sequelize', () => {
@@ -66,7 +69,7 @@ describe('`bigIntOnOverflow` w/ plain values compared to an expression', () => {
       },
       { ...lhs, fn: 'upper' }
     );
-    expect(result.at(-1)).toBe(n);
+    expect(result).toStrictEqual(['eq', ['upper', 'g'], n]);
   });
 
   it('applies in Prisma ORM', () => {
@@ -79,6 +82,9 @@ describe('`bigIntOnOverflow` w/ plain values compared to an expression', () => {
         }),
       },
     });
-    expect(result.values.at(-1)).toBe(n);
+    expect(result).toStrictEqual({
+      strings: ['', ' = ', ''],
+      values: [{ strings: ['abs(', ')'], values: [{}] }, n],
+    });
   });
 });
