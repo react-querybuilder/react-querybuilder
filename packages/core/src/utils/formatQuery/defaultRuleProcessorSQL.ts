@@ -1,9 +1,8 @@
 import type { FormatQueryFinalOptions, RuleGroupType, RuleProcessor } from '../../types';
 import { lc } from '../misc';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorSQL } from './defaultRuleGroupProcessorSQL';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
-import { getLikeEscapeClause } from './internalUtils';
+import { getLikeEscapeClause, scopeSubquery } from './internalUtils';
 import { buildSQLRegex, getSQLRegexPatternValue, isSQLRegexPreset } from './sqlRegex';
 import {
   getQuotedFieldName,
@@ -54,12 +53,16 @@ export const defaultRuleProcessorSQL: RuleProcessor = (rule, opts = {}) => {
     const subqueryDepth = opts.subqueryDepth ?? 0;
     const arrayElementAlias = getSubqueryElementAlias(subqueryDepth);
 
-    const nestedArrayFilter = defaultRuleGroupProcessorSQL(
-      transformQuery(rule.value as RuleGroupType, {
-        ruleProcessor: r => ({ ...r, field: arrayElementAlias }),
-      }),
-      { ...(opts as FormatQueryFinalOptions), subqueryDepth: subqueryDepth + 1 }
+    const { subquery, validateRule } = scopeSubquery(
+      rule.value as RuleGroupType,
+      r => ({ ...r, field: arrayElementAlias }),
+      (opts as FormatQueryFinalOptions).validateRule
     );
+    const nestedArrayFilter = defaultRuleGroupProcessorSQL(subquery, {
+      ...(opts as FormatQueryFinalOptions),
+      validateRule,
+      subqueryDepth: subqueryDepth + 1,
+    });
 
     switch (mode) {
       case 'all':

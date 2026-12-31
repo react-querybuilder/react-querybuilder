@@ -10,9 +10,8 @@ import type {
 import { toArray, trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
 import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
-import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCypher } from './defaultRuleGroupProcessorCypher';
-import { orderBetweenValues, renderNumber } from './internalUtils';
+import { orderBetweenValues, renderNumber, scopeSubquery } from './internalUtils';
 import {
   getSubqueryElementAlias,
   isRegexRuleInvalid,
@@ -117,17 +116,20 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     const subqueryOptions = getSubqueryOptions(opts, elementAlias);
     const { placeholderFieldName, placeholderValueName } = subqueryOptions;
 
-    const elementFilter = defaultRuleGroupProcessorCypher(
-      transformQuery(value as RuleGroupType, {
-        ruleProcessor: r =>
-          // Placeholders must remain recognizable
-          r.field === placeholderFieldName ||
-          (placeholderValueName !== undefined && r.value === placeholderValueName)
-            ? r
-            : scopeToElement(r, elementAlias),
-      }),
-      subqueryOptions
+    const { subquery, validateRule } = scopeSubquery(
+      value as RuleGroupType,
+      r =>
+        // Placeholders must remain recognizable
+        r.field === placeholderFieldName ||
+        (placeholderValueName !== undefined && r.value === placeholderValueName)
+          ? r
+          : scopeToElement(r, elementAlias),
+      subqueryOptions.validateRule
     );
+    const elementFilter = defaultRuleGroupProcessorCypher(subquery, {
+      ...subqueryOptions,
+      validateRule,
+    });
 
     // All rules were omitted, or `fallbackExpression` is empty
     if (!elementFilter) return '';

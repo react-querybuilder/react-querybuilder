@@ -1,5 +1,8 @@
+import type { FormatQueryValidateRule, RuleGroupType, RuleType } from '../../types';
+import { trimIfString } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { transformQuery } from '../transformQuery';
 import { getLikeWildcards, shouldRenderAsNumber } from './utils';
 
 // Internal helpers (not re-exported).
@@ -171,3 +174,28 @@ export const orderBetweenValues = (
 /** Escapes LF/CR as `\n`/`\r`, for languages that don't allow them in string literals. */
 export const escapeNewlines = (s: string): string =>
   s.replaceAll('\n', String.raw`\n`).replaceAll('\r', String.raw`\r`);
+
+/**
+ * Applies `scopeRule` to each rule of a subquery. The returned `validateRule` passes on the
+ * original field name of each rule.
+ *
+ * @internal
+ */
+export const scopeSubquery = (
+  query: RuleGroupType,
+  scopeRule: (rule: RuleType) => RuleType,
+  validateRule: FormatQueryValidateRule
+): { subquery: RuleGroupType; validateRule: FormatQueryValidateRule } => {
+  const fieldNames = new Map<RuleType, string>();
+  const subquery = transformQuery(query, {
+    ruleProcessor: r => {
+      const scoped = scopeRule(r);
+      fieldNames.set(scoped, r.field);
+      return scoped;
+    },
+  });
+  return {
+    subquery,
+    validateRule: (rule, fieldName) => validateRule(rule, fieldName ?? fieldNames.get(rule)),
+  };
+};

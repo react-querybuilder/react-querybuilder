@@ -541,12 +541,14 @@ export type RuleGroupProcessor<TResult = unknown> = (
 ) => TResult;
 
 /**
- * Rule validator for {@link formatQuery}.
+ * Rule validator for {@link formatQuery}. `fieldName` is the original field name of a rule
+ * within a subquery, where `rule.field` may be aliased or prefixed.
  *
  * @group Export
  */
 export type FormatQueryValidateRule = (
-  rule: RuleType
+  rule: RuleType,
+  fieldName?: string
 ) => readonly [boolean | ValidationResult | undefined, RuleValidator | undefined];
 
 /**

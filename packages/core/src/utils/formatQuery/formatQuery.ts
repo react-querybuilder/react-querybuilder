@@ -666,7 +666,7 @@ function formatQuery(
     }
   }
 
-  const validateRule = (rule: RuleType) => {
+  const validateRule = (rule: RuleType, fieldName = rule.field) => {
     let validationResult: boolean | ValidationResult | undefined;
     let fieldValidator: RuleValidator | undefined;
     if (rule.id) {
@@ -684,10 +684,11 @@ function formatQuery(
     }
     // Invalidate rules referencing an unknown named parameter
     if (rule.valueSource === 'parameter' && typeof optObj.getParameters === 'function') {
-      const fieldData = getOption(fields, rule.field) as FullField;
+      const fieldData = (getOption(fields, rule.field) ??
+        getOption(fields, fieldName)) as FullField;
       const validParamNames = new Set(
         toFlatOptionArray(
-          toFullOptionList(optObj.getParameters(rule.field, rule.operator, { fieldData }))
+          toFullOptionList(optObj.getParameters(fieldName, rule.operator, { fieldData }))
         ).map(p => stripParamPrefix(p.value, optObj.paramPrefix))
       );
       if (!validParamNames.has(stripParamPrefix(rule.value, optObj.paramPrefix))) {
