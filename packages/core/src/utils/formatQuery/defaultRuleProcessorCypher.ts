@@ -12,7 +12,7 @@ import { lc } from '../misc';
 import { toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import { transformQuery } from '../transformQuery';
 import { defaultRuleGroupProcessorCypher } from './defaultRuleGroupProcessorCypher';
-import { orderBetweenValues } from './internalUtils';
+import { orderBetweenValues, renderNumber } from './internalUtils';
 import {
   getSubqueryElementAlias,
   isRegexRuleInvalid,
@@ -165,8 +165,7 @@ export const defaultRuleProcessorCypher: RuleProcessor = (
     if (v === null || v === undefined) return 'null';
     if (typeof v === 'boolean' || typeof v === 'bigint') return String(v);
     if (valueIsField) return quoteCypherIdentifier(trimIfString(v) as string);
-    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers))
-      return trimIfString(v) as string;
+    if (typeof v === 'number' || shouldRenderAsNumber(v, parseNumbers)) return renderNumber(v);
     return `'${escapeSingleQuotes(v, escapeQuotes)}'`;
   };
 

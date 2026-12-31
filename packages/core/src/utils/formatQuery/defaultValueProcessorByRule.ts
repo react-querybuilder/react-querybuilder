@@ -1,8 +1,8 @@
 import type { ValueProcessorByRule } from '../../types';
-import { toArray, trimIfString } from '../arrayUtils';
+import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
-import { toNonFinite } from './internalUtils';
+import { isRenderedLess, parseExactNumber, renderNumber, toNonFinite } from './internalUtils';
 import {
   getQuotedFieldName,
   isValidValue,
@@ -138,7 +138,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
             valueIsField
               ? wrapFieldName(v)
               : isBareNumber(v)
-                ? `${trimIfString(v)}`
+                ? renderNumber(v)
                 : `${wrapAndEscape(v)}`
           )
           .join(', ')})`;
@@ -161,10 +161,10 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
 
       // Non-finite bounds are ordered as numbers, but quoted when rendered
       const firstNum = shouldRenderAsNumber(first, parseNumbers)
-        ? parseNumber(first, { parseNumbers: 'strict' })
+        ? parseExactNumber(first)
         : Number.NaN;
       const secondNum = shouldRenderAsNumber(second, parseNumbers)
-        ? parseNumber(second, { parseNumbers: 'strict' })
+        ? parseExactNumber(second)
         : Number.NaN;
       const firstValue = Number.isNaN(firstNum) ? (valueIsField ? `${first}` : first) : firstNum;
       const secondValue = Number.isNaN(secondNum)
@@ -178,7 +178,7 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
         !preserveValueOrder &&
         firstValue === firstNum &&
         secondValue === secondNum &&
-        secondNum < firstNum
+        isRenderedLess(secondNum, firstNum)
       ) {
         valsOneAndTwoOnly[0] = secondNum;
         valsOneAndTwoOnly[1] = firstNum;
@@ -223,6 +223,6 @@ export const defaultValueProcessorByRule: ValueProcessorByRule = (
   return valueIsField
     ? wrapFieldName(value)
     : isBareNumber(value)
-      ? `${trimIfString(value)}`
+      ? renderNumber(value)
       : `${wrapAndEscape(value)}`;
 };
