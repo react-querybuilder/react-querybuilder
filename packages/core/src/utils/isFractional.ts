@@ -6,7 +6,7 @@
  */
 export const isFractional = (s: string): boolean => {
   const str = s.trim().replaceAll(/[,_]/g, '');
-  if (/^[+-]?\s*\d*\s*[¼-¾⅐-⅞]/.test(str)) return true;
+  if (/^[+-]?\s*(?:\d+\s*)?[¼-¾⅐-⅞]/.test(str)) return true;
   const fraction = /^[+-]?\s*(?:\d+\s+)?(\d+)\s*[/⁄]\s*(0*[1-9]\d*)/.exec(str);
   if (fraction) return !!(BigInt(fraction[1]) % BigInt(fraction[2]));
   // Always matches (every part is optional)
@@ -14,8 +14,10 @@ export const isFractional = (s: string): boolean => {
     str
   )!;
   const digits = int + decimals;
-  const significant = digits.replace(/0+$/, '');
+  // Loop instead of `/0+$/`, which is quadratic for long runs of zeros
+  let significantLength = digits.length;
+  while (digits[significantLength - 1] === '0') significantLength--;
   return (
-    significant !== '' && decimals.length - Number(exponent) > digits.length - significant.length
+    significantLength > 0 && decimals.length - Number(exponent) > digits.length - significantLength
   );
 };

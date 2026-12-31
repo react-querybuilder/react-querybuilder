@@ -558,7 +558,7 @@ export const stringifyWithBigInts = (value: unknown): string => {
   if (!hasBigInt) return json;
   // Mark bigints w/ a prefix that doesn't occur elsewhere, then unquote them
   let marker = '#';
-  while (json.includes(marker)) marker += '#';
+  while (json.includes(marker)) marker += marker;
   return JSON.stringify(value, (_key, v: unknown) =>
     typeof v === 'bigint' ? `${marker}${v}` : v
   ).replaceAll(new RegExp(`"${marker}(-?\\d+)"`, 'g'), '$1');

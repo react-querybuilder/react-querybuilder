@@ -1,3 +1,4 @@
+import { isFractional } from './isFractional';
 import { parseNumber } from './parseNumber';
 
 const emptyObject = {};
@@ -78,4 +79,16 @@ it('only generates bigints for integers', () => {
   expect(parse('9007199254740993abc', 'enhanced')).toBe(9007199254740993n);
   expect(parse('1.5')).toBe(1.5);
   expect(parse('0.0')).toBe(0);
+});
+
+it('checks for non-integers in linear time', () => {
+  const n = 200_000;
+  const start = performance.now();
+  expect(isFractional(`1${' '.repeat(n)}x`)).toBe(false);
+  expect(isFractional(`-${' '.repeat(n)}x`)).toBe(false);
+  expect(isFractional(`1${' '.repeat(n)}½`)).toBe(true);
+  expect(isFractional(`${'0'.repeat(n)}1`)).toBe(false);
+  expect(isFractional(`1.${'0'.repeat(n)}1`)).toBe(true);
+  expect(isFractional(`1.${'0'.repeat(n)}`)).toBe(false);
+  expect(performance.now() - start).toBeLessThan(1000);
 });
