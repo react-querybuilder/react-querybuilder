@@ -1,4 +1,5 @@
 import type {
+  DefaultOperatorName,
   DefaultRuleGroupType,
   DefaultRuleGroupTypeAny,
   DefaultRuleGroupTypeIC,
@@ -28,8 +29,9 @@ export interface ParseGremlinOptions extends Pick<
  * Accepts a full Gremlin traversal or a chain of `.has()` steps.
  * Pattern steps (`.hasLabel()`, `.out()`, `.in()`, `.both()`, `.as()`) are
  * consumed but discarded — only `.has()` filter predicates are returned.
- * `.and()`, `.or()`, and `.not()` steps become groups. An `.or()` or `.not()` step is
- * ignored if any part of its arguments can't be represented.
+ * `.and()`, `.or()`, and `.not()` steps become groups, unless they have missing or extra
+ * arguments. An `.or()` or `.not()` step is ignored if any part of its arguments can't be
+ * represented.
  *
  * @example
  * ```ts
@@ -97,14 +99,14 @@ const parseGremlinTraversal = (
     const compoundMatch = step.match(/^(and|or|not)\(([\s\S]*)\)$/);
     if (compoundMatch) {
       const [, stepName, args] = compoundMatch;
-      const parsedArgs = splitTopLevel(args, ',').map(arg =>
-        parseGremlinTraversal(arg, options, true)
-      );
-      if (parsedArgs.length === 0) {
+      const rawArgs = splitTopLevel(args, ',', true);
+      // Missing arguments, or more than one for not()
+      if (rawArgs.includes('') || (stepName === 'not' && rawArgs.length > 1)) {
         complete = false;
         continue;
       }
 
+      const parsedArgs = rawArgs.map(arg => parseGremlinTraversal(arg, options, true));
       const groups = parsedArgs.map(p => p.group).filter(g => g.rules.length > 0);
       if (groups.length < parsedArgs.length || parsedArgs.some(p => !p.complete)) {
         complete = false;
@@ -227,6 +229,24 @@ const splitTopLevel = (str: string, sep: string, keepEmpty = false): string[] =>
   return parts;
 };
 
+const gremlinPredicates = new Map<string, DefaultOperatorName>([
+  ['gt', '>'],
+  ['lt', '<'],
+  ['gte', '>='],
+  ['lte', '<='],
+  ['neq', '!='],
+  ['within', 'in'],
+  ['without', 'notIn'],
+  ['between', 'between'],
+  ['outside', 'notBetween'],
+  ['containing', 'contains'],
+  ['notContaining', 'doesNotContain'],
+  ['startingWith', 'beginsWith'],
+  ['notStartingWith', 'doesNotBeginWith'],
+  ['endingWith', 'endsWith'],
+  ['notEndingWith', 'doesNotEndWith'],
+]);
+
 /** Parses a Gremlin predicate (the second argument of `.has()`). */
 const parseGremlinPredicate = (
   prop: string,
@@ -259,61 +279,24 @@ const parseGremlinPredicate = (
   if (predicateMatch) {
     const [, predName, args] = predicateMatch;
     const rawArgs = splitTopLevel(args, ',', true);
+    const operator = gremlinPredicates.get(predName);
+    if (!operator) return null;
+    const isRange = operator === 'between' || operator === 'notBetween';
+    const isList = operator === 'in' || operator === 'notIn';
+    if (!isList && rawArgs.length !== (isRange ? 2 : 1)) return null;
+    const multi = isRange || isList;
+    if (rawArgs.every(isGremlinField)) {
+      return { field: prop, operator, value: multi ? rawArgs : rawArgs[0], valueSource: 'field' };
+    }
     // Composed predicates, traversals, function calls, etc. can't be represented
     if (!rawArgs.every(isGremlinLiteral)) return null;
-    // within()/without() are variadic; between()/outside() take two args, all others take one
-    const arity = /^(?:between|outside)$/.test(predName) ? 2 : 1;
-    if (!/^with(?:in|out)$/.test(predName) && rawArgs.length !== arity) return null;
-    const parsedArgs = rawArgs.map(arg => parseGremlinLiteral(arg, options.bigIntOnOverflow));
-
-    switch (predName) {
-      case 'gt':
-        return { field: prop, operator: '>', value: parsedArgs[0] } as DefaultRuleType;
-      case 'lt':
-        return { field: prop, operator: '<', value: parsedArgs[0] } as DefaultRuleType;
-      case 'gte':
-        return { field: prop, operator: '>=', value: parsedArgs[0] } as DefaultRuleType;
-      case 'lte':
-        return { field: prop, operator: '<=', value: parsedArgs[0] } as DefaultRuleType;
-      case 'neq':
-        return { field: prop, operator: '!=', value: parsedArgs[0] } as DefaultRuleType;
-      case 'within':
-        return { field: prop, operator: 'in', value: parsedArgs } as DefaultRuleType;
-      case 'without':
-        return { field: prop, operator: 'notIn', value: parsedArgs } as DefaultRuleType;
-      case 'between':
-        return {
-          field: prop,
-          operator: 'between',
-          value: parsedArgs,
-        } as DefaultRuleType;
-      case 'outside':
-        return {
-          field: prop,
-          operator: 'notBetween',
-          value: parsedArgs,
-        } as DefaultRuleType;
-      case 'containing':
-        return { field: prop, operator: 'contains', value: parsedArgs[0] } as DefaultRuleType;
-      case 'notContaining':
-        return { field: prop, operator: 'doesNotContain', value: parsedArgs[0] } as DefaultRuleType;
-      case 'startingWith':
-        return { field: prop, operator: 'beginsWith', value: parsedArgs[0] } as DefaultRuleType;
-      case 'notStartingWith':
-        return {
-          field: prop,
-          operator: 'doesNotBeginWith',
-          value: parsedArgs[0],
-        } as DefaultRuleType;
-      case 'endingWith':
-        return { field: prop, operator: 'endsWith', value: parsedArgs[0] } as DefaultRuleType;
-      case 'notEndingWith':
-        return { field: prop, operator: 'doesNotEndWith', value: parsedArgs[0] } as DefaultRuleType;
-      default:
-        return null;
-    }
+    const values = rawArgs.map(arg => parseGremlinLiteral(arg, options.bigIntOnOverflow));
+    return { field: prop, operator, value: multi ? values : values[0] };
   }
 
+  if (isGremlinField(rawValue)) {
+    return { field: prop, operator: '=', value: rawValue, valueSource: 'field' };
+  }
   if (!isGremlinLiteral(rawValue)) return null;
 
   // Plain value — equality
@@ -332,6 +315,14 @@ const parseGremlinNumber = (raw: string) =>
 const isGremlinLiteral = (raw: string) =>
   /^(?:'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|true|false|null)$/.test(raw) ||
   (raw !== '' && !Number.isNaN(parseGremlinNumber(raw)));
+
+/** Tests for a bare, possibly dotted identifier (excludes constants like `Double.NaN`). */
+const isGremlinField = (raw: string) =>
+  /^[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*$/u.test(raw) &&
+  !/^(?:(?:NaN|__|new)$|java\.|(?:BigDecimal|BigInteger|Byte|Double|Float|Integer|Long|Math|Short|T)\.)/.test(
+    raw
+  ) &&
+  !isGremlinLiteral(raw);
 
 /** Parses a Gremlin literal value (see {@link isGremlinLiteral}). */
 const parseGremlinLiteral = (raw: string, bigIntOnOverflow?: boolean): unknown => {

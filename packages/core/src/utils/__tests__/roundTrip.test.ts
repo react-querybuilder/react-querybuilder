@@ -73,8 +73,10 @@ const normalizeRule = (rule: RuleType, eq: Equivalences): RuleOrGroup => {
   const r: RuleType = { ...rule };
   if (eq.variablePrefix) {
     r.field = r.field.replace(/^\?/, '');
-    if (r.valueSource === 'field' && typeof r.value === 'string')
-      r.value = r.value.replace(/^\?/, '');
+    if (r.valueSource === 'field') {
+      const values = toArray(r.value).map((v: string) => v.replace(/^\?/, ''));
+      r.value = Array.isArray(r.value) ? values : values[0];
+    }
   }
   if (eq.regexSource && /^(?:matches|doesNotMatch)$/.test(r.operator)) {
     r.value = new RegExp(r.value).source;
@@ -267,11 +269,6 @@ const cypherLossy: LossyEntry[] = [
     'Non-finite numbers are exported as identifiers, which the parser imports as strings or rejects',
     cases([...comparisons, 'contains'], nonFinite),
   ],
-  ['The parser does not set `valueSource` for identifiers', fieldComparisons],
-  [
-    'The parser rejects the `(1 = 1)` that replaces an empty group, and with it the whole query',
-    ['empty nested group', 'empty negated nested group'],
-  ],
 ];
 
 const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
@@ -315,7 +312,10 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     parametersAsLiterals,
     ['Comparison with `null` is a null check', cases(['=', '!='], ['null'])],
     ['`undefined` is ignored by the parser', ['= undefined']],
-    ['The parser does not support field comparisons', fieldComparisons],
+    [
+      'The parser does not support `$where`',
+      fieldComparisons.filter(n => !/^(?:[=<]|between|notBetween) /.test(n)),
+    ],
     ['Match modes are imported as dotted fields or not at all', matchModes],
     [
       'Patterns without regex syntax are exported the same as "contains"',
@@ -368,10 +368,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     quotedNullish,
     parametersAsFields,
     [
-      '`spel2js` treats NUL as the end of the input',
-      cases(['=', '!=', ...operatorsOfKind('string')], ['NUL']),
-    ],
-    [
       'The parser does not support `concat`',
       fieldComparisons.filter(n => /^(?:contains|doesNotContain|beginsWith|endsWith) /.test(n)),
     ],
@@ -398,7 +394,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
       '`null` and `undefined` are exported as empty strings',
       cases([...comparisons, 'contains'], nullish),
     ],
-    ['The parser does not set `valueSource` for variables', fieldComparisons],
   ],
   gremlin: [
     skippedLists,
@@ -408,7 +403,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     matchModesIgnored,
     ['`undefined` is exported as `null`', cases([...comparisons, 'contains'], ['undefined'])],
     ['The parser ignores `NaN`', cases([...comparisons, 'contains'], ['NaN'])],
-    ['The parser does not support field comparisons', fieldComparisons],
   ],
 };
 

@@ -193,6 +193,11 @@ describe('parseMongoDBExpression via handler directly', () => {
     expect(expressionParserMongoDB('$nope', { fieldExists: () => false })).toBeNull();
   });
 
+  it('returns null for variables', () => {
+    expect(expressionParserMongoDB('$$NOW', anyCtx)).toBeNull();
+    expect(expressionParserMongoDB({ $add: ['$a', '$$ROOT.b'] }, anyCtx)).toBeNull();
+  });
+
   it('returns null for an empty object', () => {
     expect(expressionParserMongoDB({}, anyCtx)).toBeNull();
   });

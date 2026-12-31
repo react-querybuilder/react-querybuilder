@@ -287,7 +287,12 @@ describe('parseSPARQL', () => {
     const query: RuleGroupType = {
       combinator: 'and',
       rules: [
-        ...value.map(v => ({ field: '?a', operator: '=', value: v })),
+        ...value.map(v => ({
+          field: '?a',
+          operator: '=',
+          value: v,
+          ...(v === '?b' && { valueSource: 'field' as const }),
+        })),
         { field: '?a', operator: 'in', value },
         { field: '<http://x/y>', operator: 'notIn', value },
       ],
@@ -480,5 +485,56 @@ describe('regex', () => {
       { field: '?f', operator: 'contains', value: 'a.c' },
       { field: '?g', operator: 'doesNotContain', value: 'b' },
     ]);
+  });
+});
+
+describe('comparisons between fields (#1190)', () => {
+  const a = { field: '?a', valueSource: 'field' } as const;
+
+  it('round-trips rules', () => {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        ...['=', '!=', '<', '<=', '>', '>=', 'contains', 'beginsWith', 'endsWith'].map(
+          operator => ({ ...a, operator, value: '?b' })
+        ),
+        ...['doesNotContain', 'doesNotBeginWith', 'doesNotEndWith'].map(operator => ({
+          ...a,
+          operator,
+          value: '?b',
+        })),
+        ...['in', 'notIn'].map(operator => ({ ...a, operator, value: ['?b', '?c'] })),
+      ],
+    };
+    expect(parseSPARQL(formatQuery(query, 'sparql'))).toEqual(query);
+  });
+
+  it('imports "between" bounds', () => {
+    const query = {
+      combinator: 'and',
+      rules: [{ ...a, operator: 'between', value: ['?b', '?c'] }],
+    };
+    expect(parseSPARQL(formatQuery(query, 'sparql')).rules).toEqual([
+      { ...a, operator: '>=', value: '?b' },
+      { ...a, operator: '<=', value: '?c' },
+    ]);
+  });
+
+  it('does not treat IRIs or mixed lists as fields', () => {
+    expect(parseSPARQL('?a = <http://x/y> && ?a = ex:b && ?a IN (?b, 1)').rules).toEqual([
+      { field: '?a', operator: '=', value: '<http://x/y>' },
+      { field: '?a', operator: '=', value: 'ex:b' },
+      { field: '?a', operator: 'in', value: ['?b', 1] },
+    ]);
+  });
+
+  it('validates fields', () => {
+    const fields = ['?a', '?b'].map(name => ({ name, label: name }));
+    const sparql = '?a = ?b && ?a = ?c && ?a IN (?b, ?c) && ?a IN (?c, 1) && ?a = 1';
+    const value = { field: '?a', operator: '=', value: 1 };
+    expect(parseSPARQL(sparql, { fields }).rules).toEqual([value]);
+    expect(
+      parseSPARQL(sparql, { fields, getValueSources: () => ['value', 'field'] }).rules
+    ).toEqual([{ ...a, operator: '=', value: '?b' }, value]);
   });
 });

@@ -104,6 +104,29 @@ export const isSpELExpressionOperand = (expr: SpELProcessedExpression): boolean 
 export const isSpELMethodNode = (expr: SpELBaseNode<SpELNodeType>): expr is SpELMethodNode =>
   expr.getType() === 'method';
 
+type Unmask = (s: string) => string;
+
+/**
+ * Masks characters that `spel2js` mishandles within string literals: NUL ends the input, and both
+ * types of doubled quotes are unescaped regardless of the delimiter. `unmask` restores them.
+ */
+export const maskStringLiterals = (spel: string): { source: string; unmask: Unmask } => {
+  // One-to-one substitution w/ unused private use characters keeps node positions accurate
+  let code = 0xe000;
+  const [nul, single, double] = ['\0', "'", '"'].map(ch => {
+    while (spel.includes(String.fromCodePoint(code))) code++;
+    return { ch, mask: String.fromCodePoint(code++) };
+  });
+  // Doubled delimiters look like adjacent literals here, which doesn't affect the masking
+  const source = spel.replaceAll(/'[^']*'|"[^"]*"/g, literal => {
+    const other = literal[0] === "'" ? double : single;
+    return literal.replaceAll(nul.ch, nul.mask).replaceAll(other.ch, other.mask);
+  });
+  const unmask = (s: string) =>
+    [nul, single, double].reduce((acc, { ch, mask }) => acc.replaceAll(mask, ch), s);
+  return { source, unmask };
+};
+
 /**
  * Builds a {@link SpELMethodCall} from a SpEL `method` node. Arguments are stored on the
  * compiled node's `getRaw()` payload (not as children), so they are processed from there.
@@ -111,6 +134,7 @@ export const isSpELMethodNode = (expr: SpELBaseNode<SpELNodeType>): expr is SpEL
 const processMethodNode = (
   mn: SpELMethodNode,
   source: string,
+  unmask: Unmask,
   bigIntOnOverflow: boolean | undefined,
   target: SpELProcessedExpression | null,
   typeRef: string | null
@@ -118,7 +142,7 @@ const processMethodNode = (
   const { methodName, args } = mn.getRaw();
   return {
     type: 'method',
-    children: args.map(a => processCompiledExpression(a, source, bigIntOnOverflow)),
+    children: args.map(a => processCompiledExpression(a, source, unmask, bigIntOnOverflow)),
     startPosition: mn.getStartPosition(),
     endPosition: mn.getEndPosition(),
     value: 'N/A',
@@ -139,6 +163,7 @@ const processMethodNode = (
 const processMethodChain = (
   ce: SpELExpressionNode,
   source: string,
+  unmask: Unmask,
   bigIntOnOverflow: boolean | undefined
 ): SpELMethodCall | null => {
   const children = ce.getChildren();
@@ -171,7 +196,7 @@ const processMethodChain = (
     };
   } else {
     // Arbitrary receiver subtree, e.g. `(a + b).toUpperCase()`
-    target = processCompiledExpression(first, source, bigIntOnOverflow);
+    target = processCompiledExpression(first, source, unmask, bigIntOnOverflow);
     index = 1;
   }
 
@@ -184,6 +209,7 @@ const processMethodChain = (
     result = processMethodNode(
       child,
       source,
+      unmask,
       bigIntOnOverflow,
       result ?? target,
       result ? null : typeRef
@@ -214,18 +240,19 @@ const isFloatLiteral = (expr: SpELProcessedExpression, source: string) =>
 export const processCompiledExpression = (
   ce: SpELPropertyNode | SpELExpressionNode,
   source: string,
+  unmask: Unmask,
   bigIntOnOverflow?: boolean
 ): SpELProcessedExpression => {
   const type = ce.getType();
 
   // Bare function calls, e.g. `myFunc(a, b)`
   if (isSpELMethodNode(ce)) {
-    return processMethodNode(ce, source, bigIntOnOverflow, null, null);
+    return processMethodNode(ce, source, unmask, bigIntOnOverflow, null, null);
   }
 
   // Method chains, e.g. `name.toUpperCase()` or `T(java.lang.Math).abs(cost)`
   if (type === 'compound' && !isSpELCompoundNode(ce)) {
-    const methodChain = processMethodChain(ce, source, bigIntOnOverflow);
+    const methodChain = processMethodChain(ce, source, unmask, bigIntOnOverflow);
     if (methodChain) {
       return methodChain;
     }
@@ -257,7 +284,7 @@ export const processCompiledExpression = (
     type === 'compound'
       ? []
       : (isSpELListNode(ce) ? ce.getRaw : ce.getChildren)().map(c =>
-          processCompiledExpression(c, source, bigIntOnOverflow)
+          processCompiledExpression(c, source, unmask, bigIntOnOverflow)
         );
   const startPosition = ce.getStartPosition();
   const endPosition = ce.getEndPosition();
@@ -282,13 +309,15 @@ export const processCompiledExpression = (
 
   const rawValue = ce.getValue.length === 0 ? ce.getValue() : 'N/A';
   const value =
-    type === 'number'
-      ? applyBigIntOnOverflow(
-          rawValue as number,
-          source.slice(startPosition, endPosition),
-          bigIntOnOverflow
-        )
-      : rawValue;
+    type === 'string'
+      ? unmask(`${rawValue}`)
+      : type === 'number'
+        ? applyBigIntOnOverflow(
+            rawValue as number,
+            source.slice(startPosition, endPosition),
+            bigIntOnOverflow
+          )
+        : rawValue;
 
   return {
     type: type === 'compound' && !identifier ? 'invalid' : type,

@@ -25,6 +25,8 @@ export const parseMongoDBExpression =
     const build = (n: unknown): ExpressionNode | null => {
       const field = mongoDbFieldRef(n);
       if (field !== null) {
+        // Variables (`$$v`) can't be represented
+        if (field.startsWith('$')) return null;
         return ctx.fieldExists(field) ? { kind: 'field', field } : null;
       }
       if (!isPojo(n)) {

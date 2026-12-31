@@ -36,6 +36,7 @@ import {
   isSpELOpOr,
   isSpELPrimitive,
   isSpELRelationOp,
+  maskStringLiterals,
   normalizeOperator,
   processCompiledExpression,
 } from './utils';
@@ -361,14 +362,20 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
 
   const prepare = options.generateIDs ? prepareRuleGroup : <T>(g: T) => g;
 
+  const { source, unmask } = maskStringLiterals(spel);
   let compiledSpEL: SpELExpressionNode;
   try {
-    compiledSpEL = SpelExpressionEvaluator.compile(spel)._compiledExpression;
+    compiledSpEL = SpelExpressionEvaluator.compile(source)._compiledExpression;
   } catch {
     return prepare(emptyQuery);
   }
 
-  const processedSpEL = processCompiledExpression(compiledSpEL, spel, options.bigIntOnOverflow);
+  const processedSpEL = processCompiledExpression(
+    compiledSpEL,
+    source,
+    unmask,
+    options.bigIntOnOverflow
+  );
 
   const result = parseProcessedSpEL(processedSpEL);
   if (result) {

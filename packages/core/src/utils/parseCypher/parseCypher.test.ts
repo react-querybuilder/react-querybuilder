@@ -372,3 +372,137 @@ it('decodes escape sequences in patterns', () => {
     { field: 'f', operator: 'contains', value: 'a\nb\\dq' },
   ]);
 });
+
+describe('empty groups (#1186)', () => {
+  const a = { field: 'a', operator: '=', value: 1 };
+  const b = { field: 'b', operator: '=', value: 2 };
+  const empty: DefaultRuleGroupType = { combinator: 'and', rules: [] };
+
+  it('imports the placeholder as an empty group', () => {
+    for (const parse of [parseCypher, parseGQL]) {
+      expect(parse('a = 1 AND (1 = 1)')).toEqual({ combinator: 'and', rules: [a, empty] });
+      expect(parse('MATCH (n) WHERE a = 1 AND 1=1 RETURN n').rules).toEqual([a, empty]);
+      expect(parse('(1 = 1)')).toEqual(empty);
+    }
+  });
+
+  it('round-trips nested and negated empty groups', () => {
+    const not: DefaultRuleGroupType = { combinator: 'and', not: true, rules: [empty] };
+    for (const rules of [
+      [a, empty],
+      [empty, a],
+      [empty, empty],
+      [a, not],
+      [not],
+      [{ combinator: 'or', rules: [a, empty] }],
+      [{ combinator: 'or', rules: [a, not] }, b],
+      [{ combinator: 'or', rules: [{ combinator: 'and', rules: [a, empty] }, b] }],
+    ] as DefaultRuleGroupType['rules'][]) {
+      const cypher = formatQuery({ combinator: 'and', rules }, 'cypher');
+      expect(parseCypher(cypher)).toEqual({ combinator: 'and', rules });
+      expect(formatQuery(parseCypher(cypher), 'cypher')).toBe(cypher);
+    }
+    expect(parseCypher('a = 1 AND NOT (b = 2 OR (1 = 1))').rules).toEqual([
+      a,
+      { combinator: 'and', not: true, rules: [{ combinator: 'or', rules: [b, empty] }] },
+    ]);
+  });
+
+  it('keeps empty groups when `fields` is provided', () => {
+    const fields = [{ name: 'a', label: 'A' }];
+    expect(parseCypher('a = 1 AND (1 = 1)', { fields }).rules).toEqual([a, empty]);
+    expect(parseCypher('a = 1 AND NOT (1 = 1)', { fields }).rules).toEqual([
+      a,
+      { combinator: 'and', not: true, rules: [empty] },
+    ]);
+    // Groups emptied by `fields` are still dropped
+    for (const s of ['b = 1 OR b = 2', 'b = 1 AND (1 = 1)']) {
+      expect(parseCypher(`a = 1 AND NOT (${s})`, { fields }).rules).toEqual([a]);
+    }
+  });
+
+  it('does not match other comparisons between literals', () => {
+    for (const s of ['1 = 2', '1 = 1.5', '1 = 10', '11 = 1', '1 <> 1', "'1' = 1", '1 = 1 = 1']) {
+      expect(parseCypher(`a = 1 AND ${s}`)).toEqual(empty);
+    }
+    expect(parseCypher('1 = a1').rules).toEqual([{ field: 'a1', operator: '=', value: 1 }]);
+  });
+});
+
+describe('comparisons between fields (#1190)', () => {
+  const f1 = { field: 'n.f1', valueSource: 'field' } as const;
+  const x = { field: 'x', operator: '=', value: 1 };
+
+  it('round-trips rules', () => {
+    const rules = [
+      ...(['=', '!=', '<', '<=', '>', '>=', 'contains', 'beginsWith', 'endsWith'] as const).map(
+        operator => ({ ...f1, operator, value: 'm.f2' })
+      ),
+      ...(['in', 'notIn', 'between', 'notBetween'] as const).map(operator => ({
+        ...f1,
+        operator,
+        value: ['f2', 'm.f3'],
+      })),
+    ];
+    for (const parse of [parseCypher, parseGQL]) {
+      for (const rule of rules) {
+        for (const query of [
+          { combinator: 'and', rules: [x, rule] },
+          { combinator: 'and', rules: [{ combinator: 'and', not: true, rules: [x, rule] }] },
+        ] as DefaultRuleGroupType[]) {
+          expect(parse(formatQuery(query, 'cypher'))).toEqual(query);
+        }
+      }
+    }
+  });
+
+  it('does not merge unrelated or mixed bounds', () => {
+    expect(parseCypher('a <= b AND c <= d').rules).toHaveLength(2);
+    expect(parseCypher('a < b AND b <= c').rules).toHaveLength(2);
+    expect(parseCypher('1 <= b AND b <= c').rules).toEqual([
+      { field: 'b', operator: '>=', value: 1 },
+      { field: 'b', operator: '<=', value: 'c', valueSource: 'field' },
+    ]);
+    expect(parseCypher('a <= b AND b <= 1').rules).toEqual([
+      { field: 'a', operator: '<=', value: 'b', valueSource: 'field' },
+      { field: 'b', operator: '<=', value: 1 },
+    ]);
+  });
+
+  it('does not treat numeric constants as fields', () => {
+    expect(parseCypher('a = NaN AND b < Infinity').rules).toEqual([
+      { field: 'a', operator: '=', value: 'NaN' },
+      { field: 'b', operator: '<', value: 'Infinity' },
+    ]);
+  });
+
+  it('imports field patterns', () => {
+    const rule = { field: 'a', value: 'b', valueSource: 'field' };
+    expect(parseCypher('a =~ b').rules).toEqual([{ ...rule, operator: 'contains' }]);
+    expect(parseCypher('NOT a =~ b', { parseRegex: true }).rules).toEqual([
+      { ...rule, operator: 'doesNotMatch' },
+    ]);
+  });
+
+  it('ignores lists with both fields and values', () => {
+    expect(parseCypher('x = 1 AND a IN [b, 2]').rules).toEqual([x]);
+    for (const s of [
+      'NOT a IN [b, 2]',
+      'a IN [b, 2] OR a = 1',
+      'NOT (a = 1 AND a IN [b, 2])',
+      'a = 1 OR (a = 2 AND NOT (a IN [b, 2]))',
+    ]) {
+      expect(parseCypher(`x = 1 AND (${s})`).rules).toEqual([x]);
+    }
+  });
+
+  it('validates fields', () => {
+    const fields = ['a', 'b'].map(name => ({ name, label: name }));
+    const cypher = 'a = b AND a = c AND a IN [b, c] AND c <= a AND a <= b AND a = 1';
+    const value = { field: 'a', operator: '=', value: 1 };
+    expect(parseCypher(cypher, { fields }).rules).toEqual([value]);
+    expect(
+      parseCypher(cypher, { fields, getValueSources: () => ['value', 'field'] }).rules
+    ).toEqual([{ field: 'a', operator: '=', value: 'b', valueSource: 'field' }, value]);
+  });
+});
