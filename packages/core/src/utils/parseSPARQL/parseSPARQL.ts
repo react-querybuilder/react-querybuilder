@@ -194,12 +194,15 @@ const visitPatterns = (
         case 'bgp':
           // Skip triple patterns — Phase 1 only extracts filter conditions
           break;
+        case 'graph':
+        case 'service':
         case 'optional': {
-          // OPTIONAL filters don't exclude rows, so they can't be emitted as rules
-          const optionalRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
+          // OPTIONAL filters don't exclude rows, and GRAPH/SERVICE filters only apply to a specific
+          // graph/endpoint, so they can't be emitted as rules
+          const nestedRules: (DefaultRuleType | DefaultRuleGroupType)[] = [];
           complete =
-            visitPatterns((p as TraqulaOptional).patterns, optionalRules) &&
-            optionalRules.length === 0 &&
+            visitPatterns((p as TraqulaOptional).patterns, nestedRules) &&
+            nestedRules.length === 0 &&
             complete;
           break;
         }
@@ -230,9 +233,16 @@ const visitPatterns = (
           }
           break;
         }
-        default:
+        case 'bind':
+          // Doesn't exclude rows
           break;
+        default:
+          // MINUS, VALUES
+          complete = false;
       }
+    } else {
+      // Subquery
+      complete = false;
     }
   }
   return complete;

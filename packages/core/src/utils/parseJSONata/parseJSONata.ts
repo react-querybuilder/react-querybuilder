@@ -15,10 +15,13 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
+  createOmissionTracker,
   emptyGroup,
+  evalNumberComparison,
   fieldIsValidUtil,
   getFieldsArray,
   isEmptyGroup,
+  negateConstant,
   shouldParseRegex,
 } from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
@@ -37,6 +40,7 @@ import {
   getValidValue,
   isJSONataAnd,
   isJSONataBlock,
+  isJSONataBoolean,
   isJSONataComparison,
   isJSONataContains,
   isJSONataExpressionOperand,
@@ -54,6 +58,25 @@ import {
   normalizeOperator,
   restoreJSONataBigInts,
 } from './utils';
+
+/** Evaluates `false`, `1 = 0`, etc., w/ or w/o parentheses and `$not()` */
+const getConstant = (expr: JSONataExprNode | JSONataExprNode[]): boolean | undefined => {
+  if (Array.isArray(expr)) return undefined;
+  if (isJSONataBlock(expr)) {
+    return expr.expressions.length === 1 && isPlainNode(expr)
+      ? getConstant(expr.expressions[0])
+      : undefined;
+  }
+  if (isJSONataNot(expr)) return negateConstant(getConstant(expr.arguments[0]));
+  if (isJSONataBoolean(expr)) return isPlainNode(expr) ? expr.value : undefined;
+  return isJSONataComparison(expr) &&
+    isJSONataNumber(expr.lhs) &&
+    isPlainNode(expr.lhs) &&
+    isJSONataNumber(expr.rhs) &&
+    isPlainNode(expr.rhs)
+    ? evalNumberComparison(normalizeOperator(expr.value), expr.lhs.value, expr.rhs.value)
+    : undefined;
+};
 
 /**
  * Options object for {@link parseJSONata}.
@@ -130,6 +153,8 @@ function parseJSONata(
   const exprCtx: ParseJSONataExpressionContext = {
     fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
+
+  const { members, whole } = createOmissionTracker();
 
   const parseJSONataAST = (
     expr: JSONataExprNode,
@@ -215,18 +240,23 @@ function parseJSONata(
         .map(v =>
           Array.isArray(v) ? v.filter(vf => !!v && typeof vf !== 'string' && 'type' in vf) : v
         ) as (JSONataExprNode | JSONataExprNode[])[];
-      const rules = filteredList
-        .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
-          if (Array.isArray(exp)) {
-            const andRules = exp
-              .map(e => parseJSONataAST(e))
-              .filter(Boolean) as DefaultRuleGroupArray;
-            // A subgroup emptied by unsupported rules would match everything
-            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
-          }
-          return parseJSONataAST(exp) as DefaultRuleType | DefaultRuleGroupType | null;
-        })
-        .filter(Boolean) as DefaultRuleGroupArray;
+      const rules = members(
+        combinator,
+        filteredList,
+        (exp): DefaultRuleGroupType | DefaultRuleType | null =>
+          Array.isArray(exp)
+            ? {
+                combinator: 'and',
+                rules: members(
+                  'and',
+                  exp,
+                  e => parseJSONataAST(e),
+                  getConstant
+                ) as DefaultRuleGroupArray,
+              }
+            : (parseJSONataAST(exp) as DefaultRuleType | DefaultRuleGroupType | null),
+        getConstant
+      ) as DefaultRuleGroupArray;
 
       // Reduce this group to a single between/notBetween rule if possible
       if (
@@ -253,13 +283,11 @@ function parseJSONata(
         };
       }
 
-      // v8 ignore else
       if (rules.length > 0) {
         return { combinator, rules };
       }
     } else if (isJSONataNot(expr)) {
-      const negatedExpr = parseJSONataAST(expr.arguments[0]);
-      // v8 ignore else
+      const negatedExpr = whole(() => parseJSONataAST(expr.arguments[0]));
       if (negatedExpr) {
         if (
           !isRuleGroup(negatedExpr) &&
@@ -293,7 +321,7 @@ function parseJSONata(
     } else if (isJSONataContains(expr)) {
       const [arg1, arg2] = expr.arguments;
       let field: string = '';
-      let regex = '';
+      let regex: string | undefined;
       let operator: RegexStringMatchOperator = 'contains';
       let valueSource: ValueSource | undefined = undefined;
       // v8 ignore else
@@ -327,7 +355,7 @@ function parseJSONata(
       if (
         valueSource === 'field'
           ? fieldIsValid(field, 'contains', regex)
-          : fieldIsValid(field, operator)
+          : regex !== undefined && fieldIsValid(field, operator)
       ) {
         return {
           field,

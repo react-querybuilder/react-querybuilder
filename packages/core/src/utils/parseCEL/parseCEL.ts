@@ -22,9 +22,12 @@ import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
   applyBigIntOnOverflow,
+  createOmissionTracker,
   emptyGroup,
+  evalNumberComparison,
   fieldIsValidUtil,
   getFieldsArray,
+  negateConstant,
   negateGroup,
   shouldParseRegex,
 } from '../parserUtils';
@@ -48,6 +51,7 @@ import {
   foldCELNonFinite,
   getCELIdentifierFromChain,
   getCELIdentifierFromNegatedChain,
+  isCELBooleanLiteral,
   isCELConditionalAnd,
   isCELConditionalOr,
   isCELExpressionGroup,
@@ -62,6 +66,7 @@ import {
   isCELNegatedLikeExpression,
   isCELNegatedSubqueryExpression,
   isCELNegation,
+  isCELNumericLiteral,
   isCELRelation,
   isCELStringLiteral,
   isCELSubqueryExpression,
@@ -179,6 +184,23 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
     fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
 
+  const { members, whole } = createOmissionTracker();
+
+  /** Evaluates `false`, `1 == 0`, etc., w/ or w/o parentheses and `!` */
+  const getConstant = (expr: CELExpression | CELExpression[]): boolean | undefined => {
+    if (Array.isArray(expr)) return undefined;
+    if (isCELExpressionGroup(expr)) return getConstant(expr.value);
+    if (isCELNegation(expr)) {
+      const constant = getConstant(expr.value);
+      return expr.negations % 2 === 1 ? negateConstant(constant) : constant;
+    }
+    // Literals are passed to `customExpressionHandler`
+    if (isCELBooleanLiteral(expr)) return customExpressionHandler ? undefined : expr.value;
+    return isCELRelation(expr) && isCELNumericLiteral(expr.left) && isCELNumericLiteral(expr.right)
+      ? evalNumberComparison(celNormalizeOperator(expr.operator), expr.left.value, expr.right.value)
+      : undefined;
+  };
+
   const processCELExpression = (
     expr: CELExpression,
     processOpts: {
@@ -192,7 +214,7 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       const negate = isCELNegation(expr)
         ? expr.negations % 2 === 1
         : (getCELIdentifierFromNegatedChain(expr.left).match(/^!+/)?.[0].length ?? 0) % 2 === 1;
-      const negatedExpr =
+      const processNegated = () =>
         isCELNegation(expr) &&
         isCELExpressionGroup(expr.value) &&
         isCELLikeExpression(expr.value.value)
@@ -216,6 +238,7 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
                   groupOnlyIfNecessary: true,
                   forwardNegation: negate,
                 });
+      const negatedExpr = negate ? whole(processNegated) : processNegated();
       if (negatedExpr) {
         if (
           isCELNegatedLikeExpression(expr) ||
@@ -278,19 +301,23 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
         .map(v =>
           Array.isArray(v) ? v.filter(vf => !!v && typeof vf !== 'string' && 'type' in vf) : v
         ) as (CELExpression | CELExpression[])[];
-      const rules = filteredList
-        .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
-          if (Array.isArray(exp)) {
-            const andRules = exp
-              .map(e => processCELExpression(e))
-              .filter(Boolean) as DefaultRuleGroupArray;
-            // A subgroup emptied by unsupported rules would match everything
-            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
-          }
-          return processCELExpression(exp) as DefaultRuleType | DefaultRuleGroupType | null;
-        })
-        .filter(Boolean) as DefaultRuleGroupArray;
-      /* v8 ignore else -- @preserve */
+      const rules = members(
+        combinator,
+        filteredList,
+        (exp): DefaultRuleGroupType | DefaultRuleType | null =>
+          Array.isArray(exp)
+            ? {
+                combinator: 'and',
+                rules: members(
+                  'and',
+                  exp,
+                  e => processCELExpression(e),
+                  getConstant
+                ) as DefaultRuleGroupArray,
+              }
+            : (processCELExpression(exp) as DefaultRuleType | DefaultRuleGroupType | null),
+        getConstant
+      ) as DefaultRuleGroupArray;
       if (rules.length > 0) {
         return { combinator, rules };
       }
@@ -368,7 +395,11 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
 
       // For negated subqueries, we want to create a NOT rule group with the subquery inside
       const transformedCondition = transformAliasInExpression(conditionExpr, alias);
-      const subqueryValue = processCELExpression(transformedCondition);
+      // An even number of negations cancels out
+      const negations = getCELIdentifierFromNegatedChain(expr.left).match(/^!+/)![0].length;
+      const negate = negations % 2 === 1;
+      const processCondition = () => processCELExpression(transformedCondition);
+      const subqueryValue = negate ? whole(processCondition) : processCondition();
 
       // v8 ignore else
       if (subqueryValue && fieldIsValid(field, '=')) {
@@ -388,9 +419,7 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
           value: ruleGroupValue,
         };
 
-        // An even number of negations cancels out
-        const negations = getCELIdentifierFromNegatedChain(expr.left).match(/^!+/)![0].length;
-        if (negations % 2 === 0) return subqueryRule;
+        if (!negate) return subqueryRule;
 
         // Return a negated rule group containing the subquery
         return ic

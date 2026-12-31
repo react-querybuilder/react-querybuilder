@@ -357,7 +357,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     ],
   ],
   jsonlogic: [
-    skippedLists,
     skippedRanges,
     sortedBounds,
     numericBounds,

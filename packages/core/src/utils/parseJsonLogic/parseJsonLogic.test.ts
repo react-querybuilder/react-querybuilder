@@ -280,8 +280,6 @@ describe('valueSource: "field"', () => {
           { '!': { in: [{ var: 'f1' }, [{ var: 'f2' }, { var: 'f3' }]] } },
           { '!': { in: [{ var: 'f1' }, [{ var: 'f2' }, { var: 'f3' }]] } },
           { '!': { in: [{ var: 'f1' }, [{ var: 'f2' }, { var: 'f3' }]] } },
-          // Next one will be ignored
-          { '<=': [{ '>': [{ var: 'f2' }, { var: 'f3' }] }, { var: 'f1' }, true] },
         ],
       })
     ).toEqual({
@@ -319,6 +317,11 @@ describe('valueSource: "field"', () => {
         { field: 'f1', operator: 'notIn', value: 'f2,f3', valueSource: 'field' },
       ],
     });
+    expect(
+      parseJsonLogic({
+        '<=': [{ '>': [{ var: 'f2' }, { var: 'f3' }] }, { var: 'f1' }, true],
+      } as unknown as RQBJsonLogic)
+    ).toEqual(emptyRuleGroup);
   });
 });
 
@@ -701,10 +704,7 @@ describe('ranges with one invalid bound', () => {
       const getValueSources = (_f: string, op: string): ValueSources =>
         op === invalidOp ? ['field'] : ['value'];
       for (const l of [logic, { '!': logic }, { or: [logic] }] as RQBJsonLogic[]) {
-        expect(parseJsonLogic(l, { fields, getValueSources })).toEqual({
-          combinator: 'or' in (l as object) ? 'or' : 'and',
-          rules: [],
-        });
+        expect(parseJsonLogic(l, { fields, getValueSources })).toEqual(emptyRuleGroup);
       }
     }
   });

@@ -7,7 +7,7 @@ import type { BaseOptionMap, FlexibleOptionList } from './options';
 export interface ParserCommonOptions {
   /**
    * Field whitelist (same shapes as the `QueryBuilder` `fields` prop). Rules with unknown fields
-   * are dropped.
+   * are dropped, along with any "or" group or negation they're part of.
    */
   fields?: FlexibleOptionList<FullField> | BaseOptionMap<FullField>;
   getValueSources?: (field: string, operator: string) => ValueSources;

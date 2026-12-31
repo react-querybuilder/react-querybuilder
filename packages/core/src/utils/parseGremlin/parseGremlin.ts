@@ -31,7 +31,7 @@ export interface ParseGremlinOptions extends Pick<
  * consumed but discarded — only `.has()` filter predicates are returned.
  * `.and()`, `.or()`, and `.not()` steps become groups, unless they have missing or extra
  * arguments. An `.or()` or `.not()` step is ignored if any part of its arguments can't be
- * represented.
+ * represented or is rejected per `fields`. Traversals with an infix `.or()` are ignored.
  *
  * @example
  * ```ts
@@ -63,8 +63,8 @@ export function parseGremlin(
   if (!trimmed) return { combinator: 'and', rules: [] };
 
   const { group } = parseGremlinTraversal(trimmed, options);
-  const rules = filterRulesByFields(group.rules, options);
-  return rules.length > 0 ? { ...group, rules } : { combinator: 'and', rules };
+  const [filtered] = filterRulesByFields([group], options) as DefaultRuleGroupType[];
+  return filtered ?? { combinator: 'and', rules: [] };
 }
 
 interface ParsedTraversal {
@@ -84,7 +84,7 @@ const parseGremlinTraversal = (
 ): ParsedTraversal => {
   const steps = tokenizeGremlinSteps(traversal);
   // Infix or() — the steps on either side of it are alternatives
-  if (nested && steps.some(step => /^or\(\s*\)$/.test(step))) {
+  if ((nested ? steps : steps.slice(1, -1)).some(step => /^or\s*\(\s*\)$/.test(step))) {
     return { group: { combinator: 'and', rules: [] }, complete: false };
   }
 
