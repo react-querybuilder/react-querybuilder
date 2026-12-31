@@ -358,10 +358,7 @@ it('validates fields', () => {
   };
   const ruleGroupForFields: DefaultRuleGroupType = {
     combinator: 'and',
-    rules: [
-      { field: 'f1', operator: '=', value: 'f2', valueSource: 'field' },
-      { field: 'f1', operator: 'in', value: 'f2', valueSource: 'field' },
-    ],
+    rules: [{ field: 'f1', operator: '=', value: 'f2', valueSource: 'field' }],
   };
 
   expect(parseJsonLogic(jsonLogicForFields, { getValueSources, fields })).toEqual(

@@ -421,10 +421,11 @@ function parseJsonLogic(
       operator = 'in';
       if (logic.in[1].every(v => isRQBJsonLogicVar(v))) {
         valueSource = 'field';
-        const fieldList = logic.in[1]
-          .map(el => el.var)
-          .filter(sf => inSubquery || fieldIsValid(field, operator, sf));
-        value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
+        const fieldList = logic.in[1].map(el => el.var);
+        // Drop if any field is invalid; a partial list could change the query's meaning
+        if (inSubquery || fieldList.every(sf => fieldIsValid(field, operator, sf))) {
+          value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
+        }
       } else {
         if (
           (inSubquery || fieldIsValid(field, operator)) &&

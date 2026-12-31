@@ -487,14 +487,17 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
           const operator = expr.hasNot ? 'notIn' : 'in';
           const fieldArray = expr.right.value
             .filter(v => isSQLIdentifier(v))
-            .filter(sf => fieldIsValid(f, operator, sf.value))
             .map(v => getFieldName(v));
           if (valueArray.length > 0) {
             if (fieldIsValid(f, operator)) {
               const value = options?.listsAsArrays ? valueArray : joinWith(valueArray, ', ');
               return { field: f, operator, value };
             }
-          } else if (fieldArray.length > 0) {
+          } else if (
+            fieldArray.length > 0 &&
+            // A partial list could change the query's meaning
+            fieldArray.every(sf => fieldIsValid(f, operator, sf))
+          ) {
             const value = options?.listsAsArrays ? fieldArray : joinWith(fieldArray, ', ');
             return {
               field: getFieldName(expr.left),

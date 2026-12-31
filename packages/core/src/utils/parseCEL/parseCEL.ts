@@ -395,6 +395,8 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       let value: any = undefined;
       let valueSource: ValueSource | undefined = undefined;
       let flip = false;
+      // Fields in a list, before joining
+      let fieldList: string[] | undefined;
       const left = foldCELNonFinite(expr.left);
       const right = foldCELNonFinite(expr.right);
 
@@ -511,7 +513,8 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
         } else {
           if (right.value.value.every(v => isCELIdentifierOrChain(v))) {
             valueSource = 'field';
-            value = right.value.value.map(id => getCELIdentifierFromChain(id));
+            fieldList = right.value.value.map(id => getCELIdentifierFromChain(id));
+            value = fieldList;
           }
         }
         if (value && !listsAsArrays) {
@@ -534,9 +537,10 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
           );
         }
       }
+      const subordinateFields = fieldList ?? [valueSource === 'field' ? value : undefined];
       if (
         field !== null &&
-        fieldIsValid(field, operator, valueSource === 'field' ? value : undefined) &&
+        subordinateFields.every(sf => fieldIsValid(field, operator, sf)) &&
         value !== undefined
       ) {
         return valueSource ? { field, operator, value, valueSource } : { field, operator, value };

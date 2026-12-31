@@ -1356,3 +1356,35 @@ describe('hexadecimal bigints (#1229)', () => {
     ]);
   });
 });
+
+describe('lists of fields (#1235)', () => {
+  const fields = ['a', 'b', 'c'].map(name => ({ name, label: name }));
+  const getValueSources = (): ValueSources => ['value', 'field'];
+  const options: ParseCELOptionsStandard = { fields, getValueSources };
+  const rule = (operator: string, value: string | string[]) => ({
+    field: 'a',
+    operator,
+    value,
+    valueSource: 'field',
+  });
+
+  it.each([
+    ['a in [b, c]', 'in', ['b', 'c']],
+    ['!(a in [b, c])', 'notIn', ['b', 'c']],
+    ['a in [b]', 'in', ['b']],
+  ])('imports %s', (cel, operator, values) => {
+    expect(parseCEL(cel, options).rules).toEqual([rule(operator, values.join(','))]);
+    expect(parseCEL(cel, { ...options, listsAsArrays: true }).rules).toEqual([
+      rule(operator, values),
+    ]);
+  });
+
+  it.each(['a in [b, d]', 'a in [a, b]', 'a in [constructor]'])('ignores %s', cel => {
+    expect(parseCEL(cel, options).rules).toEqual([]);
+    expect(parseCEL(cel, { ...options, listsAsArrays: true }).rules).toEqual([]);
+  });
+
+  it('requires the "field" value source', () => {
+    expect(parseCEL('a in [b, c]', { fields }).rules).toEqual([]);
+  });
+});
