@@ -4,6 +4,7 @@ import { getOperators } from 'drizzle-orm';
 import { PgDialect, pgTable, text } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
 import type { FormatQueryOptions, RuleGroupType, RuleType } from '../../../types';
+import { defaultRuleGroupProcessorCEL } from '../defaultRuleGroupProcessorCEL';
 import { defaultRuleProcessorCEL } from '../defaultRuleProcessorCEL';
 import { defaultRuleProcessorCypher } from '../defaultRuleProcessorCypher';
 import { defaultRuleProcessorElasticSearch } from '../defaultRuleProcessorElasticSearch';
@@ -161,6 +162,85 @@ describe('subqueries w/ nothing left', () => {
   it('use the fallback expression in other formats', () => {
     expect(format(group(all('f', muted)), 'cel')).toBe('f.all(elem_alias, 1 == 1)');
     expect(format(group(all('f', muted)), 'spel')).toBe('f.?[1 == 1].size() == f.size()');
+  });
+});
+
+describe('validation of subquery rules', () => {
+  const p: RuleType = { field: 'x', operator: '=', value: 'p', valueSource: 'parameter' };
+  const invalid = { ...p, value: 'q' };
+  const getParameters = (field: string) => (field === 'x' ? [{ name: 'p', label: 'p' }] : []);
+  // Not affected by the validity of parameters
+  const formatsWithParameters = formats.filter(f => f !== 'qdrant');
+
+  it.each(formatsWithParameters)('gets parameters by the original field name (%s)', fmt => {
+    for (const rules of [
+      [p, z],
+      [some('g', p, z), z],
+      [{ ...group(p), not: true }, z],
+    ]) {
+      const query = group(some('f', ...rules));
+      expect(format(query, fmt, { getParameters })).toEqual(format(query, fmt));
+    }
+    expect(format(group(some('f', invalid, x, z)), fmt, { getParameters })).toEqual(
+      format(group(some('f', x, z)), fmt)
+    );
+  });
+
+  it.each<[Format, unknown]>([
+    ['cel', 'f.exists(elem_alias, elem_alias.x == p)'],
+    ['jsonata', '$count($filter(f, function($v) {$v.x = "p"})) > 0'],
+    ['mongodb_query', { 'f.x': 'p' }],
+    ['cypher', "any(elem_alias IN f WHERE elem_alias.x = 'p')"],
+    ['spel', 'f.?[x == p].size() >= 1'],
+    ['jsonlogic', { and: [{ some: [{ var: 'f' }, { '==': [{ var: 'x' }, 'p'] }] }] }],
+  ])('retains rules with valid parameters (%s)', (fmt, expected) => {
+    expect(format(group(some('f', p)), fmt, { getParameters })).toEqual(expected);
+  });
+
+  it.each(formats)('passes original rules to validators (%s)', fmt => {
+    const seen: RuleType[] = [];
+    const validator = (r: RuleType) => seen.push(r) > 0;
+    const [xWithPath, nested]: RuleType[] = [
+      { ...x, path: [9] },
+      { ...z, valueSource: 'field', value: 'z2' },
+    ];
+    format(group(some('f', xWithPath, some('g', nested))), fmt, {
+      fields: ['x', 'z'].map(name => ({ name, label: name, validator })),
+    });
+    const expected = fmt === 'qdrant' ? [xWithPath] : [xWithPath, nested];
+    expect(seen).toEqual(expect.arrayContaining(expected));
+    expect(seen.filter(r => r.field !== 'x' && r.field !== 'z')).toEqual([]);
+  });
+
+  it('validates copies of rules as is', () => {
+    const results: unknown[] = [];
+    formatQuery(group(some('f', x)), {
+      format: 'cel',
+      ruleProcessor: (rule, opts, meta) => {
+        const { validateRule } = opts as unknown as Parameters<
+          typeof defaultRuleGroupProcessorCEL
+        >[1];
+        results.push(validateRule({ ...rule, operator: 'matches', value: '(' })[0]);
+        return defaultRuleProcessorCEL(rule, opts, meta);
+      },
+    });
+    expect(results).toEqual([undefined, false]);
+  });
+
+  it('passes original rules to a custom `validateRule`', () => {
+    const seen: string[] = [];
+    formatQuery(group(some('f', x, some('g', z))), {
+      format: 'cel',
+      ruleGroupProcessor: (rg, opts) =>
+        defaultRuleGroupProcessorCEL(rg, {
+          ...opts,
+          validateRule: r => {
+            seen.push(r.field);
+            return [true, undefined];
+          },
+        }),
+    });
+    expect(seen).toEqual(['f', 'x', 'g', 'z']);
   });
 });
 

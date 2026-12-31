@@ -1,6 +1,7 @@
 import { defaultPlaceholderFieldName, defaultPlaceholderOperatorName } from '../../defaults';
 import type {
   FormatQueryFinalOptions,
+  FormatQueryValidateRule,
   RuleGroupType,
   RuleGroupTypeAny,
   RuleType,
@@ -47,11 +48,15 @@ export const trackOmissions = (root: RuleGroupTypeAny, subqueryDepth?: number) =
   };
 };
 
+/** Subquery rules mapped to their unscoped counterparts */
+const unscopedRules = new WeakMap<RuleType, RuleType>();
+
 /**
  * Prepares the subquery of a match mode rule. Returns arguments for a rule group processor.
  *
  * `scopeRule` points a rule's field at the current array element, e.g. `x` to `elem_alias.x`.
- * Placeholder rules aren't scoped since they must remain recognizable. `defaults` fill in options
+ * Placeholder rules aren't scoped since they must remain recognizable, and validation applies to
+ * the unscoped rule. `defaults` fill in options
  * missing from direct calls (`formatQuery` supplies all of them).
  *
  * @internal
@@ -86,10 +91,20 @@ export const scopeSubquery = (
 
   const query = transformQuery(rule.value as RuleGroupType, {
     omitPath: true,
-    ruleProcessor: r => (isPlaceholder(r) ? r : scopeRule(r)),
+    ruleProcessor: r => {
+      const scoped = isPlaceholder(r) ? r : scopeRule(r);
+      unscopedRules.set(scoped, r);
+      return scoped;
+    },
   });
 
-  return [query, options];
+  const validateRule: FormatQueryValidateRule = r => {
+    const unscoped = unscopedRules.get(r) ?? r;
+    const [result, validator] = options.validateRule(unscoped);
+    return [result, validator && (() => validator(unscoped))];
+  };
+
+  return [query, { ...options, validateRule }];
 };
 
 // Integers, mixed numbers/fractions, and decimals w/ all-zero fractional digits (no separators)
