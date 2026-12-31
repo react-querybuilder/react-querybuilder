@@ -207,6 +207,14 @@ describe('coerceBigIntValue', () => {
 
   it('retains precision beyond Number.MAX_SAFE_INTEGER', () => {
     expect(coerceBigIntValue('9007199254740993')).toBe(9007199254740993n);
+    expect(coerceBigIntValue('9007199254740993', 'strict')).toBe(9007199254740993n);
+  });
+
+  it('does not round large decimals to a bigint', () => {
+    expect(coerceBigIntValue('9007199254740992.5')).toBe('9007199254740992.5');
+    expect(coerceBigIntValue('9007199254740992.5', 'strict')).toBe(9007199254740992);
+    expect(coerceBigIntValue('9007199254740992.5', 'native')).toBe(9007199254740992);
+    expect(coerceBigIntValue('1.0', 'strict')).toBe(1n);
   });
 });
 

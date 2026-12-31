@@ -219,3 +219,22 @@ describe('unparenthesized arithmetic operands', () => {
     expect(parseCEL(cel, opt)).toEqual(q);
   });
 });
+
+it('respects bigIntOnOverflow', () => {
+  const options = { ...opt, bigIntOnOverflow: true };
+  expect(parseCEL('price == (cost + 9007199254740993)', options).rules).toEqual([
+    {
+      field: 'price',
+      operator: '=',
+      value: {
+        kind: 'func',
+        fn: 'add',
+        args: [
+          { kind: 'field', field: 'cost' },
+          { kind: 'value', value: 9007199254740993n },
+        ],
+      },
+      valueSource: 'expression',
+    },
+  ]);
+});

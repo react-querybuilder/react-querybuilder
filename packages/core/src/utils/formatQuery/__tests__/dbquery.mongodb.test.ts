@@ -224,3 +224,27 @@ describe('MongoDB hostile field names ($where)', () => {
     expect(queryResult).toHaveLength(0);
   });
 });
+
+test('integers outside the safe range', async () => {
+  const { model, drop } = await reserveModel('bigints', new Schema({ n: BigInt }));
+  try {
+    // Native collection (no casting)
+    const ns = [9007199254740992n, 9007199254740993n, 9007199254740994n];
+    await model.collection.insertMany(ns.map(n => ({ n })));
+    const find = async (operator: string, value: unknown) => {
+      const filter = formatQuery(
+        { combinator: 'and', rules: [{ field: 'n', operator, value }] },
+        'mongodb_query'
+      );
+      const docs = await model.collection.find(filter, { useBigInt64: true }).toArray();
+      return docs.map(d => d.n);
+    };
+    expect(await find('=', ns[1])).toEqual([ns[1]]);
+    expect(await find('>', ns[1])).toEqual([ns[2]]);
+    expect(await find('in', [1, ns[1]])).toEqual([ns[1]]);
+    expect(await find('between', [ns[1], ns[2]])).toEqual([ns[1], ns[2]]);
+    expect(await find('<', 2n ** 64n)).toEqual(ns);
+  } finally {
+    await drop();
+  }
+});

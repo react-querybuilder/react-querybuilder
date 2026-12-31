@@ -42,7 +42,7 @@ export interface JSONataString extends JSONataExprNode {
 }
 export interface JSONataNumber extends JSONataExprNode {
   type: 'number';
-  value: number;
+  value: number | bigint;
 }
 export interface JSONataBoolean extends JSONataExprNode {
   type: 'value';
