@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The "natural_language" format uses the labels of outer fields when they're the value of a rule within a subquery.
   - The "diagnostics" format checks for non-finite values accordingly.
 - `formatQuery` with the "postgresql" preset no longer reuses parameters across subqueries. With the "parameterized" format, placeholders in subqueries are numbered along with the rest of the query (e.g. `"a" = $1 and exists (... $2) and "a" = $3`). Previously numbering restarted at `$1` in each subquery, so values were bound to the wrong placeholders. With the "parameterized_named" format, names are unique across subqueries. Previously values from one subquery could overwrite those from another.
+- [#1283] `formatQuery` with the "elasticsearch" and "qdrant" formats now increments `subqueryDepth` for the rules of a subquery.
 - [#1186] `parseCypher`/`parseGQL` import `1 = 1` (the default output of `formatQuery` for empty groups) as an empty group. Previously the entire query was dropped.
 - [#1190] Comparisons between fields are imported with `valueSource: "field"`, and are validated per the `fields` and `getValueSources` options:
   - `parseCypher`/`parseGQL`: property references to the right of an operator, including dotted ones (e.g. `n.a = m.b`, which previously caused the entire query to be dropped), all items in a list, or both bounds of `between`. Lists with both properties and literal values are ignored. Previously property names were imported as strings.

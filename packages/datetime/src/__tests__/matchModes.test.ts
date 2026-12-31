@@ -68,8 +68,8 @@ describe('match modes on date fields', () => {
     ).toBe(
       `((select count(*) from unnest("f") as "elem_alias" where ("elem_alias" > date'2020-01-01')) = array_length("f", 1))`
     );
-    expect(formatQuery(query, { ...options, ruleProcessor: defaultRuleProcessorSQL })).toContain(
-      `"elem_alias" > '2020-01-01'`
+    expect(formatQuery(query, { ...options, ruleProcessor: defaultRuleProcessorSQL })).toBe(
+      `((select count(*) from unnest("f") as "elem_alias" where ("elem_alias" > '2020-01-01')) = array_length("f", 1))`
     );
   });
 
@@ -78,9 +78,9 @@ describe('match modes on date fields', () => {
       formatQuery(query, {
         format: 'natural_language',
         ruleProcessor: getDatetimeRuleProcessorNL(apiFns),
-        context,
+        context: { ...context, locales: 'en-US' },
       })
-    ).toContain('every item in f');
+    ).toBe('(every item in f is after Wednesday, January 1, 2020)');
   });
 
   it('uses the default processor for "mongodb_query"', () => {
