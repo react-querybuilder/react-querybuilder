@@ -344,6 +344,38 @@ describe('valueSource: "field"', () => {
       }
     });
 
+    it('never keeps only one bound of a split range', () => {
+      const fields = ['f1', 'f2'].map(name => ({ name, label: name }));
+      const opts = { fields, getValueSources: (): ValueSources => ['value', 'field'] };
+      const lower = { $gte: ['$f1', '$f3'] };
+      const upper = { $lte: ['$f1', '$f2'] };
+      for (const $and of [
+        [lower, upper],
+        [upper, lower],
+        [{ $expr: lower }, { $expr: upper }],
+      ]) {
+        for (const query of [{ $and }, { $nor: [{ $and }] }, { $not: { $and } }]) {
+          expect(parseMongoDB(query, opts)).toEqual(wrap());
+        }
+      }
+    });
+
+    it('keeps both bounds of a split range if only "between" is disallowed', () => {
+      const getValueSources = (_field: string, operator: string): ValueSources =>
+        operator === 'between' ? ['value'] : ['value', 'field'];
+      const fields = ['f1', 'f2', 'f3'].map(name => ({ name, label: name }));
+      const $and = [{ $gte: ['$f1', '$f2'] }, { $lte: ['$f1', '$f3'] }];
+      const group = wrap(
+        { ...f1, operator: '>=', value: 'f2' },
+        { ...f1, operator: '<=', value: 'f3' }
+      );
+      expect(parseMongoDB({ $and }, { fields, getValueSources })).toEqual(group);
+      expect(parseMongoDB({ $nor: [{ $and }] }, { fields, getValueSources })).toEqual({
+        ...group,
+        not: true,
+      });
+    });
+
     it('ignores $or, $nor, and $not with unsupported conditions', () => {
       const f = { field: 'f', operator: '=', value: 1 };
       for (const unsupported of [
@@ -354,6 +386,26 @@ describe('valueSource: "field"', () => {
         { $expr: { $in: ['$f1', ['$f2', 1]] } },
         { $expr: { $eq: ['$f1', { $abs: '$f2' }] } },
         { $expr: { $cmp: ['$f1', '$f2'] } },
+        { c: { $size: 2 } },
+        { c: { $exists: true } },
+        { c: { $gt: 1, $size: 2 } },
+        { c: { $not: { $size: 2 } } },
+        { c: { $not: { $gt: 1, $size: 2 } } },
+        { c: { $not: /x/ } },
+        { c: { $in: 5 } },
+        { c: { $nin: 5 } },
+        { c: { $regex: null } },
+        { c: { $gt: 1, $options: 'i' } },
+        { c: {} },
+        { c: { d: 1 } },
+        { c: [1] },
+        { c: new Date(0) },
+        { c: /x/ },
+        { $expr: null },
+        { $expr: false },
+        { $and: [] },
+        { $or: [1] },
+        { $nor: {} },
       ]) {
         const and = { $and: [{ $eq: ['$f1', '$f2'] }, unsupported] };
         for (const query of [
@@ -370,6 +422,89 @@ describe('valueSource: "field"', () => {
         ).toContainEqual({ combinator: 'or', rules: [f, f] });
       }
       expect(parseMongoDB({ $or: [{ f: 1, $comment: 'x' }, { f: 1 }] }).rules).toEqual([f, f]);
+    });
+
+    it('ignores field-level $not with unsupported conditions', () => {
+      expect(parseMongoDB({ c: { $not: { $gt: 1, $size: 2 } } })).toEqual(wrap());
+      expect(parseMongoDB({ c: { $lt: 9, $not: { $gt: 1, $size: 2 } } })).toEqual(
+        wrap({ field: 'c', operator: '<', value: 9 })
+      );
+    });
+
+    it('ignores $or with operands rejected by getExpression', () => {
+      const $or = [{ a: 1 }, { $expr: { $eq: ['$f1', { $abs: '$f2' }] } }];
+      expect(parseMongoDB({ $or }, { getExpression: () => null })).toEqual(wrap());
+      // Operands with invalid fields only invalidate the rule
+      expect(
+        parseMongoDB(
+          { $or },
+          {
+            fields: ['a', 'f1'].map(name => ({ name, label: name })),
+            getExpression: (_node, ctx) =>
+              ctx.fieldExists('f1') && ctx.fieldExists('f2')
+                ? { kind: 'field', field: 'f2' }
+                : null,
+          }
+        )
+      ).toEqual({ combinator: 'or', rules: [{ field: 'a', operator: '=', value: 1 }] });
+    });
+
+    it('ignores variables compared to expressions', () => {
+      const e = { $abs: '$f2' };
+      const getExpression = () => ({ kind: 'field', field: 'f2' }) as const;
+      for (const $expr of [
+        { $gt: ['$$NOW', e] },
+        { $gt: [e, '$$NOW'] },
+        { $and: [{ $gte: ['$$NOW', e] }, { $lte: ['$$NOW', e] }] },
+        { $or: [{ $lt: ['$$NOW', e] }, { $gt: ['$$NOW', e] }] },
+      ]) {
+        expect(parseMongoDB({ $expr }, { getExpression })).toEqual(wrap());
+        expect(parseMongoDB({ $or: [{ a: 1 }, { $expr }] }, { getExpression })).toEqual(wrap());
+      }
+    });
+
+    it('accepts RegExp-like objects from other realms', () => {
+      const $regex = Object.create({ source: '^x' });
+      expect(parseMongoDB({ f: { $regex } })).toEqual(
+        wrap({ field: 'f', operator: 'beginsWith', value: 'x' })
+      );
+    });
+
+    it('only drops rules with invalid fields from $or', () => {
+      const fields = [{ name: 'f', label: 'f' }];
+      for (const invalid of [
+        1,
+        null,
+        { $gt: 1 },
+        { $in: [1] },
+        { $nin: [1] },
+        { $regex: 'x' },
+        { $not: { $gt: 1 } },
+      ]) {
+        expect(parseMongoDB({ $or: [{ f: 1 }, { g: invalid }] }, { fields })).toEqual({
+          combinator: 'or',
+          rules: [{ field: 'f', operator: '=', value: 1 }],
+        });
+      }
+    });
+
+    it('allows custom operators to handle otherwise unsupported conditions', () => {
+      const custom = (field: string) => ({ field, operator: '=', value: 'custom' });
+      const additionalOperators = { $not: custom, $size: custom };
+      const { $not, $size } = additionalOperators;
+      const rules = [
+        { field: 'a', operator: '=', value: 1 },
+        { field: 'c', operator: '=', value: 'custom' },
+      ];
+      expect(
+        parseMongoDB(
+          { $or: [{ a: 1 }, { c: { $not: { $exists: true } } }] },
+          { additionalOperators: { $not } }
+        )
+      ).toEqual({ combinator: 'or', rules });
+      expect(
+        parseMongoDB({ $or: [{ a: 1 }, { c: { $size: 2 } }] }, { additionalOperators: { $size } })
+      ).toEqual({ combinator: 'or', rules });
     });
 
     it('supports ranges and lists within $expr', () => {
