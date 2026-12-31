@@ -153,7 +153,10 @@ export const defaultRuleProcessorNL: RuleProcessor = (rule, opts) => {
       fields: toFullOptionList(fieldData?.subproperties ?? []),
       // Post-process once, at top level only
       nlPostProcessor: undefined,
+      subqueryDepth: ((opts as FormatQueryFinalOptions).subqueryDepth ?? 0) + 1,
     });
+    // Every subquery rule was omitted
+    if (!nestedArrayFilter) return '';
 
     // (H)as (S)ub(P)roperties
     const hsp = (fieldData?.subproperties?.length ?? 0) > 0;

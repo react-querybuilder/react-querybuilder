@@ -4,6 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "ldap" format.
@@ -22,6 +23,9 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
     validateRule,
     validationMap,
   } = options;
+
+  const query = convertFromIC(ruleGroup);
+  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -51,16 +55,20 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
           return '';
         }
         const fieldData = getOption(fields, rule.field);
-        return ruleProcessor(rule, {
+        const result = ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),
           escapeQuotes: (rule.valueSource ?? 'value') === 'value',
           fieldData,
         });
+        omissions.rule(rule, result);
+        return result;
       })
       .filter(Boolean);
 
     const expression = rules.join('');
+
+    if (!expression && omissions.group(rg)) return '';
 
     const [notPrefix, notSuffix] = rg.not ? ['(!', ')'] : ['', ''];
     const [prefix, suffix] =
@@ -71,5 +79,5 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
     return expression ? `${prefix}${expression}${suffix}` : fallbackExpression;
   };
 
-  return processRuleGroup(convertFromIC(ruleGroup), true);
+  return processRuleGroup(query, true);
 };

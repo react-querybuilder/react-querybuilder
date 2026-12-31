@@ -61,6 +61,7 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
       getParseNumberBoolean: () => (typeof parseNumbers === 'boolean' ? parseNumbers : undefined),
       ruleProcessor: defaultRuleProcessorQdrant,
       ...options,
+      subqueryDepth: (options.subqueryDepth ?? 0) + 1,
     } as FormatQueryFinalOptions;
     const filter = defaultRuleGroupProcessorQdrant(sub, subOptions);
     if (Object.keys(filter).length === 0) return false;

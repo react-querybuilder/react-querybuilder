@@ -35,6 +35,11 @@ The date/time package provides `formatQuery` rule processors that handle date/ti
 
 By default, the date/time rule processors only treat a rule value as a date (or series of dates) if the `field` configuration has a `datatype` property starting with "date", "datetime", "datetimeoffset", or "timestamp" (using the `defaultIsDateField` function). Otherwise, rule processing is passed to the default rule processor for that export format. Any `datatype` that normalizes to the `date`/`datetime` [datatype categories](./typescript#data-types) (e.g. `datetime2`, `smalldatetime`, `timestamptz`, `PgTimestamp`) also qualifies. Use `isDateField` (below) to customize.
 
+Rules with a [match mode](./tips/subqueries) are never treated as dates (regardless of `isDateField`). Rules in their subqueries are processed individually, with these limitations:
+
+- The "mongodb" and "mongodb_query" formats don't apply date handling to subquery rules.
+- The default `isDateField` behavior, and the object and array forms, depend on the configuration of the subquery field, which most formats don't look up yet. "cypher" and "natural_language" use the field's `subproperties`. For other formats, set `isDateField` to `true` or to a function that checks the rule's value.
+
 You can customize this algorithm by passing a `context.isDateField` configuration in the `formatQuery` options. `isDateField` can be a `boolean`, a function that returns a `boolean`, an object matching `field` properties, or an array of objects matching `field` properties.
 
 - As a `boolean`, `true` treats the rule value as a date, and `false` falls back to the default rule processor.

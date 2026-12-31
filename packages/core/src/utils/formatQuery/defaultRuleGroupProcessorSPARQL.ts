@@ -2,7 +2,7 @@ import type { DefaultCombinatorName, RuleGroupProcessor, RuleGroupTypeAny } from
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
-import { normalizeCombinator } from './internalUtils';
+import { normalizeCombinator, trackOmissions } from './internalUtils';
 import { celCombinatorMap } from './utils';
 
 /**
@@ -25,8 +25,7 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
     validationMap,
   } = options;
 
-  // Groups dropped because all they contained was unsupported/invalid match mode rules
-  const omittedGroups = new Set<RuleGroupTypeAny>();
+  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
@@ -43,7 +42,6 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
     const processedRules = [];
     let precedingCombinator = '';
     let firstRule = true;
-    let hasOmission = false;
 
     for (const rule of rg.rules) {
       // Independent combinators
@@ -62,8 +60,6 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
           }
           firstRule = false;
           processedRules.push(processedGroup);
-        } else if (omittedGroups.has(rule)) {
-          hasOmission = true;
         }
         continue;
       }
@@ -89,6 +85,8 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
         fieldData,
       });
 
+      omissions.rule(rule, processedRule);
+
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
@@ -96,16 +94,10 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
         }
         firstRule = false;
         processedRules.push(processedRule);
-      } else if (rule.match?.mode) {
-        hasOmission = true;
       }
     }
 
-    // The fallback would match everything, e.g. `a OR (1 = 1)`
-    if (hasOmission && processedRules.length === 0 && !outermost) {
-      omittedGroups.add(rg);
-      return '';
-    }
+    if (processedRules.length === 0 && omissions.group(rg)) return '';
 
     const expression = processedRules.join(
       isRuleGroupType(rg)

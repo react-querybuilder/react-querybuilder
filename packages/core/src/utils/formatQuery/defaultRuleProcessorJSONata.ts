@@ -83,12 +83,18 @@ export const defaultRuleProcessorJSONata: RuleProcessor = (
     const { mode, threshold } = matchEval;
 
     const totalCount = `$count(${qfn(field)})`;
-    const filteredCount = `$count($filter(${qfn(field)}, function($v) {${defaultRuleGroupProcessorJSONata(
+    const nestedArrayFilter = defaultRuleGroupProcessorJSONata(
       transformQuery(value as RuleGroupType, {
         ruleProcessor: r => ({ ...r, field: r.field ? `$v.${r.field}` : '$v' }),
       }),
-      options as FormatQueryFinalOptions
-    )}}))`;
+      {
+        ...(options as FormatQueryFinalOptions),
+        subqueryDepth: (options.subqueryDepth ?? 0) + 1,
+      }
+    );
+    // Every subquery rule was omitted
+    if (!nestedArrayFilter) return '';
+    const filteredCount = `$count($filter(${qfn(field)}, function($v) {${nestedArrayFilter}}))`;
 
     switch (mode) {
       case 'all':

@@ -44,7 +44,7 @@ export const defaultRuleProcessorSequelize: RuleProcessor = (
   };
 
   // Match modes are not supported in this format
-  if (processMatchMode(rule)) return undefined;
+  if (processMatchMode(rule) !== null) return undefined;
 
   // Regex w/ field value source or non-regex preset not supported; fall back to `contains`-style
   if (

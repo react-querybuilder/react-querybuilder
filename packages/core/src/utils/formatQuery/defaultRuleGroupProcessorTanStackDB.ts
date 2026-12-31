@@ -4,6 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 import type { TanStackDbWhereCallback, TsDbExpression, TsDbOperators } from './tanStackDbTypes.ts';
 
 /**
@@ -44,6 +45,9 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
     /* v8 ignore next -- @preserve */
     if (refKeys.length === 0) return fallback;
 
+    const query = convertFromIC(ruleGroup);
+    const omissions = trackOmissions(query);
+
     const processRuleGroup = (rg: RuleGroupType): TsDbExpression | undefined => {
       if (
         !isRuleOrGroupValid(
@@ -72,7 +76,7 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
             return undefined;
           }
           const fieldData = getOption(fields, rule.field);
-          return ruleProcessor(rule, {
+          const processedRule = ruleProcessor(rule, {
             ...options,
             parseNumbers: getParseNumberBoolean(fieldData?.inputType),
             fieldData,
@@ -82,11 +86,13 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
               _tanstackDbPrimaryRef: refKeys[0],
             },
           });
+          omissions.rule(rule, processedRule);
+          return processedRule;
         })
         .filter(Boolean);
 
       if (processedRules.length === 0) {
-        return fallback;
+        return omissions.group(rg) ? undefined : fallback;
       }
 
       // Single expression: no wrapper needed
@@ -100,5 +106,5 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
       return rg.not ? not(ruleGroupExpr) : ruleGroupExpr;
     };
 
-    return processRuleGroup(convertFromIC(ruleGroup)) ?? fallback;
+    return processRuleGroup(query) ?? fallback;
   };

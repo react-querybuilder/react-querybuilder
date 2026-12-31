@@ -4,6 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 
 /**
  * Default fallback object used by {@link formatQuery} for "mongodb_query" format.
@@ -35,6 +36,9 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
   } = options;
 
   const { inExpressionContext } = (context ?? {}) as { inExpressionContext?: boolean };
+
+  const query = convertFromIC(ruleGroup);
+  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -72,7 +76,7 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
           return false;
         }
         const fieldData = getOption(fields, rule.field);
-        return ruleProcessor(
+        const result = ruleProcessor(
           rule,
           {
             ...options,
@@ -81,8 +85,12 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
           },
           meta
         );
+        omissions.rule(rule, result);
+        return result;
       })
       .filter(Boolean);
+
+    if (expressions.length === 0 && omissions.group(rg)) return false;
 
     const result =
       expressions.length > 0
@@ -94,5 +102,5 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
     return rg.not ? (inExpressionContext ? { $not: result } : { $nor: [result] }) : result;
   };
 
-  return processRuleGroup(convertFromIC(ruleGroup), true);
+  return processRuleGroup(query, true);
 };

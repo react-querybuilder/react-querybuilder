@@ -2,11 +2,13 @@ import type {
   FormatQueryFinalOptions,
   JsonLogicVar,
   RQBJsonLogic,
+  RuleGroupType,
   RuleProcessor,
 } from '../../types';
 import { toArray } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import { lc } from '../misc';
+import { getOption } from '../optGroupUtils';
 import { parseNumber } from '../parseNumber';
 import { defaultRuleGroupProcessorJsonLogic } from './defaultRuleGroupProcessorJsonLogic';
 import {
@@ -51,6 +53,31 @@ export const jsonLogicRegexOperator: Record<
   },
 };
 
+/** Subquery condition; a lone rule isn't wrapped in a group unless negated */
+const processSubquery = (rg: RuleGroupType, options: Parameters<RuleProcessor>[1] = {}) => {
+  const [rule] = rg.rules;
+  if (rg.rules.length === 1 && !rg.not && !isRuleGroup(rule)) {
+    const result = (options.ruleProcessor ?? defaultRuleProcessorJsonLogic)(rule, {
+      ...options,
+      fieldData: getOption(options.fields ?? [], rule.field),
+      subqueryDepth: (options.subqueryDepth ?? 0) + 1,
+    });
+    // `null` if omitted, like the group processor
+    return !result && rule.match?.mode ? null : result;
+  }
+  return defaultRuleGroupProcessorJsonLogic(rg, {
+    // Defaults for direct calls w/ partial options (formatQuery supplies all of these)
+    fields: [],
+    validationMap: {},
+    validateRule: () => [undefined, undefined] as const,
+    getParseNumberBoolean: () =>
+      typeof options.parseNumbers === 'boolean' ? options.parseNumbers : undefined,
+    ruleProcessor: defaultRuleProcessorJsonLogic,
+    ...options,
+    subqueryDepth: (options.subqueryDepth ?? 0) + 1,
+  } as FormatQueryFinalOptions);
+};
+
 /**
  * Default rule processor used by {@link formatQuery} for "jsonlogic" format.
  *
@@ -74,18 +101,16 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
     return false;
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
+    const condition = processSubquery(value, options);
+    // Every subquery rule was omitted
+    if (condition === null) return false;
 
     switch (mode) {
       case 'all':
       case 'none':
       case 'some':
         return {
-          [mode]: [
-            { var: field },
-            value.rules.length === 1 && !isRuleGroup(value.rules[0])
-              ? defaultRuleProcessorJsonLogic(value.rules[0], options)
-              : defaultRuleGroupProcessorJsonLogic(value, options as FormatQueryFinalOptions),
-          ],
+          [mode]: [{ var: field }, condition],
         } as RQBJsonLogic;
 
       case 'atleast':
@@ -96,12 +121,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
         const filteredCount = {
           reduce: [
             {
-              filter: [
-                { var: field },
-                value.rules.length === 1 && !isRuleGroup(value.rules[0])
-                  ? defaultRuleProcessorJsonLogic(value.rules[0], options)
-                  : defaultRuleGroupProcessorJsonLogic(value, options as FormatQueryFinalOptions),
-              ],
+              filter: [{ var: field }, condition],
             },
             { '+': [1, { var: 'accumulator' }] },
             0,

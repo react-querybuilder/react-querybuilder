@@ -3,6 +3,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 
 /**
  * Default fallback object used by {@link formatQuery} for "prisma" format.
@@ -29,6 +30,9 @@ export const defaultRuleGroupProcessorPrisma: RuleGroupProcessor<
     validateRule,
     validationMap,
   } = options;
+
+  const query = convertFromIC(ruleGroup);
+  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -66,13 +70,17 @@ export const defaultRuleGroupProcessorPrisma: RuleGroupProcessor<
           return undefined;
         }
         const fieldData = getOption(fields, rule.field);
-        return ruleProcessor(rule, {
+        const result = ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),
           fieldData,
         });
+        omissions.rule(rule, result);
+        return result;
       })
       .filter(Boolean);
+
+    if (expressions.length === 0 && omissions.group(rg)) return undefined;
 
     return expressions.length > 0
       ? expressions.length === 1 && !hasChildRules
@@ -81,7 +89,7 @@ export const defaultRuleGroupProcessorPrisma: RuleGroupProcessor<
       : prismaFallback;
   };
 
-  const result = processRuleGroup(convertFromIC(ruleGroup), true);
+  const result = processRuleGroup(query, true);
 
   return ruleGroup.not ? { NOT: result } : result;
 };

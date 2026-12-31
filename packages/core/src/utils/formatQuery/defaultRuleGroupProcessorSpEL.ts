@@ -2,6 +2,7 @@ import type { RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 
 /**
  * Default rule processor used by {@link formatQuery} for "spel" format.
@@ -20,6 +21,8 @@ export const defaultRuleGroupProcessorSpEL: RuleGroupProcessor<string> = (ruleGr
     validateRule,
     validationMap,
   } = options;
+
+  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
@@ -78,6 +81,8 @@ export const defaultRuleGroupProcessorSpEL: RuleGroupProcessor<string> = (ruleGr
         fieldData,
       });
 
+      omissions.rule(rule, processedRule);
+
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
@@ -89,6 +94,8 @@ export const defaultRuleGroupProcessorSpEL: RuleGroupProcessor<string> = (ruleGr
     }
 
     const expression = processedRules.join(isRuleGroupType(rg) ? ` ${rg.combinator} ` : ' ');
+
+    if (!expression && omissions.group(rg)) return '';
 
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? '!' : ''}(`, ')'] : ['', ''];
 

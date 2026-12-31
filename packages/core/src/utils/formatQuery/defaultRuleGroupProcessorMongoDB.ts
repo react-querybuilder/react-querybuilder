@@ -4,6 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { trackOmissions } from './internalUtils';
 
 const isBracketed = (str: string) => str.startsWith('{') && str.endsWith('}');
 
@@ -30,6 +31,9 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
     validateRule,
     validationMap,
   } = options;
+
+  const query = convertFromIC(ruleGroup);
+  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -68,7 +72,7 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
           return '';
         }
         const fieldData = getOption(fields, rule.field);
-        return ruleProcessor(
+        const result = ruleProcessor(
           rule,
           {
             ...options,
@@ -77,8 +81,12 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
           },
           meta
         );
+        omissions.rule(rule, result);
+        return result;
       })
       .filter(Boolean);
+
+    if (expressions.length === 0 && omissions.group(rg)) return '';
 
     const result =
       expressions.length > 0
@@ -90,6 +98,6 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
     return rg.not ? `"$nor":[${isBracketed(result) ? result : `{${result}}`}]` : result;
   };
 
-  const processedQuery = processRuleGroup(convertFromIC(ruleGroup), true);
+  const processedQuery = processRuleGroup(query, true);
   return isBracketed(processedQuery) ? processedQuery : `{${processedQuery}}`;
 };
