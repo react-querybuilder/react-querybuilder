@@ -15,9 +15,9 @@ import {
 const toSafeNumber = (value: unknown) =>
   typeof value === 'bigint' && Number.isSafeInteger(Number(value)) ? Number(value) : value;
 
-const processNumber = <T>(
+const processNumber = (
   value: unknown,
-  fallback: T,
+  fallback: unknown,
   parseNumbers?: ParseNumbersPropConfig,
   bigIntOnOverflow?: boolean
 ) =>

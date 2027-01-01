@@ -273,7 +273,7 @@ describe('valueSource: "field"', () => {
   describe('without $expr (#1190)', () => {
     const wrap = (...rules: DefaultRuleGroupType['rules']): DefaultRuleGroupType => ({
       combinator: 'and',
-      rules: rules as DefaultRuleType[],
+      rules,
     });
     const f1 = { field: 'f1', valueSource: 'field' } as const;
 
@@ -1122,7 +1122,7 @@ describe('unsupported values (#1254)', () => {
       ['$expr $eq', { $expr: { $eq: ['$f1', v] } }],
       ['$expr $in', { $expr: { $in: ['$f1', [v, 1]] } }],
       ['$expr $nin', { $expr: { $nin: ['$f1', [v]] } }],
-    ])('is ignored in %s', (_, query) => {
+    ])('is ignored in %s', (_1, query) => {
       for (const listsAsArrays of [false, true]) {
         expect(parseMongoDB(query, { listsAsArrays }).rules).toEqual([]);
         expect(parseMongoDB({ $or: [query, { g: 1 }] }, { listsAsArrays }).rules).toEqual([]);
@@ -1139,7 +1139,7 @@ describe('unsupported values (#1254)', () => {
       ['compact', { f1: { $gte: v, $lte: 5 } }, '<='],
       ['$and', { $and: [{ f1: { $gte: v } }, { f1: { $lte: 5 } }] }, '<='],
       ['$or', { $or: [{ f1: { $lt: 5 } }, { f1: { $gt: v } }] }, ''],
-    ])('is not used as a bound in %s ranges', (_, query, remaining) => {
+    ])('is not used as a bound in %s ranges', (_2, query, remaining) => {
       const result = JSON.stringify(parseMongoDB(query));
       expect(result).not.toContain('between');
       if (!(v instanceof RegExp)) return;

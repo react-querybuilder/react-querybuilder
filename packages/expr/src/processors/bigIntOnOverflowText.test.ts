@@ -20,8 +20,11 @@ import type { ExpressionNode } from '../types';
 
 const s = '9007199254740993';
 const g: ExpressionNode = { kind: 'field', field: 'g' };
-const leaf = (value: unknown, valueType?: string): ExpressionNode =>
-  ({ kind: 'value', value, valueType }) as ExpressionNode;
+const leaf = (value: unknown, valueType?: string): ExpressionNode => ({
+  kind: 'value',
+  value,
+  valueType,
+});
 const fn = (name: string, value: unknown): ExpressionNode => ({
   kind: 'func',
   fn: name,

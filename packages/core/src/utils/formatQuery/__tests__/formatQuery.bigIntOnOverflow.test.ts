@@ -270,7 +270,7 @@ it.each<[string, unknown]>([
   [`${s}.0e2`, 900719925474099300],
   ['9_007_199_254_740_993', 9],
   ['.5e20', 5e19],
-])('applies the option to the part "native" parses of %s', (value, expected) => {
+])('applies the option to the part "native" parses of %s', (value, expected1) => {
   const result = run('json_without_ids', '=', value, { parseNumbers: 'native' }) as string;
-  expect(JSON.parse(result).rules[0].value).toStrictEqual(expected);
+  expect(JSON.parse(result).rules[0].value).toStrictEqual(expected1);
 });

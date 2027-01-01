@@ -6,7 +6,7 @@ import { expressionRuleProcessorMongoDB, expressionRuleProcessorMongoDBQuery } f
 import type { ExpressionNode } from '../types';
 import { serializeMongoAgg } from '../utils/serializeMongoAgg';
 
-const leaf = (value: unknown): ExpressionNode => ({ kind: 'value', value }) as ExpressionNode;
+const leaf = (value: unknown): ExpressionNode => ({ kind: 'value', value });
 const field: ExpressionNode = { kind: 'field', field: 'g' };
 
 const run = (operator: string, value: unknown, extra: object = {}) =>
