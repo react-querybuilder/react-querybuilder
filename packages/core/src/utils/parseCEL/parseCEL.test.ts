@@ -1510,6 +1510,8 @@ describe('subquery aliases (#1260)', () => {
     'i.y.exists(j, !i.b.contains("c"))',
     'i.y.exists(j, j.c in [i])',
     'i["a"] == 1',
+    'i.y.all(j, j.z.all(i, i["a"] == 1))',
+    'i.y.all(j, j.z.all(k, k.a == i.b))',
     '!i["a"].contains("q")',
   ])('ignores %s', condition => {
     expect(parseCEL(`x.all(i, ${condition})`).rules).toEqual([]);
@@ -1517,20 +1519,44 @@ describe('subquery aliases (#1260)', () => {
   });
 
   it('allows shadowed aliases and properties named like outer aliases', () => {
-    for (const cel of ['x.all(i, i.y.all(i, i.a == 1))', 'x.all(i, i.y.all(j, j.i == 1))']) {
+    for (const cel of [
+      'x.all(i, i.y.all(i, i.a == 1))',
+      'x.all(i, i.y.all(j, j.i == 1))',
+      'x.all(i, i.y.all(j, j.z.all(i, i.a == 1)))',
+      'x.all(i, i.y.all(j, j.z.exists(i, i.a == 1 || i.b == 1)))',
+    ]) {
       expect(parseCEL(cel).rules).toHaveLength(1);
     }
   });
 
-  it('strips it from expression operands', () => {
-    const operands: unknown[] = [];
-    parseCEL('x.all(i, i.a == f(i.b + 1))', {
-      getExpression: node => {
-        operands.push(node);
-        return null;
-      },
+  it.each([
+    ['f(i.b + 1)', 'f(b + 1)'],
+    ['(i.b < i.c ? i.b : i.c)', '(b < c ? b : c)'],
+    ['i.b.f(i.c) + 1', 'b.f(c) + 1'],
+    ['i.b.f(g(i.c), [i.d]) + 1', 'b.f(g(c), [d]) + 1'],
+  ])('strips it from expression operand %s', (operand, stripped) => {
+    const capture = (cel: string) => {
+      const operands: unknown[] = [];
+      parseCEL(cel, {
+        getExpression: node => {
+          operands.push(node);
+          return null;
+        },
+      });
+      return operands;
+    };
+    const expected = capture(`a == ${stripped}`);
+
+    expect(expected).toHaveLength(1);
+    expect(capture(`x.all(i, i.a == ${operand})`)).toEqual(expected);
+  });
+
+  it('keeps nested subquery bodies intact when checking outer aliases', () => {
+    expect(parseCEL('x.all(i, i.y.exists(j, j.c == i.b) && i.a == 1)').rules).toHaveLength(1);
+    expect(value('x.all(i, i.y.exists(j, j.c == i.b) && i.a == 1)')).toEqual({
+      combinator: 'and',
+      rules: [{ field: 'a', operator: '=', value: 1 }],
     });
-    expect(JSON.stringify(operands)).not.toContain('"value":"i"');
   });
 });
 

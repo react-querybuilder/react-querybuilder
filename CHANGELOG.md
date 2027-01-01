@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- [#1260] `parseCEL` no longer validates fields within subqueries against the top-level `fields`. `matches` within a subquery is only imported if `parseRegex` is `true`. Negated method calls on the alias's properties, like `!i.name.contains("x")`, are no longer imported with a leading `.` in the field name. Aliases are also removed within lists, maps, and function arguments. Subquery rules referring to an outer alias, or using bracket notation on the current alias, are ignored.
+- [#1260] `parseCEL` no longer validates fields within subqueries against the top-level `fields`. `matches` within a subquery is only imported if `parseRegex` is `true`. Negated method calls on the alias's properties, like `!i.name.contains("x")`, are no longer imported with a leading `.` in the field name. Aliases are also removed within lists, maps, conditionals, and function and method arguments. Subquery rules referring to an outer alias, or using bracket notation on the current alias, are ignored.
 - [#1261] `parseCEL` imports identifier keys of maps used with `in` as fields (`valueSource: 'field'`), subject to validation, instead of as literal strings. Maps with both literal and identifier keys are ignored.
 - [#1273] `parseCEL` no longer drops the negation of expressions handled by `customExpressionHandler`, including handler results with operators beginning with `doesNot`.
 - [#1275] `parseCEL` parses empty lists, like `b in []`, and calls without arguments, like `x.size()`, instead of rejecting the entire string.

@@ -451,6 +451,16 @@ const stripNegatedAlias = (expr: CELExpression, alias: string): CELExpression =>
   return left === expr.left ? expr : ({ ...expr, left } as CELMember);
 };
 
+/** Variable bound by a CEL macro call, e.g. `j` in `x.all(j, …)` */
+const getCELBoundAlias = (expr: CELExpression): string | null => {
+  if (!isCELMember(expr) || !expr.list || expr.list.value.length < 2 || !expr.right) return null;
+  const [variable] = expr.list.value;
+  return /^(?:all|exists|exists_one|map|filter)$/.test(expr.right.value) &&
+    isCELIdentifier(variable)
+    ? variable.value
+    : null;
+};
+
 const transformAliasInExpressionInternal = (
   expr: CELExpression,
   alias: string | null,
@@ -458,6 +468,14 @@ const transformAliasInExpressionInternal = (
 ): CELExpression => {
   // v8 ignore next
   if (!alias) return expr;
+
+  const transform = (e: CELExpression) => transformAliasInExpressionInternal(e, alias, isPrimitive);
+
+  // Method arguments. Macro bodies are left for `processSubquery`, which validates them first.
+  if (isCELMember(expr) && expr.list && getCELBoundAlias(expr) === null) {
+    const value = expr.list.value.map(v => transform(v));
+    expr = { ...expr, list: { ...expr.list, value } } as CELMember;
+  }
 
   // If it's an identifier that matches the alias
   if (isCELIdentifier(expr) && expr.value === alias) {
@@ -535,7 +553,14 @@ const transformAliasInExpressionInternal = (
   }
 
   // For other expression types, recursively transform child expressions
-  const transform = (e: CELExpression) => transformAliasInExpressionInternal(e, alias, isPrimitive);
+  if (isCELConditionalExpr(expr)) {
+    return {
+      ...expr,
+      condition: transform(expr.condition),
+      valueIfTrue: transform(expr.valueIfTrue),
+      valueIfFalse: transform(expr.valueIfFalse),
+    } as CELConditionalExpr;
+  }
   if (isCELList(expr)) {
     return {
       ...expr,
@@ -618,6 +643,20 @@ export const hasUnsupportedAliasReference = (
     return outerAliases.includes(expr.value) || (bracketed && expr.value === alias);
   }
   const inBrackets = bracketed || expr.type === 'DynamicPropertyAccessor';
+  const bound = getCELBoundAlias(expr);
+  if (bound !== null) {
+    const { left, list } = expr as CELMember;
+    // The bound variable shadows same-named aliases within the macro body
+    return (
+      hasUnsupportedAliasReference(left, outerAliases, alias, inBrackets) ||
+      hasUnsupportedAliasReference(
+        list!.value.slice(1),
+        outerAliases.filter(a => a !== bound),
+        alias === bound ? null : alias,
+        inBrackets
+      )
+    );
+  }
   return Object.entries(node).some(
     ([key, child]) =>
       // Property and function names aren't references
