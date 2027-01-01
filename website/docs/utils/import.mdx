@@ -589,7 +589,7 @@ Output (`RuleGroupType`):
 
 Only literals with a numeric datatype become numbers (`30` or `"30"^^xsd:integer`, but not `"30"`). Integers outside the safe range of the `number` type lose precision unless the `bigIntOnOverflow` option is `true`, in which case they become `bigint` values. Full IRIs keep their angle brackets (`<http://example.org/item>`), so include the brackets in the `name` of any corresponding `fields`.
 
-Conditions with operands other than variables, IRIs, and literals (e.g. `STRLEN(?name) > 5`) are ignored. If an ignored condition is part of an `||` expression, a negation, or a `UNION`, that entire expression is ignored, since keeping only part of it would change its meaning. The same applies to a `UNION` in which only some branches have conditions. `FILTER`s within `OPTIONAL` are also ignored, since they don't exclude results.
+Conditions with operands other than variables, IRIs, and literals (e.g. `STRLEN(?name) > 5`) are ignored. If an ignored condition is part of an `||` expression, a negation, or a `UNION`, that entire expression is ignored (see [Unsupported conditions](#unsupported-conditions)). The same applies to a `UNION` in which only some branches have conditions, or in which a branch contains `MINUS`, `VALUES`, a subquery, or `FILTER`s within `GRAPH` or `SERVICE`. `FILTER`s within `OPTIONAL` are also ignored, since they don't exclude results.
 
 ## Gremlin
 
@@ -599,7 +599,7 @@ import { parseGremlin } from '@react-querybuilder/core/parseGremlin';
 function parseGremlin(gremlinQuery: string, options?: ParseGremlinOptions): RuleGroupTypeAny;
 ```
 
-`parseGremlin` accepts a [Gremlin](https://tinkerpop.apache.org/) traversal string or a chain of `.has()` steps. Pattern steps (`.hasLabel()`, `.out()`, `.in()`, `.as()`) are consumed but discarded — only `.has()` filter predicates are returned. Bare identifiers (e.g. `f2` in `.has('f1', f2)`) are imported as [field names](#fields-as-value-source). Predicates with values other than identifiers, quoted strings, numbers, booleans, and `null` (e.g. expressions like `1 + 2`) are ignored, as are predicates with both identifiers and literal values (e.g. `between(f2, 10)`) or the wrong number of arguments (e.g. `gt(1, 2)`). `.and()`, `.or()`, and `.not()` steps become groups. Those with missing arguments (e.g. `.or(__.has('a', 1), )`), and `.not()` steps with more than one argument, are ignored. If any part of an `.or()` or `.not()` step can't be represented (e.g. `.hasLabel()`, `.out()`, or an unrecognized predicate within one of its arguments), that entire step is ignored, since keeping only part of it would exclude valid results. The supported parts of an `.and()` step are kept, with two exceptions: within an argument, all remaining steps (including `.hasNot()` and logical steps) are ignored after any step that isn't `.has()`, `.hasNot()`, `.hasLabel()`, `.as()`, `.identity()`, or a logical step (e.g. `.out()` or `.dedup()`), and an argument containing an infix `.or()` (e.g. `__.has('a', 1).or().has('b', 2)`) is ignored entirely. Outside of these arguments, an infix `.or()` is itself ignored, so the steps on either side of it are combined with "and". The [`fields` option](#field-validation) is applied after these checks, so it can remove individual rules from an `.or()` or `.not()` group without the entire step being ignored.
+`parseGremlin` accepts a [Gremlin](https://tinkerpop.apache.org/) traversal string or a chain of `.has()` steps. Pattern steps (`.hasLabel()`, `.out()`, `.in()`, `.as()`) are consumed but discarded — only `.has()` filter predicates are returned. Bare identifiers (e.g. `f2` in `.has('f1', f2)`) are imported as [field names](#fields-as-value-source). Predicates with values other than identifiers, quoted strings, numbers, booleans, and `null` (e.g. expressions like `1 + 2`) are ignored, as are predicates with both identifiers and literal values (e.g. `between(f2, 10)`) or the wrong number of arguments (e.g. `gt(1, 2)`). `.and()`, `.or()`, and `.not()` steps become groups. Those with missing arguments (e.g. `.or(__.has('a', 1), )`), and `.not()` steps with more than one argument, are ignored. If any part of an `.or()` or `.not()` step can't be represented (e.g. `.hasLabel()`, `.out()`, or an unrecognized predicate within one of its arguments), that entire step is ignored (see [Unsupported conditions](#unsupported-conditions)). The supported parts of an `.and()` step are kept, with two exceptions: within an argument, all remaining steps (including `.hasNot()` and logical steps) are ignored after any step that isn't `.has()`, `.hasNot()`, `.hasLabel()`, `.as()`, `.identity()`, or a logical step (e.g. `.out()` or `.dedup()`), and an argument containing an infix `.or()` (e.g. `__.has('a', 1).or().has('b', 2)`) is ignored entirely. Outside of these arguments, an infix `.or()` causes the entire traversal to be ignored.
 
 ### Usage
 
@@ -694,6 +694,12 @@ parseSQL('a = 1 or 1 = 1');
 // { combinator: 'or', rules: [{ field: 'a', operator: '=', value: 1 }, { combinator: 'and', rules: [] }] }
 ```
 
+:::note
+
+Without `listsAsArrays`, `parseMongoDB` ignores `$in`/`$nin` lists containing values like `null`, `ObjectId`s, or `Date`s, since they would be converted to strings. Use `listsAsArrays: true` to import them.
+
+:::
+
 ### Large integers
 
 By default, integers outside the safe range of the `number` type (beyond `Number.MAX_SAFE_INTEGER` or `Number.MIN_SAFE_INTEGER`) are rounded. To generate `bigint` values for them instead, use the `bigIntOnOverflow` option.
@@ -706,7 +712,7 @@ parseCEL('id == 9007199254740993', { bigIntOnOverflow: true });
 // { combinator: 'and', rules: [{ field: 'id', operator: '=', value: 9007199254740993n }] }
 ```
 
-This option applies to `parseSQL`, `parseSpEL`, `parseCEL`, `parseJSONata`, `parseCypher`/`parseGQL`, `parseSPARQL`, and `parseGremlin`. Integers within the safe range are always `number`s. `parseMongoDB` keeps any `bigint` values in the object it's given, but numbers in a JSON string are rounded.
+This option applies to `parseSQL`, `parseSpEL`, `parseCEL`, `parseJSONata`, `parseCypher`/`parseGQL`, `parseSPARQL`, `parseGremlin`, and `parseMongoDB`. Integers within the safe range are always `number`s. `parseMongoDB` always keeps `bigint` values in the object it's given; the option only affects numbers in a JSON string.
 
 ### Independent combinators
 
@@ -754,9 +760,46 @@ parseJSONata('$contains(firstName, /^st.v/i)', { parseRegex: true });
 // { combinator: 'and', rules: [{ field: 'firstName', operator: 'matches', value: '^st.v', regexFlags: 'i' }] }
 ```
 
+### Unsupported conditions
+
+Conditions that can't be imported are dropped, either because they can't be represented as a rule or because they're invalid per the [`fields` option](#field-validation). Dropping part of an "and" group only makes the query less restrictive, so the rest of the group is kept. Dropping part of an "or" (or "xor") group, or part of anything that's negated, would change its meaning, so the _entire_ group or negation is dropped. This applies at any depth.
+
+```ts
+const fields = [{ name: 'a', label: 'a' }];
+
+parseSQL('a = 1 and z = 2', { fields });
+// { combinator: 'and', rules: [{ field: 'a', operator: '=', value: 1 }] }
+
+parseSQL('a = 1 or z = 2', { fields });
+// { combinator: 'and', rules: [] }
+
+parseSQL('a = 1 and not (a = 2 and z = 2)', { fields });
+// { combinator: 'and', rules: [{ field: 'a', operator: '=', value: 1 }] }
+```
+
+Constants that don't affect the result, like `false`, `1 = 0`, or a group of them within an "or" group, are skipped without dropping the group (`parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseJsonLogic`; the first four don't do this with independent combinators).
+
+Some `formatQuery` output can't be read back by the corresponding parser, so an outermost "or" group containing any of these is imported as an empty group:
+
+- [Match modes](../components/querybuilder#getmatchmodes) in the "spel", "jsonata", and "cypher" formats, and "at least", "at most", and "exactly" in "cel", "jsonlogic", "mongodb", and "mongodb_query" ("all" isn't supported in the latter two either).
+- String operators with another field as the value: "contains", "begins with", "ends with", and their negations in "spel", "mongodb", and "mongodb_query", and all of those except "contains" and "does not contain" in "jsonata".
+- "matches" and "does not match" in "cel" and "jsonlogic", unless [regular expressions](#regular-expressions) are enabled.
+- "in" and "not in" with an empty array in "cel".
+
+:::caution
+
+If everything is dropped, the result is an empty group, which `formatQuery` exports as a condition that matches everything. When parsing untrusted input, don't rely on the imported query to restrict access to records.
+
+:::
+
+Two exceptions:
+
+- `parseMongoDB` drops `$nor` clauses individually, since each one is negated separately.
+- With [`independentCombinators`](#independent-combinators), `parseSQL`, `parseCEL`, `parseSpEL`, and `parseJSONata` drop the entire group even if it only contains "and" combinators.
+
 ### Field validation
 
-When the `fields` option is provided, `parse*` functions drop any rule whose field isn't in the list (or whose operator isn't valid for the field per `getValueSources`/`valueSources`), then drop any group left empty. Use this to whitelist fields when parsing untrusted input.
+When the `fields` option is provided, `parse*` functions drop any rule whose field isn't in the list (or whose operator isn't valid for the field per `getValueSources`/`valueSources`), along with any "or" group or negation it's part of (see [Unsupported conditions](#unsupported-conditions)) and any group left empty. Use this to whitelist fields when parsing untrusted input.
 
 Field names are matched exactly as emitted by the parser, e.g. `n.age` for Cypher and `?age` for SPARQL.
 

@@ -14,7 +14,8 @@ import { validateExpression } from './validateExpression';
  * that turns a MongoDB aggregation-expression operand into an {@link ExpressionNode}, using
  * `inverse` to map aggregation-operator names to `fn` keys. `"$field"` path leaves become
  * `field` nodes (dropped — whole expression → `null` — when the field does not exist per
- * {@link ParseMongoDBExpressionContext.fieldExists}); scalars become `value` nodes. An operator
+ * {@link ParseMongoDBExpressionContext.fieldExists}); scalars become `value` nodes (arrays outside of a
+ * payload and regular expressions are rejected). An operator
  * object's payload is read as an array (or a scalar wrapped in one) to recover its arguments.
  * Unknown operators produce a `func` node with an unmapped `fn`, which then fails `validate`
  * (per the auto-validate-and-drop contract). Returns `null` for anything it cannot represent.
@@ -29,6 +30,8 @@ export const parseMongoDBExpression =
         if (field.startsWith('$')) return null;
         return ctx.fieldExists(field) ? { kind: 'field', field } : null;
       }
+      // Nested arrays can hide field paths, which would become literals
+      if (Array.isArray(n) || n instanceof RegExp) return null;
       if (!isPojo(n)) {
         return { kind: 'value', value: n };
       }

@@ -381,7 +381,7 @@ describe('compound steps', () => {
           { name: 'b', label: 'b' },
         ],
       })
-    ).toEqual({ combinator: 'and', rules: [a, { combinator: 'or', rules: [b] }] });
+    ).toEqual({ combinator: 'and', rules: [a] });
   });
 
   it('round-trips nested groups', () => {

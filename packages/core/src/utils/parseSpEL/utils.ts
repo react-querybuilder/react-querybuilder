@@ -289,6 +289,10 @@ export const processCompiledExpression = (
   const startPosition = ce.getStartPosition();
   const endPosition = ce.getEndPosition();
 
+  if (type === 'op-plus' && children.length === 1 && isSpELNumericLiteral(children[0])) {
+    return { ...children[0], startPosition };
+  }
+
   // Unary minus on a number literal (`-5`) is a negative number literal
   if (type === 'op-minus' && children.length === 1 && isSpELNumericLiteral(children[0])) {
     return { ...children[0], value: -children[0].value, startPosition };

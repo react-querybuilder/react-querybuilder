@@ -146,9 +146,16 @@ describe('match-all conditions (#1234)', () => {
   );
 
   it.each(['(1 = 1; false)', '(a = 1; false)', '(a = 1 and a = 2; false)', '(1 = 1)[false]'])(
-    'jsonata: drops blocks whose result may differ from the first expression: %s',
+    'jsonata: drops "or" groups w/ blocks whose result may differ from first expression: %s',
     input => {
-      expect(parseJSONata(`${input} or a = 2`)).toEqual(orGroup(rule('jsonata', 'a', 2)));
+      expect(parseJSONata(`${input} or a = 2`)).toEqual(and());
+    }
+  );
+
+  it.each(['(false; true)', '(false)[true]', 'false[0]', '1[0] = 0', '1 = 0[0]'])(
+    'jsonata: does not skip modified constants: %s',
+    input => {
+      expect(parseJSONata(`a = 2 or ${input}`)).toEqual(and());
     }
   );
 
@@ -159,14 +166,14 @@ describe('match-all conditions (#1234)', () => {
     ['spel', 'f() and g() or c == 3'],
     ['jsonata', '$f() and $g() or c = 3'],
     ['jsonata', '(a = 1; false) and (b = 2)[false] or c = 3'],
-  ] as const)('%s: drops "and" groups with no supported rules: %s', (format, input) => {
-    expect(parsers[format](input)).toEqual(orGroup(rule(format, 'c', 3)));
+  ] as const)('%s: drops "or" groups w/ unsupported "and" groups: %s', (format, input) => {
+    expect(parsers[format](input)).toEqual(and());
   });
 
-  it.each(['and', 'or'])('jsonLogic: drops "%s" groups with no supported rules', key => {
+  it.each(['and', 'or'])('jsonLogic: drops "or" groups w/ unsupported "%s" groups', key => {
     const c = { '==': [{ var: 'c' }, 3] };
     const query = { or: [{ [key]: [{ '%': [{ var: 'a' }, 1] }] }, c] } as RQBJsonLogic;
-    expect(parseJsonLogic(query)).toEqual(orGroup(rule('sql', 'c', 3)));
+    expect(parseJsonLogic(query)).toEqual(and());
     expect(parseJsonLogic({ or: [{ [key]: [] }, c] } as RQBJsonLogic).rules).toHaveLength(2);
   });
 
@@ -197,15 +204,13 @@ describe('match-all conditions (#1234)', () => {
     ['sparql', '1 != 1'],
     ['sparql', '"1" = "1"'],
   ] as const)('%s: does not treat %s as match-all', (format, input) => {
-    const { one, or } = syntax[format];
+    const { one } = syntax[format];
     const eq = format === 'cel' || format === 'spel' ? '==' : '=';
-    // SPARQL drops the whole "||" if part is unsupported
-    const op = format === 'sparql' ? '&&' : or;
+    // Unsupported conditions are only omitted individually from "and" groups
+    const op = format === 'cel' || format === 'sparql' ? '&&' : 'and';
     const query = `${input} ${op} ${one} ${op} ${variable(format, 'a')} ${eq} 2`;
     const a = rule(format, 'a', 2);
     // Only the real match-all is imported
-    expect(parsers[format](query)).toEqual(
-      format === 'sparql' ? and(empty, a) : atRoot(format, orGroup(empty, a))
-    );
+    expect(parsers[format](query)).toEqual(and(empty, a));
   });
 });

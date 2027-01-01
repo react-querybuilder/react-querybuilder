@@ -15,7 +15,16 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { emptyGroup, fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  combineConstants,
+  createOmissionTracker,
+  emptyGroup,
+  evalNumberComparison,
+  fieldIsValidUtil,
+  getFieldsArray,
+  negateConstant,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { regexToStringMatch } from '../regexLiteral';
 import type {
@@ -29,6 +38,7 @@ import {
   generateMixedAndOrList,
   isSpELBetweenFields,
   isSpELBetweenValues,
+  isSpELBooleanLiteral,
   isSpELExpressionOperand,
   isSpELIdentifier,
   isSpELNumericLiteral,
@@ -41,6 +51,32 @@ import {
   normalizeOperator,
   processCompiledExpression,
 } from './utils';
+
+/** Evaluates `false`, `1 == 0`, etc., w/ or w/o `!` */
+const getConstant = (
+  expr: SpELProcessedExpression | SpELProcessedExpression[]
+): boolean | undefined => {
+  // Arrays are "and" sequences
+  if (Array.isArray(expr))
+    return combineConstants(
+      'and',
+      expr.map(e => getConstant(e))
+    );
+  if (isSpELOpAnd(expr) || isSpELOpOr(expr)) {
+    const combinator = isSpELOpAnd(expr) ? 'and' : 'or';
+    return combineConstants(
+      combinator,
+      expr.children.map(e => getConstant(e))
+    );
+  }
+  if (expr.type === 'op-not') return negateConstant(getConstant(expr.children[0]));
+  if (isSpELBooleanLiteral(expr)) return expr.value;
+  if (!isSpELRelationOp(expr)) return undefined;
+  const [left, right] = expr.children;
+  return isSpELNumericLiteral(left) && isSpELNumericLiteral(right)
+    ? evalNumberComparison(normalizeOperator(expr.type), left.value, right.value)
+    : undefined;
+};
 
 /**
  * Options object for {@link parseSpEL!parseSpEL}.
@@ -116,6 +152,8 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
     ...(ic ? {} : { combinator: 'and' }),
   };
 
+  const { members, whole } = createOmissionTracker();
+
   const parseProcessedSpEL = (
     expr: SpELProcessedExpression,
     processOpts: {
@@ -125,8 +163,7 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
   ): DefaultRuleType | DefaultRuleGroupTypeAny | null => {
     const { forwardNegation: _forwardedNegation, groupOnlyIfNecessary: _g } = processOpts;
     if (expr.type === 'op-not') {
-      const negatedExpr = parseProcessedSpEL(expr.children[0]);
-      // v8 ignore else
+      const negatedExpr = whole(() => parseProcessedSpEL(expr.children[0]));
       if (negatedExpr) {
         if (
           !isRuleGroup(negatedExpr) &&
@@ -184,19 +221,23 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
         .map(v =>
           Array.isArray(v) ? v.filter(vf => !!v && typeof vf !== 'string' && 'type' in vf) : v
         ) as (SpELProcessedExpression | SpELProcessedExpression[])[];
-      const rules = filteredList
-        .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
-          if (Array.isArray(exp)) {
-            const andRules = exp
-              .map(e => parseProcessedSpEL(e))
-              .filter(Boolean) as DefaultRuleGroupArray;
-            // A subgroup emptied by unsupported rules would match everything
-            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
-          }
-          return parseProcessedSpEL(exp) as DefaultRuleType | DefaultRuleGroupType | null;
-        })
-        .filter(Boolean) as DefaultRuleGroupArray;
-      // v8 ignore else
+      const rules = members(
+        combinator,
+        filteredList,
+        (exp): DefaultRuleGroupType | DefaultRuleType | null =>
+          Array.isArray(exp)
+            ? {
+                combinator: 'and',
+                rules: members(
+                  'and',
+                  exp,
+                  e => parseProcessedSpEL(e),
+                  getConstant
+                ) as DefaultRuleGroupArray,
+              }
+            : (parseProcessedSpEL(exp) as DefaultRuleType | DefaultRuleGroupType | null),
+        getConstant
+      ) as DefaultRuleGroupArray;
       if (rules.length > 0) {
         return { combinator, rules };
       }
@@ -225,8 +266,7 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
       }
 
       if (valueSource === 'field') {
-        // v8 ignore else
-        if (fieldIsValid(field, 'contains')) {
+        if (fieldIsValid(field, 'contains', regex)) {
           return { field, operator: 'contains', value: regex, valueSource };
         }
       } else {

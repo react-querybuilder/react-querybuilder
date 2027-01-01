@@ -20,7 +20,14 @@ import { convertFromIC, convertToIC } from '../convertQuery';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isPojo } from '../misc';
 import { objectKeys } from '../objectUtils';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  combineConstants,
+  createOmissionTracker,
+  fieldIsValidUtil,
+  getFieldsArray,
+  negateConstant,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import type { JsonLogicExpressionOperand, ParseJsonLogicExpressionContext } from './types';
 import {
@@ -70,6 +77,9 @@ export interface ParseJsonLogicOptions extends ParserCommonOptions {
 }
 
 const emptyRuleGroup: DefaultRuleGroupType = { combinator: 'and', rules: [] };
+
+/** Strings that don't survive splitting a comma-separated list, which trims and drops blanks */
+const isLossy = (v: unknown) => typeof v === 'string' && (v === '' || v !== v.trim());
 
 // Unary operands may be wrapped in an array; `json-logic-js` only evaluates the first item
 const unwrapOperand = (operand: unknown) =>
@@ -133,6 +143,31 @@ function parseJsonLogic(
   // Subquery fields are relative to the matched field, so `fields` doesn't apply
   const subqueryExprCtx: ParseJsonLogicExpressionContext = { fieldExists: () => true };
 
+  const { members, whole } = createOmissionTracker();
+
+  /** Evaluates `false`, `{ '!': true }`, `{ or: [false, false] }`, etc. */
+  const getConstant = (logic: RQBJsonLogic): boolean | undefined => {
+    if (typeof logic === 'boolean') return logic;
+    if (isJsonLogicAnd(logic) && !isCustomOperation('and')) {
+      return combineConstants(
+        'and',
+        logic.and.map(l => getConstant(l))
+      );
+    }
+    if (isJsonLogicOr(logic) && !isCustomOperation('or')) {
+      return combineConstants(
+        'or',
+        logic.or.map(l => getConstant(l))
+      );
+    }
+    if (isJsonLogicNegation(logic) && !isCustomOperation('!')) {
+      return negateConstant(getConstant(unwrapOperand(logic['!'])));
+    }
+    return isJsonLogicDoubleNegation(logic) && !isCustomOperation('!!')
+      ? getConstant(unwrapOperand(logic['!!']))
+      : undefined;
+  };
+
   function processLogic(
     logic: RQBJsonLogic,
     outermost?: boolean,
@@ -161,16 +196,18 @@ function parseJsonLogic(
 
     // Rule groups
     if (isJsonLogicAnd(logic) || isJsonLogicOr(logic)) {
-      const operands = isJsonLogicAnd(logic) ? logic.and : logic.or;
-      const rules = operands.map(l => processLogic(l, false, inSubquery)).filter(Boolean) as (
-        | DefaultRuleType
-        | DefaultRuleGroupType
-      )[];
-      // A subgroup emptied by unsupported rules would match everything
-      if (!outermost && rules.length === 0 && operands.length > 0) return false;
-      return { combinator: isJsonLogicAnd(logic) ? 'and' : 'or', rules };
+      const [combinator, operands] = isJsonLogicAnd(logic)
+        ? (['and', logic.and] as const)
+        : (['or', logic.or] as const);
+      const rules = members(
+        combinator,
+        operands,
+        l => processLogic(l, false, inSubquery),
+        getConstant
+      );
+      return rules.length > 0 || operands.length === 0 ? { combinator, rules } : false;
     } else if (isJsonLogicNegation(logic)) {
-      const rule = processLogic(unwrapOperand(logic['!']), false, inSubquery);
+      const rule = whole(() => processLogic(unwrapOperand(logic['!']), false, inSubquery));
       if (rule) {
         if (
           !isRuleGroupType(rule) &&
@@ -328,7 +365,9 @@ function parseJsonLogic(
 
       // oxlint-disable-next-line typescript/no-explicit-any
       const [{ var: fld }, operation] = (logic as any)[match.mode];
-      const matcher = processLogic(operation, false, true);
+      const processMatcher = () => processLogic(operation, false, true);
+      // "none" is a negation
+      const matcher = match.mode === 'none' ? whole(processMatcher) : processMatcher();
 
       if (!matcher) return false;
 
@@ -379,21 +418,22 @@ function parseJsonLogic(
           value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
         }
       } else {
-        // v8 ignore else
-        if (areJsonLogicLiteralBounds(values)) {
-          value = listsAsArrays
-            ? values
-            : joinWith(
-                values.map(el => `${el}`),
-                ','
-              );
+        // Without arrays, drop empty bounds: `formatQuery` can't export them
+        if (areJsonLogicLiteralBounds(values) && (listsAsArrays || !values.includes(''))) {
+          value =
+            listsAsArrays || values.some(v => isLossy(v))
+              ? values
+              : joinWith(
+                  values.map(el => `${el}`),
+                  ','
+                );
         }
       }
 
       // Field bounds are already validated
       if (
         (inSubquery || valueSource === 'field' || fieldIsValid(field, operator)) &&
-        value.length >= 2
+        value.length > 0
       ) {
         rule = { field, operator, value, valueSource };
       }
@@ -416,29 +456,31 @@ function parseJsonLogic(
     } else if (isJsonLogicInArray(logic) && isRQBJsonLogicVar(keyValue[0])) {
       field = keyValue[0].var;
       operator = 'in';
-      if (logic.in[1].every(v => isRQBJsonLogicVar(v))) {
+      let isValid = false;
+      if (logic.in[1].length > 0 && logic.in[1].every(v => isRQBJsonLogicVar(v))) {
         valueSource = 'field';
         const fieldList = logic.in[1].map(el => el.var);
         // Drop if any field is invalid; a partial list could change the query's meaning
-        if (inSubquery || fieldList.every(sf => fieldIsValid(field, operator, sf))) {
-          value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
-        }
+        isValid = inSubquery || fieldList.every(sf => fieldIsValid(field, operator, sf));
+        value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
       } else {
         if (
           (inSubquery || fieldIsValid(field, operator)) &&
           logic.in[1].every(el => isJsonLogicListLiteral(el))
         ) {
-          value = listsAsArrays
-            ? logic.in[1]
-            : joinWith(
-                logic.in[1].map(el => `${el}`),
-                ','
-              );
+          isValid = true;
+          // Keep lists as arrays if a comma-separated string would alter any item
+          value =
+            listsAsArrays || logic.in[1].some(v => isLossy(v))
+              ? logic.in[1]
+              : joinWith(
+                  logic.in[1].map(el => `${el}`),
+                  ','
+                );
         }
       }
 
-      // v8 ignore else
-      if (value.length > 0) {
+      if (isValid) {
         rule = { field, operator, value, valueSource };
       }
     }

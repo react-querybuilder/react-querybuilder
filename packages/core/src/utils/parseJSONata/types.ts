@@ -124,6 +124,12 @@ export interface JSONataList extends JSONataExprNode {
   expressions: JSONataExprNode[];
 }
 
+export interface JSONataNegative extends JSONataExprNode {
+  type: 'unary';
+  value: '-';
+  expression: JSONataExprNode;
+}
+
 /**
  * A JSONata operand subtree that {@link parseJSONata!ParseJSONataOptions.getExpression} may
  * receive — an arithmetic infix node (`+ - * / %`) or a function-call node
