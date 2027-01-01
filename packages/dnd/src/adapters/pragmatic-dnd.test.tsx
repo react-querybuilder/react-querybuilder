@@ -1819,6 +1819,58 @@ describe('createPragmaticDndAdapter', () => {
       mock: ReturnType<typeof createMockPragmaticDnd>
     ): ExtendedMonitorRegistration => mock._monitors[0];
 
+    it.each([true, false])(
+      'previews a sibling at a group edge and checks canDrop on release (allowed: %s)',
+      allowed => {
+        const { mock, adapter } = setupUpdateWhileDragging();
+        const group = { id: 'g', combinator: 'or', rules: [] };
+        const original = { ...query, rules: [query.rules[0], group] };
+        const expected = { ...query, rules: [group, query.rules[0]] };
+        const canDrop = vi.fn(() => true);
+        const onDragMove = vi.fn();
+        const onQueryChange = vi.fn();
+        render(
+          <QueryBuilderDnD
+            dnd={adapter}
+            updateWhileDragging
+            canDrop={canDrop}
+            onDragMove={onDragMove}>
+            <QueryBuilder
+              query={original}
+              onQueryChange={onQueryChange}
+              enableMountQueryChange={false}
+            />
+          </QueryBuilderDnD>
+        );
+
+        const source = {
+          data: mock._draggables
+            .map(d => d.getInitialData!())
+            .find(d => Array.isArray(d.__rqbPath) && d.__rqbPath[0] === 0)!,
+        };
+        const monitor = getMonitor(mock);
+        act(() => monitor.onDragStart?.({ source }));
+        const atEdge = (index: number) => {
+          const element = screen.getByTestId(TestID.dropAfterGroup);
+          const registration = mock._dropTargets.find(t => t.element === element)!;
+          const data = registration.getData!();
+          expect(data.__rqbPath).toEqual([index]);
+          return {
+            current: { dropTargets: [{ element, data }], input: { clientX: 0, clientY: 0 } },
+          };
+        };
+        act(() => monitor.onDrag?.({ source, location: atEdge(2) }));
+        expect(onDragMove.mock.lastCall![0].shadowQuery).toEqual(expected);
+        expect(onQueryChange).not.toHaveBeenCalled();
+        canDrop.mockReturnValue(allowed);
+        act(() => monitor.onDrop?.({ source, location: atEdge(1) }));
+        expect(canDrop).toHaveBeenLastCalledWith(
+          expect.objectContaining({ hovering: expect.objectContaining({ id: 'g', path: [2] }) })
+        );
+        expect(onQueryChange.mock.calls).toEqual(allowed ? [[expected]] : []);
+      }
+    );
+
     it('initializes shadow query state on drag start', () => {
       const { mock, adapter, schema } = setupUpdateWhileDragging();
       const onQueryChange = vi.fn();

@@ -8,15 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type {
-  DndDropTargetType,
-  DraggedItem,
-  DropEffect,
-  Path,
-  RuleGroupTypeAny,
-  RuleType,
-  Schema,
-} from 'react-querybuilder';
+import type { DndDropTargetType, DraggedItem, DropEffect, Path, Schema } from 'react-querybuilder';
 import { pathsAreEqual } from 'react-querybuilder';
 import type {
   AdapterUseInlineCombinatorDnDResult,
@@ -33,6 +25,7 @@ import {
   canDropOnInlineCombinator,
   canDropOnRule,
   canDropOnRuleGroup,
+  getInsertionAnchor,
   getDragItem,
   getHoverTargetId,
   getTargetId,
@@ -89,10 +82,21 @@ const createCollisionDetection = (
   kit: DndKitExports
 ): DndKitRealExports['rectIntersection'] | undefined => {
   if (!kit.rectIntersection) return undefined;
-  const { rectIntersection } = kit as unknown as DndKitRealExports;
+  const { pointerWithin, rectIntersection } = kit as unknown as DndKitRealExports;
   return args => {
-    const collisions = rectIntersection(args);
-    if (!args.pointerCoordinates) return collisions;
+    if (!args.pointerCoordinates) return rectIntersection(args);
+    // A dragged rectangle can cover a group's thin bottom edge even while
+    // the pointer is over its last rule. Only select the edge on a direct hit.
+    let { droppableContainers } = args;
+    if (pointerWithin) {
+      const edges = pointerWithin({
+        ...args,
+        droppableContainers: droppableContainers.filter(c => c.data.current?.afterGroup),
+      });
+      if (edges.length) return edges;
+      droppableContainers = droppableContainers.filter(c => !c.data.current?.afterGroup);
+    }
+    const collisions = rectIntersection({ ...args, droppableContainers });
     const rqbPointerY = args.pointerCoordinates.y;
     return collisions.map(({ id, data }) => ({ id, data: { ...data, rqbPointerY } }));
   };
@@ -901,9 +905,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
     const dropId = getDropId('inlineCombinator', params.path, params.schema.qbId);
 
     // The "hovering" item is the rule/group preceding this inline combinator.
-    const hoveringItem = (
-      params.rules ?? /* v8 ignore start -- @preserve */ []
-    ) /* v8 ignore stop -- @preserve */[params.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
+    const hoveringItem = getInsertionAnchor(params);
 
     const validate = (dragging: DraggedItem) =>
       canDropOnInlineCombinator({
@@ -920,6 +922,7 @@ export const createDndKitAdapter = (dndKitExports: DndKitExports): DndAdapter =>
       id: dropId,
       data: {
         type: 'inlineCombinator' as DndDropTargetType,
+        afterGroup: !!params.afterGroup,
         path: params.path,
         schema: params.schema,
         validate,

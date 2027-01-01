@@ -97,6 +97,7 @@ export interface ReactDnDExports {
  */
 export interface DndKitExports {
   DndContext: React.ComponentType<any>;
+  pointerWithin?: (args: any) => any;
   rectIntersection?: (args: any) => any;
   useDraggable: (args: any) => any;
   useDroppable: (args: any) => any;

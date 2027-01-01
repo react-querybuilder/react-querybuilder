@@ -19,8 +19,17 @@ import {
   isAncestor,
   pathsAreEqual,
 } from 'react-querybuilder';
+import type { DndAdapterInlineCombinatorDnDParams } from './adapter';
 import { isHotkeyPressed } from './isHotkeyPressed';
 import type { CustomCanDropParams, DragPreviewState, OnRuleDropCallback } from './types';
+
+// A group edge already knows its anchor without subscribing to all the siblings.
+export const getInsertionAnchor = ({
+  afterGroup,
+  rules,
+  path,
+}: DndAdapterInlineCombinatorDnDParams): RuleType | RuleGroupTypeAny =>
+  afterGroup ?? (rules?.[path.at(-1)! - 1] as RuleType | RuleGroupTypeAny);
 
 // Hover paths come from the rendered preview, but each move starts from the
 // original query. An insertion gap belongs to the sibling immediately before it.

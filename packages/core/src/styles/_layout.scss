@@ -66,6 +66,14 @@
 }
 
 /* #region Drag-and-drop */
+/* Use the group's bottom padding without adding an extra row or changing the
+   last child of the parent body (used by the branch connectors). */
+.ruleGroup-dropAfter {
+  box-sizing: border-box;
+  height: var(--#{$rqb-var-prefix}spacing);
+  margin: calc(-1 * var(--#{$rqb-var-prefix}spacing));
+}
+
 /* Hover styles */
 .dndOver {
   &.rule,

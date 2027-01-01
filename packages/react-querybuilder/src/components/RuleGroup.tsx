@@ -106,6 +106,7 @@ export const RuleGroup: React.MemoExoticComponent<(props: RuleGroupProps) => Rea
         <div className={rg.classNames.body}>
           <RuleGroupBodyElements {...rg} {...actions} />
         </div>
+        {rg.dropAfter}
       </div>
     );
   });

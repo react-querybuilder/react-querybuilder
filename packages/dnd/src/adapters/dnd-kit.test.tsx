@@ -1,5 +1,5 @@
 import type { CollisionDetection } from '@dnd-kit/core';
-import { rectIntersection } from '@dnd-kit/core';
+import { pointerWithin, rectIntersection } from '@dnd-kit/core';
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import * as React from 'react';
 import type {
@@ -105,6 +105,49 @@ describe('createDndKitAdapter', () => {
   });
 
   describe('DndProvider', () => {
+    it('prefers a direct edge hit to a larger overlapping rule and keeps keyboard collisions', () => {
+      const DndContext = vi.fn((_props: { collisionDetection: CollisionDetection }) => null);
+      const adapter = createDndKitAdapter(
+        createMockDndKit({ DndContext, pointerWithin, rectIntersection })
+      );
+      render(
+        <adapter.DndProvider>
+          <div />
+        </adapter.DndProvider>
+      );
+      const { collisionDetection } = DndContext.mock.calls[0][0];
+      const rule = { top: 0, bottom: 32, height: 32, left: 0, right: 160, width: 160 };
+      const edge = { ...rule, top: 32, bottom: 40, height: 8 };
+      const container = { disabled: false, node: { current: null }, rect: { current: null } };
+      const detect = (y: number | null) =>
+        collisionDetection({
+          active: {
+            id: 'drag',
+            data: { current: {} },
+            rect: { current: { initial: rule, translated: null } },
+          },
+          pointerCoordinates: y === null ? null : { x: 20, y },
+          droppableContainers: [
+            { ...container, id: 'rule', key: 'rule', data: { current: { type: 'rule' } } },
+            {
+              ...container,
+              id: 'edge',
+              key: 'edge',
+              data: { current: { type: 'inlineCombinator', afterGroup: true } },
+            },
+          ],
+          droppableRects: new Map([
+            ['rule', rule],
+            ['edge', edge],
+          ]),
+          collisionRect: { ...rule, bottom: 40, height: 40 },
+        });
+
+      expect(detect(36).map(c => c.id)).toEqual(['edge']);
+      expect(detect(16)).toMatchObject([{ id: 'rule', data: { rqbPointerY: 16 } }]);
+      expect(detect(null).map(c => c.id)).toEqual(['rule', 'edge']);
+    });
+
     it('adds the pointer position to collisions without changing target selection', () => {
       const DndContext = vi.fn((_props: { collisionDetection?: CollisionDetection }) => null);
       const adapter = createDndKitAdapter(createMockDndKit({ DndContext, rectIntersection }));

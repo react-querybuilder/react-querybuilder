@@ -14,10 +14,11 @@ import type {
   FullField,
   FullOperator,
   QueryBuilderProps,
+  RuleGroupProps,
   RuleGroupType,
   RuleGroupTypeIC,
 } from 'react-querybuilder';
-import { QueryBuilder, TestID, standardClassnames as sc } from 'react-querybuilder';
+import { QueryBuilder, RuleGroup, TestID, standardClassnames as sc } from 'react-querybuilder';
 import { QueryBuilderDnD } from './QueryBuilderDnD';
 import type { QueryBuilderDndProps } from './types';
 
@@ -136,6 +137,206 @@ it('has the copy class if hovered over while Ctrl key is pressed', async () => {
     getDndBackend().simulateEndDrag();
   });
   await user.keyboard('{/Control}');
+});
+
+describe('dropping after a group', () => {
+  const first = { combinator: 'or', rules: [] };
+  const second = { combinator: 'and', rules: [] };
+  const rule = { field: 'firstName', operator: '=', value: 'Steve' };
+
+  it.each([true, false])('moves a group past the last group (between rules: %s)', show => {
+    const onQueryChange = vi.fn();
+    render(
+      <QBforDnD
+        query={{ combinator: 'and', rules: [first, second] }}
+        showCombinatorsBetweenRules={show}
+        onQueryChange={onQueryChange}
+      />
+    );
+    const groups = screen.getAllByTestId(TestID.ruleGroup);
+    const targets = screen.getAllByTestId(TestID.dropAfterGroup);
+    expect(targets).toHaveLength(show ? 1 : 2);
+    expect(groups[2]).toContainElement(targets.at(-1)!);
+    simulateDragDrop(
+      getHandlerId(groups[1], 'drag'),
+      getHandlerId(targets.at(-1)!, 'drop'),
+      getDndBackend()
+    );
+    expect(onQueryChange).toHaveBeenCalledWith({ combinator: 'and', rules: [second, first] });
+  });
+
+  it('moves the last child out of its group without skipping the next sibling', () => {
+    const onQueryChange = vi.fn();
+    render(
+      <QBforDnD
+        query={{ combinator: 'and', rules: [{ ...first, rules: [rule] }, second] }}
+        onQueryChange={onQueryChange}
+      />
+    );
+    simulateDragDrop(
+      getHandlerId(screen.getByTestId(TestID.rule), 'drag'),
+      getHandlerId(screen.getAllByTestId(TestID.dropAfterGroup)[0], 'drop'),
+      getDndBackend()
+    );
+    expect(onQueryChange).toHaveBeenCalledWith({ combinator: 'and', rules: [first, rule, second] });
+  });
+
+  it('keeps independent combinators between siblings and adds a target only at the end', () => {
+    const onQueryChange = vi.fn();
+    const group: RuleGroupTypeIC = { rules: [] };
+    render(
+      <QBforDnDIC
+        query={{ rules: [group, 'and', { rules: [rule] }] }}
+        onQueryChange={onQueryChange}
+      />
+    );
+    simulateDragDrop(
+      getHandlerId(screen.getByTestId(TestID.rule), 'drag'),
+      getHandlerId(screen.getByTestId(TestID.dropAfterGroup), 'drop'),
+      getDndBackendIC()
+    );
+    expect(onQueryChange).toHaveBeenCalledWith({ rules: [group, 'and', group, 'and', rule] });
+  });
+
+  it('honors canDrop with the preceding group and the insertion path', () => {
+    const onQueryChange = vi.fn();
+    const canDrop = vi.fn(() => false);
+    render(
+      <QBforDnD
+        query={{ combinator: 'and', rules: [rule, first] }}
+        canDrop={canDrop}
+        onQueryChange={onQueryChange}
+      />
+    );
+    simulateDragDrop(
+      getHandlerId(screen.getByTestId(TestID.rule), 'drag'),
+      getHandlerId(screen.getByTestId(TestID.dropAfterGroup), 'drop'),
+      getDndBackend()
+    );
+    expect(canDrop).toHaveBeenCalledWith(
+      expect.objectContaining({ hovering: expect.objectContaining({ ...first, path: [2] }) })
+    );
+    expect(onQueryChange).not.toHaveBeenCalled();
+  });
+
+  it('allows a drop below a locked group but not inside it', () => {
+    const onQueryChange = vi.fn();
+    const locked = { ...first, disabled: true, rules: [second] };
+    render(
+      <QBforDnD
+        query={{ combinator: 'and', rules: [rule, locked] }}
+        onQueryChange={onQueryChange}
+      />
+    );
+    const edge = screen.getByTestId(TestID.dropAfterGroup);
+    const groups = screen.getAllByTestId(TestID.ruleGroup);
+    expect(groups[1]).toContainElement(edge);
+    expect(groups[2]).not.toContainElement(edge);
+    simulateDragDrop(
+      getHandlerId(screen.getByTestId(TestID.rule), 'drag'),
+      getHandlerId(edge, 'drop'),
+      getDndBackend()
+    );
+    expect(onQueryChange).toHaveBeenCalledWith({ combinator: 'and', rules: [locked, rule] });
+  });
+
+  it('omits group edges inside a subquery where drag and drop is disabled', () => {
+    render(
+      <QBforDnD
+        fields={[{ name: 'f1', label: 'F1', matchModes: true }]}
+        defaultQuery={{
+          combinator: 'and',
+          rules: [
+            first,
+            {
+              field: 'f1',
+              operator: '=',
+              match: { mode: 'all' },
+              value: { combinator: 'and', rules: [second] },
+            },
+          ],
+        }}
+      />
+    );
+    const groups = screen.getAllByTestId(TestID.ruleGroup);
+    expect(groups).toHaveLength(3);
+    expect(groups[1]).toContainElement(screen.getByTestId(TestID.dropAfterGroup));
+  });
+
+  it('does not rerender a sibling group when editing a rule', async () => {
+    const rendered = vi.fn();
+    const Group = React.memo((props: RuleGroupProps) => {
+      if (props.path.length > 0) rendered();
+      return <RuleGroup {...props} />;
+    });
+    const [Builder] = wrapWithTestBackend(() => (
+      <QueryBuilderDnD
+        dnd={{ ...ReactDnD, ...ReactDnDHTML5Backend }}
+        controlElements={{ ruleGroup: Group }}>
+        <QueryBuilder defaultQuery={{ combinator: 'and', rules: [rule, first] }} />
+      </QueryBuilderDnD>
+    ));
+    render(<Builder />);
+    expect(rendered).toHaveBeenCalled();
+    rendered.mockClear();
+    await user.type(screen.getByDisplayValue('Steve'), 'n');
+    expect(screen.getByDisplayValue('Steven')).toBeInTheDocument();
+    expect(rendered).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    'indicates a copy at the group edge (suppress standard classes: %s)',
+    async suppress => {
+      const onQueryChange = vi.fn();
+      render(
+        <QBforDnD
+          query={{ combinator: 'and', rules: [rule, first] }}
+          suppressStandardClassnames={suppress}
+          controlClassnames={{ dropAfterGroup: 'edge', dndOver: 'over', dndCopy: 'copy' }}
+          onQueryChange={onQueryChange}
+        />
+      );
+      const edge = screen.getByTestId(TestID.dropAfterGroup);
+      await user.keyboard('{Alt>}');
+      const backend = getDndBackend();
+      simulateDragHover(
+        getHandlerId(screen.getByTestId(TestID.rule), 'drag'),
+        getHandlerId(edge, 'drop'),
+        backend
+      );
+      expect(edge).toHaveClass('edge', 'over', 'copy');
+      expect(edge.classList.contains(sc.dndCopy)).toBe(!suppress);
+      act(() => {
+        backend.simulateDrop();
+        backend.simulateEndDrag();
+      });
+      await user.keyboard('{/Alt}');
+      expect(onQueryChange).toHaveBeenCalledWith({
+        combinator: 'and',
+        rules: [rule, first, expect.objectContaining(rule)],
+      });
+    }
+  );
+
+  it('rejects dropping a group at its own edge', () => {
+    const onQueryChange = vi.fn();
+    render(
+      <QBforDnD query={{ combinator: 'and', rules: [first] }} onQueryChange={onQueryChange} />
+    );
+    const edge = screen.getByTestId(TestID.dropAfterGroup);
+    const backend = getDndBackend();
+    simulateDragHover(
+      getHandlerId(screen.getAllByTestId(TestID.ruleGroup)[1], 'drag'),
+      getHandlerId(edge, 'drop'),
+      backend
+    );
+    expect(edge).toHaveClass(sc.dndDropNotAllowed);
+    act(() => {
+      backend.simulateDrop();
+      backend.simulateEndDrag();
+    });
+    expect(onQueryChange).not.toHaveBeenCalled();
+  });
 });
 
 it('handles a dropped rule group on a rule group', () => {

@@ -28,6 +28,7 @@
 /* Hover styles (drop allowed) */
 .dndOver {
   &.rule,
+  &.ruleGroup-dropAfter,
   &.ruleGroup-header:not(.dndGroup .ruleGroup-header) {
     border-bottom-width: var(--#{$rqb-var-prefix}dnd-drop-indicator-width);
     border-bottom-style: var(--#{$rqb-var-prefix}dnd-drop-indicator-style);

@@ -378,6 +378,7 @@ export const standardClassnames = {
   value: 'rule-value',
   removeRule: 'rule-remove',
   betweenRules: 'betweenRules',
+  dropAfterGroup: 'ruleGroup-dropAfter',
   valid: 'queryBuilder-valid',
   invalid: 'queryBuilder-invalid',
   shiftActions: 'shiftActions',
@@ -448,6 +449,7 @@ export const defaultControlClassnames: Classnames = {
   actionElement: '',
   valueSelector: '',
   betweenRules: '',
+  dropAfterGroup: '',
   valid: '',
   invalid: '',
   dndDragging: '',
@@ -484,6 +486,7 @@ export const groupInvalidReasons = {
 export const TestID = {
   rule: 'rule',
   ruleGroup: 'rule-group',
+  dropAfterGroup: 'drop-after-group',
   inlineCombinator: 'inline-combinator',
   addGroup: 'add-group',
   removeGroup: 'remove-group',

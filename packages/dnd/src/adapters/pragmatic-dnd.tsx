@@ -8,15 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type {
-  DndDropTargetType,
-  DraggedItem,
-  DropEffect,
-  Path,
-  RuleGroupTypeAny,
-  RuleType,
-  Schema,
-} from 'react-querybuilder';
+import type { DndDropTargetType, DraggedItem, DropEffect, Path, Schema } from 'react-querybuilder';
 import type {
   AdapterUseInlineCombinatorDnDResult,
   AdapterUseRuleDnDResult,
@@ -32,6 +24,7 @@ import {
   canDropOnInlineCombinator,
   canDropOnRule,
   canDropOnRuleGroup,
+  getInsertionAnchor,
   getDragItem,
   getHoverTargetId,
   getTargetId,
@@ -463,10 +456,11 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
 
           if (!targetType || !targetPath) return;
 
+          // Only rules have distinct insertion points above and below the target.
           const quadrant =
-            targetType === 'ruleGroup'
-              ? ('upper' as const)
-              : getQuadrant(target.element as HTMLElement, location.current.input.clientY);
+            targetType === 'rule'
+              ? getQuadrant(target.element as HTMLElement, location.current.input.clientY)
+              : ('upper' as const);
 
           // Cursor is in the middle zone — no update
           if (!quadrant) return;
@@ -877,21 +871,19 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
 
     const dropId = getDropId('inlineCombinator', params.path, params.schema.qbId);
 
-    // When updateWhileDragging is active, disable inline combinator drop targets
-    const isUpdateWhileDragging = dragPreviewState !== null;
+    // A group edge must stay registered during previews, unlike a combinator.
+    const disableCombinator = dragPreviewState !== null && !params.afterGroup;
 
-    const hoveringItem = (
-      params.rules ?? /* v8 ignore start -- @preserve */ []
-    ) /* v8 ignore stop -- @preserve */[params.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
+    const hoveringItem = getInsertionAnchor(params);
 
-    const paramsRef = useRef(params);
+    const paramsRef = useRef({ ...params, dragPreviewState });
     useEffect(() => {
-      paramsRef.current = params;
+      paramsRef.current = { ...params, dragPreviewState };
     });
 
     useEffect(() => {
       const dropEl = dropNodeRef.current;
-      if (!dropEl || isUpdateWhileDragging) return undefined;
+      if (!dropEl || disableCombinator) return undefined;
 
       return dropTargetForElements({
         element: dropEl,
@@ -901,16 +893,26 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
           __rqbPath: paramsRef.current.path,
           __rqbValidate: (dragging: DraggedItem) => {
             const cp = paramsRef.current;
-            const hItem = (cp.rules ?? [])[cp.path.at(-1)! - 1] as RuleType | RuleGroupTypeAny;
             return canDropOnInlineCombinator({
               dragging,
+              dragPreviewState: cp.dragPreviewState,
               path: cp.path,
               schema: cp.schema,
               canDrop: cp.canDrop,
               groupModeModifierKey: cp.groupModeModifierKey,
-              hoveringItem: hItem,
+              hoveringItem: getInsertionAnchor(cp),
             });
           },
+          __rqbIsVetoed: (dragging: DraggedItem) =>
+            isDropVetoed({
+              dragging,
+              type: 'inlineCombinator',
+              path: paramsRef.current.path,
+              dragPreviewState: paramsRef.current.dragPreviewState,
+              schema: paramsRef.current.schema,
+              canDrop: paramsRef.current.canDrop,
+              hoveringItem: getInsertionAnchor(paramsRef.current),
+            }),
           __rqbGetDropResult: () => {
             const cp = paramsRef.current;
             return buildDropResult({
@@ -926,14 +928,15 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         onDragLeave: () => setIsOver(false),
         onDrop: () => setIsOver(false),
       });
-    }, [isUpdateWhileDragging]);
+    }, [disableCombinator]);
 
     const canDropHere =
-      !isUpdateWhileDragging &&
+      !disableCombinator &&
       isOver &&
       !!activeDragItem &&
       canDropOnInlineCombinator({
         dragging: activeDragItem,
+        dragPreviewState,
         path: params.path,
         schema: params.schema,
         canDrop: params.canDrop,
@@ -941,7 +944,7 @@ export const createPragmaticDndAdapter = (pdndExports: PragmaticDndExports): Dnd
         hoveringItem,
       });
     const validatedIsOver = isOver && canDropHere;
-    const dropNotAllowed = !isUpdateWhileDragging && isOver && !canDropHere;
+    const dropNotAllowed = !disableCombinator && isOver && !canDropHere;
 
     const dropRef: React.RefCallback<HTMLDivElement> = useCallback(
       (node: HTMLDivElement | null) => {

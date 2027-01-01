@@ -146,6 +146,8 @@ export interface Classnames {
    * Classname(s) applied to inline combinator elements.
    */
   betweenRules: Classname;
+  /** Bottom-edge drop target for inserting a sibling after a nested group. */
+  dropAfterGroup?: Classname;
   /**
    * Classname(s) applied to valid rules and groups.
    */

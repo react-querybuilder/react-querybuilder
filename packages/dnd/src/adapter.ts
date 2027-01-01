@@ -51,6 +51,8 @@ export interface DndAdapterRuleGroupDnDParams {
  * Parameters for the adapter's `useInlineCombinatorDnD` hook.
  */
 export interface DndAdapterInlineCombinatorDnDParams {
+  /** Group immediately before this insertion point, for drops on its bottom edge. */
+  afterGroup?: RuleGroupTypeAny;
   path: Path;
   // oxlint-disable-next-line typescript/no-explicit-any
   schema: Schema<any, any>;
