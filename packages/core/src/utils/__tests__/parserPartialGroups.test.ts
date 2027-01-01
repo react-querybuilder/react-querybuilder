@@ -207,7 +207,7 @@ describe('format-specific groups (#1236)', () => {
     const f = [...fields, { name: 'list', label: 'list' }];
     const sub = rule('list');
     const match = { ...sub, match: { mode: 'some' }, value: and(rule('a')) };
-    const cel = 'list.exists(i, i.a == 1 && i.z == 1)';
+    const cel = 'list.exists(i, i.a == 1 && i.z == f(""))';
     expect(parseCEL(cel, { fields: f })).toEqual(and(match));
     expect(parseCEL(`!!${cel}`, { fields: f })).toEqual(and(match));
     expect(parseCEL(`!${cel}`, { fields: f })).toEqual(empty);

@@ -498,7 +498,7 @@ it('handles "in" operator', () => {
     wrapRule({ field: 'f1', operator: 'in', value: 'f2,f3', valueSource: 'field' })
   );
   expectParseCEL(
-    'f1 in {f2: "v2", "f3": "v3"}',
+    'f1 in {"f2": "v2", "f3": "v3"}',
     wrapRule({ field: 'f1', operator: 'in', value: 'f2,f3' })
   );
   expectParseCEL(
@@ -517,7 +517,7 @@ it('outputs lists as arrays', () => {
     wrapRule({ field: 'f1', operator: 'in', value: ['f2', 'f3'], valueSource: 'field' })
   );
   expectParseCEL(
-    parseCEL('f1 in {f2: "v2", "f3": "v3"}', { listsAsArrays: true }),
+    parseCEL('f1 in {"f2": "v2", "f3": "v3"}', { listsAsArrays: true }),
     wrapRule({ field: 'f1', operator: 'in', value: ['f2', 'f3'] })
   );
 });
@@ -584,6 +584,7 @@ it('ignores things', () => {
     'true',
     'f1 in ["Test",f2]',
     'f1 in {["f2"]: "v2", "f3": "v3"}',
+    'f1 in {f2: "v2", "f3": "v3"}',
   ];
 
   for (const pr of expressionsToIgnore) {
@@ -1199,9 +1200,39 @@ describe('subqueries', () => {
     it('transforms complex nested expressions with negated like expressions', () => {
       expectParseCEL(
         'items.exists(item, item.name.contains("test") && !item.description.contains("old"))',
-        { combinator: 'and', rules: [] },
+        wrapRule({
+          field: 'items',
+          operator: '=',
+          match: { mode: 'some' },
+          value: {
+            combinator: 'and',
+            rules: [
+              { field: 'name', operator: 'contains', value: 'test' },
+              { field: 'description', operator: 'doesNotContain', value: 'old' },
+            ],
+          },
+        }),
         { fields: subqueryFields }
       );
+    });
+
+    it('strips the alias from negated chains and subqueries', () => {
+      expect(parseCEL('x.all(i, !i.a.b.startsWith("c"))').rules[0]).toHaveProperty('value', {
+        combinator: 'and',
+        rules: [{ field: 'a.b', operator: 'doesNotBeginWith', value: 'c' }],
+      });
+      expect(parseCEL('x.all(i, !i.y.exists(j, j == 1))').rules[0]).toHaveProperty('value', {
+        combinator: 'and',
+        not: true,
+        rules: [
+          {
+            field: 'y',
+            operator: '=',
+            match: { mode: 'some' },
+            value: { combinator: 'and', rules: [{ field: '', operator: '=', value: 1 }] },
+          },
+        ],
+      });
     });
   });
 });
@@ -1386,5 +1417,153 @@ describe('lists of fields (#1235)', () => {
 
   it('requires the "field" value source', () => {
     expect(parseCEL('a in [b, c]', { fields }).rules).toEqual([]);
+  });
+});
+
+describe('empty lists and argument lists (#1275)', () => {
+  it.each([
+    ['b in []', 'in'],
+    ['!(b in [])', 'notIn'],
+  ])('round-trips %s', (cel, operator) => {
+    const query = parseCEL(cel);
+    expect(query.rules).toEqual([{ field: 'b', operator, value: '' }]);
+    expect(formatQuery(query, 'cel')).toBe(cel);
+    expect(parseCEL(cel, { listsAsArrays: true }).rules).toEqual([
+      { field: 'b', operator, value: [] },
+    ]);
+  });
+
+  it.each(['x.size() >= 1', 'a == f()', 'a == .f()', 'x.size()'])('only ignores %s', cel => {
+    expect(parseCEL(`${cel} && b == 1`).rules).toEqual([{ field: 'b', operator: '=', value: 1 }]);
+  });
+});
+
+describe('negated custom expressions (#1273)', () => {
+  it.each(['custom', 'doesNotCustom'])('negates handler results with "%s"', operator => {
+    const rule = { field: 'b', operator, value: 'x' };
+    const options: ParseCELOptionsStandard = { customExpressionHandler: () => ({ ...rule }) };
+    const negated = { combinator: 'and', rules: [rule], not: true };
+
+    for (const cel of ['!b.matches("x")', '!(b.matches("x"))']) {
+      expect(parseCEL(cel, options)).toEqual(negated);
+    }
+    expect(parseCEL('!(((b.matches("x"))))', options)).toEqual({
+      combinator: 'and',
+      rules: [{ combinator: 'and', rules: [rule] }],
+      not: true,
+    });
+    expect(parseCEL('!(b.custom("x"))', options)).toEqual({
+      combinator: 'and',
+      rules: [{ combinator: 'and', rules: [rule] }],
+      not: true,
+    });
+    expect(parseCEL('!!b.matches("x")', options).rules).toEqual([rule]);
+    expect(
+      parseCEL('!b.matches("x")', {
+        customExpressionHandler: () => ({ ...rule }),
+        independentCombinators: true,
+      })
+    ).toEqual({ rules: [rule], not: true });
+  });
+});
+
+describe('map keys (#1261)', () => {
+  const fields = ['a', 'b', 'c'].map(name => ({ name, label: name }));
+  const options: ParseCELOptionsStandard = {
+    fields,
+    getValueSources: () => ['value', 'field'],
+    listsAsArrays: true,
+  };
+
+  it('imports identifier keys as fields', () => {
+    expect(parseCEL('a in {b: 1, c: 2}', options).rules).toEqual([
+      { field: 'a', operator: 'in', value: ['b', 'c'], valueSource: 'field' },
+    ]);
+  });
+
+  it.each(['a in {d: 1}', 'a in {b: 1, "c": 2}', 'a in {f(): 1}'])('ignores %s', cel => {
+    expect(parseCEL(cel, options).rules).toEqual([]);
+  });
+
+  it('imports non-finite keys like list items', () => {
+    expect(parseCEL('a in {double("NaN"): 1}', options).rules).toEqual([
+      { field: 'a', operator: 'in', value: [Number.NaN] },
+    ]);
+  });
+
+  it('requires the "field" value source', () => {
+    expect(parseCEL('a in {b: 1}', { fields }).rules).toEqual([]);
+  });
+});
+
+describe('subquery aliases (#1260)', () => {
+  const value = (cel: string) => (parseCEL(cel).rules[0] as DefaultRuleType | undefined)?.value;
+  const leaf = { field: 'a', operator: 'in', value: 'b', valueSource: 'field' };
+
+  it.each(['x.all(i, i.a in [i.b])', 'x.all(i, i.a in {i.b: 1})'])('strips it in %s', cel => {
+    expect(value(cel)).toEqual({ combinator: 'and', rules: [leaf] });
+  });
+
+  it.each([
+    'i.y.exists(j, j.c == i.b)',
+    'i.y.exists(j, i.b == j.c)',
+    'i.y.exists(j, !i.b.contains("c"))',
+    'i.y.exists(j, j.c in [i])',
+    'i["a"] == 1',
+    '!i["a"].contains("q")',
+  ])('ignores %s', condition => {
+    expect(parseCEL(`x.all(i, ${condition})`).rules).toEqual([]);
+    expect(parseCEL(`!x.all(i, ${condition})`).rules).toEqual([]);
+  });
+
+  it('allows shadowed aliases and properties named like outer aliases', () => {
+    for (const cel of ['x.all(i, i.y.all(i, i.a == 1))', 'x.all(i, i.y.all(j, j.i == 1))']) {
+      expect(parseCEL(cel).rules).toHaveLength(1);
+    }
+  });
+
+  it('strips it from expression operands', () => {
+    const operands: unknown[] = [];
+    parseCEL('x.all(i, i.a == f(i.b + 1))', {
+      getExpression: node => {
+        operands.push(node);
+        return null;
+      },
+    });
+    expect(JSON.stringify(operands)).not.toContain('"value":"i"');
+  });
+});
+
+describe('subquery fields (#1260)', () => {
+  const fields = [{ name: 'x', label: 'x' }];
+  const inner = (field: string, mode: string, value: unknown) => ({
+    field,
+    operator: '=',
+    match: { mode },
+    value: { combinator: 'and', rules: [value] },
+  });
+  const leaf = { field: 'a', operator: 'in', value: '1' };
+
+  it('does not validate inner fields', () => {
+    expect(parseCEL('x.all(i, i.a in [1])', { fields }).rules).toEqual([inner('x', 'all', leaf)]);
+    expect(parseCEL('!x.exists(i, i.y.all(j, j.a in [1]))', { fields }).rules).toEqual([
+      inner('x', 'some', inner('y', 'all', leaf)),
+    ]);
+  });
+
+  it('still validates outer fields, including after a subquery', () => {
+    expect(parseCEL('z.all(i, i.a in [1])', { fields }).rules).toEqual([]);
+    expect(parseCEL('x.all(i, i.a in [1]) && a == 1', { fields }).rules).toEqual([
+      inner('x', 'all', leaf),
+    ]);
+  });
+
+  it('ignores top-level field operators for inner "matches"', () => {
+    const regexFields = [...fields, { name: 'a', label: 'a', operators: [{ name: 'matches' }] }];
+    const cel = 'x.all(i, i.a.matches("b"))';
+    expect(parseCEL(cel, { fields: regexFields as FullField[] }).rules).toEqual([]);
+    expect(parseCEL(cel, { fields, parseRegex: true }).rules).toEqual([
+      inner('x', 'all', { field: 'a', operator: 'matches', value: 'b' }),
+    ]);
   });
 });

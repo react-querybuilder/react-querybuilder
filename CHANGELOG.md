@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1260] `parseCEL` no longer validates fields within subqueries against the top-level `fields`. `matches` within a subquery is only imported if `parseRegex` is `true`. Negated method calls on the alias's properties, like `!i.name.contains("x")`, are no longer imported with a leading `.` in the field name. Aliases are also removed within lists, maps, and function arguments. Subquery rules referring to an outer alias, or using bracket notation on the current alias, are ignored.
+- [#1261] `parseCEL` imports identifier keys of maps used with `in` as fields (`valueSource: 'field'`), subject to validation, instead of as literal strings. Maps with both literal and identifier keys are ignored.
+- [#1273] `parseCEL` no longer drops the negation of expressions handled by `customExpressionHandler`, including handler results with operators beginning with `doesNot`.
+- [#1275] `parseCEL` parses empty lists, like `b in []`, and calls without arguments, like `x.size()`, instead of rejecting the entire string.
 - [#1267] Import parsers no longer change the meaning of ranges with reversed bounds. Bounds are only combined into "between" or "notBetween" rules if both are non-`null`, non-empty, of the same type, and in order (numeric strings both as text and as numbers). Otherwise they're imported as two rules, or ignored if they come from a native range (like SQL's `BETWEEN`) and either operator is disallowed. This affects `parseMongoDB`, `parseSQL`, `parseSpEL` (which used to swap them), `parseJSONata`, `parseJsonLogic`, `parseCypher`/`parseGQL`, and `parseGremlin`.
 - [#1271] The custom operators example for `parseMongoDB` uses the correct form. Custom `$gte`, `$lte`, `$lt`, and `$gt` handlers are no longer bypassed when both bounds of a range are present.
 - [#1295] `parseMongoDB` no longer keeps half of a `$gte`/`$lte` range when either operator is disallowed.
@@ -2994,6 +2998,10 @@ _TL;DR: These are probably not breaking changes._
 [#1246]: https://github.com/react-querybuilder/react-querybuilder/issues/1246
 [#1253]: https://github.com/react-querybuilder/react-querybuilder/issues/1253
 [#1254]: https://github.com/react-querybuilder/react-querybuilder/issues/1254
+[#1260]: https://github.com/react-querybuilder/react-querybuilder/issues/1260
+[#1261]: https://github.com/react-querybuilder/react-querybuilder/issues/1261
+[#1273]: https://github.com/react-querybuilder/react-querybuilder/issues/1273
+[#1275]: https://github.com/react-querybuilder/react-querybuilder/issues/1275
 [#1255]: https://github.com/react-querybuilder/react-querybuilder/issues/1255
 [#1256]: https://github.com/react-querybuilder/react-querybuilder/issues/1256
 [#1257]: https://github.com/react-querybuilder/react-querybuilder/issues/1257

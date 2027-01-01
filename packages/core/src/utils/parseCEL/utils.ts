@@ -441,6 +441,16 @@ const isPrimitiveArrayUsage = (expr: CELExpression, alias: string | null): boole
   return false;
 };
 
+/** `!alias.a.b` → `!a.b`; `!` binds to the first identifier in a chain */
+const stripNegatedAlias = (expr: CELExpression, alias: string): CELExpression => {
+  if (!isCELMember(expr) || !expr.left || !expr.right || expr.list) return expr;
+  if (isCELNegatedIdentifier(expr.left) && expr.left.value.value === alias) {
+    return { type: 'Negation', negations: expr.left.negations, value: expr.right } as CELNegation;
+  }
+  const left = stripNegatedAlias(expr.left, alias);
+  return left === expr.left ? expr : ({ ...expr, left } as CELMember);
+};
+
 const transformAliasInExpressionInternal = (
   expr: CELExpression,
   alias: string | null,
@@ -503,6 +513,12 @@ const transformAliasInExpressionInternal = (
     } as CELMember;
   }
 
+  // Negated method calls like "!alias.prop.contains('test')"
+  if (isCELMember(expr) && expr.left && expr.list) {
+    const left = stripNegatedAlias(expr.left, alias);
+    if (left !== expr.left) return { ...expr, left } as CELMember;
+  }
+
   // If it's a member chain like "alias.prop1.prop2", transform to "prop1.prop2"
   if (isCELMember(expr) && expr.left && expr.right) {
     const transformedLeft = transformAliasInExpressionInternal(expr.left, alias, isPrimitive);
@@ -519,6 +535,30 @@ const transformAliasInExpressionInternal = (
   }
 
   // For other expression types, recursively transform child expressions
+  const transform = (e: CELExpression) => transformAliasInExpressionInternal(e, alias, isPrimitive);
+  if (isCELList(expr)) {
+    return {
+      ...expr,
+      value: { ...expr.value, value: expr.value.value.map(v => transform(v)) },
+    } as CELList;
+  }
+  if (isCELMap(expr)) {
+    const inits = expr.value.value.map(v => ({
+      ...v,
+      left: transform(v.left),
+      right: transform(v.right),
+    }));
+    return { ...expr, value: { ...expr.value, value: inits } } as CELMap;
+  }
+  if (isCELFunctionCall(expr)) {
+    const args = { ...expr.args, value: expr.args.value.map(v => transform(v)) };
+    return { ...expr, args } as CELFunctionCall;
+  }
+  if (isCELMathOperation(expr)) {
+    const { left, right } = expr as CELAddition;
+    return { ...expr, left: transform(left), right: transform(right) } as CELAddition;
+  }
+
   if (isCELRelation(expr)) {
     return {
       type: 'Relation',
@@ -560,6 +600,31 @@ const transformAliasInExpressionInternal = (
   }
 
   return expr;
+};
+
+/**
+ * Whether `node` references an enclosing subquery's alias, or accesses `alias` with brackets.
+ * Neither can be represented as a field name.
+ */
+export const hasUnsupportedAliasReference = (
+  node: unknown,
+  outerAliases: string[],
+  alias: string | null,
+  bracketed = false
+): boolean => {
+  if (typeof node !== 'object' || node === null) return false;
+  const expr = node as CELExpression;
+  if (isCELIdentifier(expr)) {
+    return outerAliases.includes(expr.value) || (bracketed && expr.value === alias);
+  }
+  const inBrackets = bracketed || expr.type === 'DynamicPropertyAccessor';
+  return Object.entries(node).some(
+    ([key, child]) =>
+      // Property and function names aren't references
+      !(key === 'right' && expr.type === 'Member') &&
+      key !== 'name' &&
+      hasUnsupportedAliasReference(child, outerAliases, alias, inBrackets)
+  );
 };
 
 export const transformAliasInExpression = (

@@ -442,7 +442,13 @@ Output (`RuleGroupType`):
 }
 ```
 
+If a `!` outside of the expression passed to the handler negates it, as in `!(x.isValid())`, or `!x.matches("y")` when [regular expressions](#regular-expressions) aren't enabled, the result is wrapped in a group with `not: true`. A `!` within the expression passed to the handler is left for the handler to process.
+
 To assist with processing the AST fragments, all types, type guard functions, and other utilities used internally by `parseCEL` are exported.
+
+### Subqueries
+
+`all` and `exists` are imported as rules with a [match mode](../components/querybuilder#getmatchmodes). Only the outer field is checked against `fields`, since field names within the subquery are relative to it. Rules which refer to the variable of an outer `all` or `exists`, or access the current variable with brackets, are ignored. Also for the same reason, `matches` within a subquery is only imported if [`parseRegex`](#regular-expressions) is `true`; otherwise it's passed to `customExpressionHandler`.
 
 ### Expressions
 

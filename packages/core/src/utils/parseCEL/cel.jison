@@ -212,6 +212,7 @@ member
   | unary ->  $1
   | member DOT ident -> { type: 'Member', left: $1, right: $3 }
   | member DOT ident '(' expr_list ')' -> { type: 'Member', left: $1, right: $3, list: $5 }
+  | member DOT ident '(' ')' -> { type: 'Member', left: $1, right: $3, list: { type: 'ExpressionList', value: [] } }
   | member '[' expr ']' -> { type: 'DynamicPropertyAccessor', left: $1, right: $3 }
   | member '{' field_inits trailing_comma '}' -> { type: 'MessageInit', left: $1, list: $3, trailingComma: $4 }
   ;
@@ -224,6 +225,8 @@ primary
   | DOT ident -> { type: 'Property', value: $2 }
   | ident '(' expr_list trailing_comma ')' -> { type: 'FunctionCall', name: $1, args: $3, trailingComma: $4 }
   | DOT ident '(' expr_list trailing_comma ')' -> { type: 'Property', value: $2, args: $4, trailingComma: $5 }
+  | ident '(' ')' -> { type: 'FunctionCall', name: $1, args: { type: 'ExpressionList', value: [] }, trailingComma: false }
+  | DOT ident '(' ')' -> { type: 'Property', value: $2, args: { type: 'ExpressionList', value: [] }, trailingComma: false }
   | '(' expr ')' -> { type: 'ExpressionGroup', value: $2 }
   | list -> $1
   | map -> $1
@@ -231,6 +234,7 @@ primary
   ;
 list
   : '[' expr_list trailing_comma ']' -> { type: 'List', value: $2, trailingComma: $3 }
+  | '[' ']' -> { type: 'List', value: { type: 'ExpressionList', value: [] }, trailingComma: false }
   ;
 map
   : '{' map_inits trailing_comma '}' -> { type: 'Map', value: $2, trailingComma: $3 }
