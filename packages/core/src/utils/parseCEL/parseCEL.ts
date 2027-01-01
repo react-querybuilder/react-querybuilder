@@ -37,9 +37,7 @@ import { CELParser } from './celParser';
 import type {
   CELExpression,
   CELExpressionOperand,
-  CELIdentifier,
   CELLikeExpression,
-  CELLiteral,
   ParseCELExpressionContext,
   ParsedCEL,
 } from './types';
@@ -52,6 +50,7 @@ import {
   foldCELNonFinite,
   getCELIdentifierFromChain,
   getCELIdentifierFromNegatedChain,
+  hasUnsupportedAliasReference,
   isCELBooleanLiteral,
   isCELConditionalAnd,
   isCELConditionalOr,
@@ -163,11 +162,15 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
   const ic = !!independentCombinators;
   const fieldsFlat = getFieldsArray(fields);
 
+  // Subquery fields are relative to the matched field, so `fields` doesn't apply
+  let subqueryDepth = 0;
+
   const fieldIsValid = (
     fieldName: string,
     operator: DefaultOperatorName,
     subordinateFieldName?: string
   ) =>
+    subqueryDepth > 0 ||
     fieldIsValidUtil({
       fieldName,
       fieldsFlat,
@@ -182,10 +185,19 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
   };
 
   const exprCtx: ParseCELExpressionContext = {
-    fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
+    fieldExists: fieldName =>
+      subqueryDepth > 0 || fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
 
   const { members, whole } = createOmissionTracker();
+
+  // Handlers don't see an enclosing `!`, so their results must be negated here
+  const handled = new WeakSet<object>();
+  const handleCustom = (expr: CELExpression) => {
+    const result = customExpressionHandler?.(expr) ?? null;
+    if (result) handled.add(result);
+    return result as DefaultRuleType | DefaultRuleGroupTypeAny | null;
+  };
 
   const unwrapGroups = (expr: CELExpression): CELExpression =>
     isCELExpressionGroup(expr) ? unwrapGroups(expr.value) : expr;
@@ -256,7 +268,11 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
                 });
       const negatedExpr = negate ? whole(processNegated) : processNegated();
       if (negatedExpr) {
-        if (
+        if (negate && handled.has(negatedExpr)) {
+          return ic
+            ? ({ rules: [negatedExpr], not: true } as DefaultRuleGroupTypeIC)
+            : ({ combinator: 'and', rules: [negatedExpr], not: true } as DefaultRuleGroupType);
+        } else if (
           isCELNegatedLikeExpression(expr) ||
           (isCELNegation(expr) &&
             isCELExpressionGroup(expr.value) &&
@@ -342,10 +358,9 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       const func = expr.right.value;
       if (func === 'matches') {
         const valueObj = expr.list.value[0];
-        if (!shouldParseRegex(options, field)) {
-          return customExpressionHandler
-            ? (customExpressionHandler(expr) as DefaultRuleType | DefaultRuleGroupTypeAny | null)
-            : null;
+        const regexOptions = subqueryDepth > 0 ? { parseRegex: options.parseRegex } : options;
+        if (!shouldParseRegex(regexOptions, field)) {
+          return handleCustom(expr);
         }
         const operator = forwardedNegation ? 'doesNotMatch' : 'matches';
         if (!isCELStringLiteral(valueObj)) {
@@ -382,8 +397,7 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
 
         // Parse the condition expression recursively
         // Replace alias references in the condition with appropriate field paths
-        const transformedCondition = transformAliasInExpression(condition, alias);
-        const subqueryValue = processCELExpression(transformedCondition);
+        const subqueryValue = processSubquery(condition, alias);
 
         if (subqueryValue && fieldIsValid(field, '=')) {
           // Wrap single rules in a rule group
@@ -410,11 +424,10 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
         : /* v8 ignore next -- @preserve */ null;
 
       // For negated subqueries, we want to create a NOT rule group with the subquery inside
-      const transformedCondition = transformAliasInExpression(conditionExpr, alias);
       // An even number of negations cancels out
       const negations = getCELIdentifierFromNegatedChain(expr.left).match(/^!+/)![0].length;
       const negate = negations % 2 === 1;
-      const processCondition = () => processCELExpression(transformedCondition);
+      const processCondition = () => processSubquery(conditionExpr, alias);
       const subqueryValue = negate ? whole(processCondition) : processCondition();
 
       // v8 ignore else
@@ -570,28 +583,20 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       }
       if (value === null && (operator === '=' || operator === '!=')) {
         operator = operator === '=' ? 'null' : 'notNull';
-      } else if ((operator === 'in' || operator === 'notIn') && isCELList(right)) {
-        if (right.value.value.every(v => isCELLiteral(v))) {
-          value = right.value.value.map(v => evalCELLiteralValue(v));
-        } else {
-          if (right.value.value.every(v => isCELIdentifierOrChain(v))) {
-            valueSource = 'field';
-            fieldList = right.value.value.map(id => getCELIdentifierFromChain(id));
-            value = fieldList;
-          }
-        }
-        if (value && !listsAsArrays) {
-          value = joinWith(
-            value.map((v: string | boolean | number) => `${v}`),
-            ','
-          );
-        }
-      } else if ((operator === 'in' || operator === 'notIn') && isCELMap(right)) {
-        const keys = right.value.value.map(v => v.left);
-        if (keys.every(k => isCELLiteral(k) || isCELIdentifierOrChain(k))) {
-          value = (keys as (CELLiteral | CELIdentifier)[]).map(k =>
-            isCELLiteral(k) ? evalCELLiteralValue(k) : getCELIdentifierFromChain(k)
-          );
+      } else if (
+        (operator === 'in' || operator === 'notIn') &&
+        (isCELList(right) || isCELMap(right))
+      ) {
+        // `in` tests a map's keys
+        const items = isCELList(right)
+          ? right.value.value
+          : right.value.value.map(v => foldCELNonFinite(v.left));
+        if (items.every(v => isCELLiteral(v))) {
+          value = items.map(v => evalCELLiteralValue(v));
+        } else if (items.every(v => isCELIdentifierOrChain(v))) {
+          valueSource = 'field';
+          fieldList = items.map(id => getCELIdentifierFromChain(id));
+          value = fieldList;
         }
         if (value && !listsAsArrays) {
           value = joinWith(
@@ -609,9 +614,22 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
         return valueSource ? { field, operator, value, valueSource } : { field, operator, value };
       }
     } else if (customExpressionHandler) {
-      return customExpressionHandler(expr) as DefaultRuleType | DefaultRuleGroupTypeAny | null;
+      return handleCustom(expr);
     }
     return null;
+  };
+
+  const aliases: string[] = [];
+  const processSubquery = (condition: CELExpression, alias: string | null) => {
+    const outerAliases = aliases.filter(a => a !== alias);
+    if (hasUnsupportedAliasReference(condition, outerAliases, alias)) return null;
+    subqueryDepth++;
+    /* v8 ignore next -- @preserve */
+    aliases.push(alias ?? '');
+    const result = processCELExpression(transformAliasInExpression(condition, alias));
+    aliases.pop();
+    subqueryDepth--;
+    return result;
   };
 
   const prepare = options.generateIDs ? prepareRuleGroup : <T>(g: T) => g;
