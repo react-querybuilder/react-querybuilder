@@ -18,6 +18,7 @@ import type {
   JSONataNot,
   JSONataNotEqual,
   JSONataNull,
+  JSONataNegative,
   JSONataNumber,
   JSONataOr,
   JSONataPath,
@@ -61,6 +62,11 @@ export const isJSONataBlock = (expr: Any): expr is JSONataBlock =>
 // Values
 export const isJSONataString = (expr: Any): expr is JSONataString =>
   isJSONataExprNode(expr) && expr.type === 'string' && typeof expr.value === 'string';
+export const isJSONataNegative = (expr: Any): expr is JSONataNegative =>
+  isJSONataExprNode(expr) &&
+  expr.type === 'unary' &&
+  (expr.value as unknown) === '-' &&
+  Object.keys(expr).every(k => ['type', 'value', 'position', 'expression'].includes(k));
 export const isJSONataNumber = (expr: Any): expr is JSONataNumber =>
   isJSONataExprNode(expr) &&
   expr.type === 'number' &&

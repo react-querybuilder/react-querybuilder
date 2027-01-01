@@ -300,6 +300,42 @@ describe('format-specific groups (#1236)', () => {
       expect(parseCEL('a == 1 || 1e20 != 1e20')).toEqual(or);
       expect(parseSQL('a = 1 and 0x1 = 1').rules).toEqual([rule('a')]);
       expect(parseSQL('a = 1 or 0x1 = 1')).toEqual(empty);
+      // Signed
+      for (const f of ['-1 != -1', '+1 != +1', '- -1 != 1', '-0 != 0', '-0x1 != -1', '-1 = 1']) {
+        expect(parseSQL(`a = 1 or ${f}`)).toEqual(or);
+      }
+      // Not a sign
+      expect(parseSQL('a = 1 or ~1 != ~1')).toEqual(empty);
+    });
+
+    it('evaluates signed and parenthesized numbers', () => {
+      const or = { combinator: 'or', rules: [rule('a')] };
+      for (const f of ['(1) != (1)', '((-1)) != -1', '-(1) != -1', '+(1) = 0', '(0x1) != 0x1']) {
+        expect(parseSQL(`a = 1 or ${f}`)).toEqual(or);
+      }
+      expect(parseCEL('a == 1 || (1) != ((1))')).toEqual(or);
+      expect(parseCEL('a == 1 || (-1) != -1')).toEqual(or);
+      expect(parseJSONata('a = 1 or (1) != ((1))')).toEqual(or);
+      expect(parseJSONata('a = 1 or (-1) != -1')).toEqual(or);
+      expect(parseJSONata('a = 1 or -(1) != -1')).toEqual(or);
+      expect(parseJSONata('- (- (1)) = 1')).toEqual(empty);
+      expect(parseJSONata('a = 1 or -(b) = 1')).toEqual(empty);
+      expect(parseSpEL('a == 1 or (1) != (1)')).toEqual(or);
+      expect(parseSpEL('a == 1 or +1 != +1')).toEqual(or);
+      expect(parseSpEL('a == +1')).toEqual({ combinator: 'and', rules: [rule('a')] });
+
+      // Match-all
+      const matchNone = { combinator: 'and', not: true, rules: [empty] };
+      for (const f of ['+1 = 1', '- -1 = +1', '-(-1) = (1)']) {
+        expect(parseSQL(`not (${f})`)).toEqual(matchNone);
+        expect(parseSQL(f)).toEqual(empty);
+      }
+      expect(parseCEL('(1) == 1')).toEqual(empty);
+      expect(parseJSONata('(1) = 1')).toEqual(empty);
+      expect(parseSpEL('+1 == (1)')).toEqual(empty);
+      // Not one
+      expect(parseSQL('a = 1 or -1 = 1')).toEqual(or);
+      expect(parseSQL('a = 1 and (1, 2) = 1').rules).toEqual([rule('a')]);
     });
 
     it('SQL: skips `false` in "xor"', () => {

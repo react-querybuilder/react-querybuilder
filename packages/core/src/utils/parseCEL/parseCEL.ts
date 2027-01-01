@@ -187,6 +187,9 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
 
   const { members, whole } = createOmissionTracker();
 
+  const unwrapGroups = (expr: CELExpression): CELExpression =>
+    isCELExpressionGroup(expr) ? unwrapGroups(expr.value) : expr;
+
   /** Evaluates `false`, `1 == 0`, etc., w/ or w/o parentheses and `!` */
   const getConstant = (expr: CELExpression | CELExpression[]): boolean | undefined => {
     // Arrays are "and" sequences
@@ -206,8 +209,11 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
     }
     // Literals are passed to `customExpressionHandler`
     if (isCELBooleanLiteral(expr)) return customExpressionHandler ? undefined : expr.value;
-    return isCELRelation(expr) && isCELNumericLiteral(expr.left) && isCELNumericLiteral(expr.right)
-      ? evalNumberComparison(celNormalizeOperator(expr.operator), expr.left.value, expr.right.value)
+    if (!isCELRelation(expr)) return undefined;
+    const left = unwrapGroups(expr.left);
+    const right = unwrapGroups(expr.right);
+    return isCELNumericLiteral(left) && isCELNumericLiteral(right)
+      ? evalNumberComparison(celNormalizeOperator(expr.operator), left.value, right.value)
       : undefined;
   };
 
@@ -440,7 +446,9 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       // `1 == 1`
       if (
         expr.operator === '==' &&
-        [expr.left, expr.right].every(e => isCELIntegerLiteral(e) && e.value === 1)
+        [expr.left, expr.right]
+          .map(e => unwrapGroups(e))
+          .every(e => isCELIntegerLiteral(e) && e.value === 1)
       ) {
         return forwardedNegation ? negateGroup(emptyGroup(ic)) : emptyGroup(ic);
       }

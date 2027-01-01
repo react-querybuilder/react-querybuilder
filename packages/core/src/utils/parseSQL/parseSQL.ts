@@ -114,8 +114,24 @@ const normalizeParameterPlaceholders = (
   return out;
 };
 
-const isOne = (expr: SQLExpression | SQLExpressionOperand) =>
-  expr.type === 'Number' && isOneLiteral(expr.value);
+/** Number literal and its sign, w/ or w/o parentheses and unary `+`/`-` */
+const getNumberLiteral = (
+  expr: SQLExpression | SQLExpressionOperand
+): { text: string; negative: boolean } | undefined => {
+  if (expr.type === 'Number') return { text: expr.value, negative: false };
+  if (expr.type === 'SimpleExprParentheses') {
+    const [inner, ...rest] = expr.value.value;
+    return rest.length === 0 ? getNumberLiteral(inner) : undefined;
+  }
+  if (expr.type !== 'Prefix' || (expr.prefix !== '+' && expr.prefix !== '-')) return undefined;
+  const literal = getNumberLiteral(expr.value);
+  return literal && { ...literal, negative: literal.negative !== (expr.prefix === '-') };
+};
+
+const isOne = (expr: SQLExpression | SQLExpressionOperand) => {
+  const literal = getNumberLiteral(expr);
+  return !!literal && !literal.negative && isOneLiteral(literal.text);
+};
 
 // `1 = 1`, w/ or w/o parentheses
 const isMatchAll = (expr: SQLExpression): boolean =>
@@ -125,6 +141,15 @@ const isMatchAll = (expr: SQLExpression): boolean =>
       expr.operator === '=' &&
       isOne(expr.left) &&
       isOne(expr.right);
+
+/** Canonical form of a number literal (see {@link getNumberLiteral}) */
+const getNumber = (expr: SQLExpression): string | undefined => {
+  const literal = getNumberLiteral(expr);
+  if (!literal) return undefined;
+  const n = canonicalNumber(literal.text);
+  // `NUMERIC` tokens are never signed; `-` lexes first
+  return literal.negative && n !== '0' ? `-${n}` : n;
+};
 
 /** Evaluates `false`, `1 = 0`, etc., w/ or w/o parentheses and `NOT` */
 const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefined => {
@@ -146,14 +171,13 @@ const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefin
       return negateConstant(getConstant(expr.value));
     case 'SimpleExprParentheses':
       return expr.value.value.length === 1 ? getConstant(expr.value.value[0]) : undefined;
-    case 'ComparisonBooleanPrimary':
-      return expr.left.type === 'Number' && expr.right.type === 'Number'
-        ? evalNumberComparison(
-            normalizeOperator(expr.operator),
-            canonicalNumber(expr.left.value),
-            canonicalNumber(expr.right.value)
-          )
-        : undefined;
+    case 'ComparisonBooleanPrimary': {
+      const left = getNumber(expr.left);
+      const right = getNumber(expr.right);
+      return left === undefined || right === undefined
+        ? undefined
+        : evalNumberComparison(normalizeOperator(expr.operator), left, right);
+    }
     default:
       return undefined;
   }

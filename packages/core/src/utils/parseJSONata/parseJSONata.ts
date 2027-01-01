@@ -48,6 +48,7 @@ import {
   isJSONataIdentifier,
   isJSONataIdentifierList,
   isJSONataIn,
+  isJSONataNegative,
   isJSONataNot,
   isJSONataNumber,
   isJSONataOr,
@@ -59,6 +60,20 @@ import {
   normalizeOperator,
   restoreJSONataBigInts,
 } from './utils';
+
+/** Removes parentheses, and applies unary `-` to numbers (`jsonata` only folds `-1`) */
+const unwrapNumber = (expr: JSONataExprNode): JSONataExprNode => {
+  if (isJSONataBlock(expr) && expr.expressions.length === 1 && isPlainNode(expr)) {
+    return unwrapNumber(expr.expressions[0]);
+  }
+  if (isJSONataNegative(expr)) {
+    const n = unwrapNumber(expr.expression);
+    if (isJSONataNumber(n) && isPlainNode(n)) {
+      return { ...n, value: -n.value };
+    }
+  }
+  return expr;
+};
 
 /** Evaluates `false`, `1 = 0`, etc., w/ or w/o parentheses and `$not()` */
 const getConstant = (expr: JSONataExprNode | JSONataExprNode[]): boolean | undefined => {
@@ -78,12 +93,11 @@ const getConstant = (expr: JSONataExprNode | JSONataExprNode[]): boolean | undef
   }
   if (isJSONataNot(expr)) return negateConstant(getConstant(expr.arguments[0]));
   if (isJSONataBoolean(expr)) return isPlainNode(expr) ? expr.value : undefined;
-  return isJSONataComparison(expr) &&
-    isJSONataNumber(expr.lhs) &&
-    isPlainNode(expr.lhs) &&
-    isJSONataNumber(expr.rhs) &&
-    isPlainNode(expr.rhs)
-    ? evalNumberComparison(normalizeOperator(expr.value), expr.lhs.value, expr.rhs.value)
+  if (!isJSONataComparison(expr)) return undefined;
+  const lhs = unwrapNumber(expr.lhs);
+  const rhs = unwrapNumber(expr.rhs);
+  return isJSONataNumber(lhs) && isPlainNode(lhs) && isJSONataNumber(rhs) && isPlainNode(rhs)
+    ? evalNumberComparison(normalizeOperator(expr.value), lhs.value, rhs.value)
     : undefined;
 };
 
@@ -400,7 +414,9 @@ function parseJSONata(
       // `1 = 1`
       if (
         expr.value === '=' &&
-        [expr.lhs, expr.rhs].every(e => isJSONataNumber(e) && isPlainNode(e) && e.value === 1)
+        [expr.lhs, expr.rhs]
+          .map(e => unwrapNumber(e))
+          .every(e => isJSONataNumber(e) && isPlainNode(e) && e.value === 1)
       ) {
         return emptyGroup(ic);
       }
