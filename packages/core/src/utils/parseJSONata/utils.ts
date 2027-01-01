@@ -206,7 +206,7 @@ const jsonataArithmeticOperators = new Set(['+', '-', '*', '/', '%']);
 export const isJSONataExpressionOperand = (expr: Any): expr is JSONataExprNode => {
   if (!isJSONataExprNode(expr)) return false;
   // Unwrap parenthesized single-expression blocks (e.g. `(cost * 2)`)
-  if (isJSONataBlock(expr) && expr.expressions.length === 1)
+  if (isJSONataBlock(expr) && expr.expressions.length === 1 && isPlainNode(expr))
     return isJSONataExpressionOperand(expr.expressions[0]);
   if (isJSONataBinaryNode(expr) && jsonataArithmeticOperators.has(expr.value)) return true;
   return (
@@ -223,7 +223,8 @@ export const isJSONataExpressionOperand = (expr: Any): expr is JSONataExprNode =
 const plainNodeKeys = new Set(['type', 'value', 'position', 'expressions', 'lhs', 'rhs']);
 
 /** Node has no predicate, grouping, or other modifiers */
-const isPlainNode = (expr: Any): boolean => Object.keys(expr).every(k => plainNodeKeys.has(k));
+export const isPlainNode = (expr: Any): boolean =>
+  Object.keys(expr).every(k => plainNodeKeys.has(k));
 
 /** `(1/0)` etc. (as emitted by `formatQuery`) → non-finite number node; else unchanged */
 export const foldJSONataNonFinite = (expr: Any): Any => {

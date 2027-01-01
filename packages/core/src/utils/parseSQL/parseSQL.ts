@@ -17,6 +17,7 @@ import {
   emptyGroup,
   fieldIsValidUtil,
   getFieldsArray,
+  isOneLiteral,
   negateGroup,
   shouldParseRegex,
 } from '../parserUtils';
@@ -109,7 +110,7 @@ const normalizeParameterPlaceholders = (
 };
 
 const isOne = (expr: SQLExpression | SQLExpressionOperand) =>
-  expr.type === 'Number' && Number(expr.value) === 1;
+  expr.type === 'Number' && isOneLiteral(expr.value);
 
 // `1 = 1`, w/ or w/o parentheses
 const isMatchAll = (expr: SQLExpression): boolean =>
@@ -365,27 +366,22 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         }
         const andXorOrList = generateMixedAndXorOrList(expr);
         const { combinator } = andXorOrList;
+        // A subgroup emptied by unsupported rules would match everything
+        const toGroup = (group: MixedAndXorOrList): DefaultRuleGroupType | null => {
+          const rules = group.expressions
+            .map(o =>
+              'combinator' in o ? toGroup(o as MixedAndXorOrList) : processSQLExpression(o)
+            )
+            .filter(Boolean) as DefaultRuleGroupArray;
+          return rules.length > 0 ? { combinator: group.combinator, rules } : null;
+        };
         const rules = andXorOrList.expressions
-          .map((obj): DefaultRuleGroupType | DefaultRuleType | null => {
-            if ('combinator' in obj) {
-              return {
-                combinator: obj.combinator,
-                rules: (obj.expressions as (SQLExpression | MixedAndXorOrList)[])
-                  .map(o => {
-                    return 'combinator' in o
-                      ? {
-                          combinator: o.combinator,
-                          rules: (o.expressions as SQLExpression[])
-                            .map(oa => processSQLExpression(oa))
-                            .filter(Boolean),
-                        }
-                      : processSQLExpression(o);
-                  })
-                  .filter(Boolean) as DefaultRuleGroupArray,
-              };
-            }
-            return processSQLExpression(obj) as DefaultRuleType | DefaultRuleGroupType | null;
-          })
+          .map(
+            obj =>
+              ('combinator' in obj
+                ? toGroup(obj as MixedAndXorOrList)
+                : processSQLExpression(obj)) as DefaultRuleType | DefaultRuleGroupType | null
+          )
           .filter(Boolean) as DefaultRuleGroupArray;
         // v8 ignore else
         if (rules.length > 0) {

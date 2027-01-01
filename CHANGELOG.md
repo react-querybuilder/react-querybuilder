@@ -167,6 +167,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1237] `parseSQL` (e.g. `not (not (a = 1 and b = 2))`) and `parseMongoDB` (a `$not` within another `$not` inside a field) keep both of two nested negations by wrapping the negated group. Previously one was dropped, which inverted the query. `parseCEL` likewise no longer negates `all`/`exists` calls with an even number of `!`s.
 - [#1239] `parseJsonLogic` no longer ignores `!` and `!!` when the operand is wrapped in an array, e.g. `{ "!": [{ "==": [{ "var": "a" }, 1] }] }`.
 - [#1234] `parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` import match-all conditions like `1 = 1` or `1 == 1` (the default output of `formatQuery` for empty groups) as empty groups, and negated ones as negated groups containing an empty group (`formatQuery` ignores `not` on an empty group itself). Previously they were dropped (`parseSPARQL` dropped the whole `||`), so the imported query could match different records. This also applies to hand-written conditions, e.g. `WHERE 1 = 1 AND a = 2` now includes an empty group.
+- [#1234] `parseJSONata` ignores parenthesized blocks with multiple expressions (e.g. `(a = 1; false)`) or modifiers (e.g. `(a = 1)[false]`). Previously only the first expression was imported.
+- [#1234] `parseSQL`, `parseSpEL`, `parseJSONata`, `parseCEL`, and `parseJsonLogic` drop nested `and` groups (and `parseJsonLogic` nested `or` groups) containing only unsupported conditions. Previously they were imported as empty groups, which match everything.
 
 ## [v8.29.4] - 2026-12-21
 

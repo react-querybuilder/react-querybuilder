@@ -13,6 +13,7 @@ import {
   filterRulesByFields,
   getFieldsArray,
   isEmptyGroup,
+  isOneLiteral,
   shouldParseRegex,
 } from '../parserUtils';
 import { nameChars, pnPrefix } from '../sparqlGrammar';
@@ -256,7 +257,9 @@ const isNoOp = (arg: TraqulaOperand, op: '&&' | '||'): boolean =>
 /** `1 = 1` */
 const isMatchAll = (expr: TraqulaExpression): boolean =>
   expr.operator === '=' &&
-  expr.args!.every(a => a.subType === 'literal' && termToLiteralValue(a) === 1);
+  expr.args!.every(
+    a => a.subType === 'literal' && isOneLiteral(a.value!) && termToLiteralValue(a) === 1
+  );
 
 /** Converts a FILTER expression into rules. Returns `false` if any condition was omitted. */
 const visitFilter = (

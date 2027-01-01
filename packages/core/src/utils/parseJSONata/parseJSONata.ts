@@ -48,6 +48,7 @@ import {
   isJSONataOr,
   isJSONataRegex,
   isJSONataString,
+  isPlainNode,
   isJSONataValidValue,
   negatedLikeOperators,
   normalizeOperator,
@@ -139,6 +140,8 @@ function parseJSONata(
   ): DefaultRuleType | DefaultRuleGroupTypeAny | null => {
     const { forwardNegation: _forwardedNegation, groupOnlyIfNecessary: _g } = processOpts;
     if (isJSONataBlock(expr)) {
+      // Only the last of multiple expressions is the result, and modifiers can change it
+      if (expr.expressions.length > 1 || !isPlainNode(expr)) return null;
       if (
         isJSONataAnd(expr.expressions[0]) ||
         isJSONataOr(expr.expressions[0]) ||
@@ -215,10 +218,11 @@ function parseJSONata(
       const rules = filteredList
         .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
           if (Array.isArray(exp)) {
-            return {
-              combinator: 'and',
-              rules: exp.map(e => parseJSONataAST(e)).filter(Boolean) as DefaultRuleGroupArray,
-            };
+            const andRules = exp
+              .map(e => parseJSONataAST(e))
+              .filter(Boolean) as DefaultRuleGroupArray;
+            // A subgroup emptied by unsupported rules would match everything
+            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
           }
           return parseJSONataAST(exp) as DefaultRuleType | DefaultRuleGroupType | null;
         })
@@ -359,7 +363,7 @@ function parseJSONata(
       // `1 = 1`
       if (
         expr.value === '=' &&
-        [expr.lhs, expr.rhs].every(e => isJSONataNumber(e) && e.value === 1)
+        [expr.lhs, expr.rhs].every(e => isJSONataNumber(e) && isPlainNode(e) && e.value === 1)
       ) {
         return emptyGroup(ic);
       }

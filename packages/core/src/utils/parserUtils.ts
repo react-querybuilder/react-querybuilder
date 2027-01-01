@@ -114,6 +114,9 @@ export const applyBigIntOnOverflow = (
     ? BigInt(source)
     : num;
 
+/** Numeric literal text of exactly one, w/o lossy `Number` rounding */
+export const isOneLiteral = (text: string): boolean => /^\+?0*1(\.0*)?(e[+-]?0+)?$/i.test(text);
+
 /** Import of a match-all condition, e.g. `1 = 1` (`formatQuery`'s output for empty groups) */
 export function emptyGroup(independentCombinators?: false): DefaultRuleGroupType;
 export function emptyGroup(independentCombinators: boolean): DefaultRuleGroupTypeAny;

@@ -1,8 +1,9 @@
-import type { RuleGroupTypeAny } from '../../types';
+import type { RQBJsonLogic, RuleGroupTypeAny } from '../../types';
 import { formatQuery } from '../formatQuery';
 import { parseCEL } from '../parseCEL';
 import { parseCypher } from '../parseCypher';
 import { parseJSONata } from '../parseJSONata';
+import { parseJsonLogic } from '../parseJsonLogic';
 import { parseMongoDB } from '../parseMongoDB';
 import { parseSPARQL } from '../parseSPARQL';
 import { parseSpEL } from '../parseSpEL';
@@ -85,14 +86,12 @@ describe('match-all conditions (#1234)', () => {
     ])('preserves %s negation when re-exported', (_, negation) => {
       for (const query of [orGroup(a, negation), and(a, negation), negation]) {
         const output = exported(format, query);
-        const reexported = exported(format, parsers[format](output));
+        const parsed = parsers[format](output);
         for (const target of ['sql', 'cel'] as const) {
           // Parsers may add wrapper groups, which only add parentheses
-          const normalize = (q: unknown) =>
-            `${exported(target, parsers[format](q as string))}`.replaceAll(/[()]|\?/g, '');
-          expect(normalize(reexported)).toBe(normalize(output));
+          const normalize = (q: unknown) => `${exported(target, q)}`.replaceAll(/[()]|\?/g, '');
+          expect(normalize(parsed)).toBe(normalize(query));
         }
-        expect(`${exported('sql', parsers[format](output))}`).toContain('NOT ((1 = 1))');
       }
     });
   });
@@ -146,7 +145,39 @@ describe('match-all conditions (#1234)', () => {
     }
   );
 
+  it.each(['(1 = 1; false)', '(a = 1; false)', '(a = 1 and a = 2; false)', '(1 = 1)[false]'])(
+    'jsonata: drops blocks whose result may differ from the first expression: %s',
+    input => {
+      expect(parseJSONata(`${input} or a = 2`)).toEqual(orGroup(rule('jsonata', 'a', 2)));
+    }
+  );
+
   it.each([
+    ['sql', 'a % 1 and b % 2 or c = 3'],
+    ['sql', 'a % 1 xor b % 2 or c = 3'],
+    ['cel', 'a % 1 == 0 && b % 2 == 0 || c == 3'],
+    ['spel', 'f() and g() or c == 3'],
+    ['jsonata', '$f() and $g() or c = 3'],
+    ['jsonata', '(a = 1; false) and (b = 2)[false] or c = 3'],
+  ] as const)('%s: drops "and" groups with no supported rules: %s', (format, input) => {
+    expect(parsers[format](input)).toEqual(orGroup(rule(format, 'c', 3)));
+  });
+
+  it.each(['and', 'or'])('jsonLogic: drops "%s" groups with no supported rules', key => {
+    const c = { '==': [{ var: 'c' }, 3] };
+    const query = { or: [{ [key]: [{ '%': [{ var: 'a' }, 1] }] }, c] } as RQBJsonLogic;
+    expect(parseJsonLogic(query)).toEqual(orGroup(rule('sql', 'c', 3)));
+    expect(parseJsonLogic({ or: [{ [key]: [] }, c] } as RQBJsonLogic).rules).toHaveLength(2);
+  });
+
+  it('sparql: treats exactly-one exponent literals as match-all', () => {
+    expect(parseSPARQL('1e0 = 1.0E+0')).toEqual(empty);
+  });
+
+  it.each([
+    ['sql', '1.00000000000000001 = 1'],
+    ['sparql', '1.00000000000000001 = 1'],
+    ['jsonata', '1[false] = 1'],
     ['sql', '1 = 0'],
     ['sql', "'1' = '1'"],
     ['sql', '1 <> 1'],

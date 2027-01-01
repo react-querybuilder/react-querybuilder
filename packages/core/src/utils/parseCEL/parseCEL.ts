@@ -281,10 +281,11 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       const rules = filteredList
         .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
           if (Array.isArray(exp)) {
-            return {
-              combinator: 'and',
-              rules: exp.map(e => processCELExpression(e)).filter(Boolean) as DefaultRuleGroupArray,
-            };
+            const andRules = exp
+              .map(e => processCELExpression(e))
+              .filter(Boolean) as DefaultRuleGroupArray;
+            // A subgroup emptied by unsupported rules would match everything
+            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
           }
           return processCELExpression(exp) as DefaultRuleType | DefaultRuleGroupType | null;
         })

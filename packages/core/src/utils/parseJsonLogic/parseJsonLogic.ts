@@ -160,22 +160,15 @@ function parseJsonLogic(
     }
 
     // Rule groups
-    if (isJsonLogicAnd(logic)) {
-      return {
-        combinator: 'and',
-        rules: logic.and.map(l => processLogic(l, false, inSubquery)).filter(Boolean) as (
-          | DefaultRuleType
-          | DefaultRuleGroupType
-        )[],
-      };
-    } else if (isJsonLogicOr(logic)) {
-      return {
-        combinator: 'or',
-        rules: logic.or.map(l => processLogic(l, false, inSubquery)).filter(Boolean) as (
-          | DefaultRuleType
-          | DefaultRuleGroupType
-        )[],
-      };
+    if (isJsonLogicAnd(logic) || isJsonLogicOr(logic)) {
+      const operands = isJsonLogicAnd(logic) ? logic.and : logic.or;
+      const rules = operands.map(l => processLogic(l, false, inSubquery)).filter(Boolean) as (
+        | DefaultRuleType
+        | DefaultRuleGroupType
+      )[];
+      // A subgroup emptied by unsupported rules would match everything
+      if (!outermost && rules.length === 0 && operands.length > 0) return false;
+      return { combinator: isJsonLogicAnd(logic) ? 'and' : 'or', rules };
     } else if (isJsonLogicNegation(logic)) {
       const rule = processLogic(unwrapOperand(logic['!']), false, inSubquery);
       if (rule) {
