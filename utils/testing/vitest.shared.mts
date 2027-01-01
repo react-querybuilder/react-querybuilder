@@ -36,22 +36,6 @@ const config: UserConfig = {
     setupFiles: [path.join(import.meta.dirname, 'vitestSetup.mts')],
     pool: 'threads',
     exclude: ['**/dbquery.*.test.ts'],
-    projects: [
-      {
-        test: {
-          name: 'Isolated',
-          isolate: true,
-          include: ['packages/{antd,dnd}/src/**/*.test.ts{,x}'],
-        },
-      },
-      {
-        test: {
-          name: 'Non-isolated',
-          isolate: false,
-          exclude: ['packages/{antd,dnd}/src/**/*.test.ts{,x}'],
-        },
-      },
-    ],
   },
 } satisfies ViteUserConfig;
 

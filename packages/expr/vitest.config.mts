@@ -5,7 +5,7 @@ import shared from '../../utils/testing/vitest.shared.mjs';
 const config: UserConfig = mergeConfig(shared, {
   test: {
     environment: 'node',
-    environmentMatchGlobs: [['**/*.test.tsx', 'jsdom']],
+    isolate: false,
   },
 });
 
