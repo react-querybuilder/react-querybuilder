@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - [#1269] `formatQuery` with the "json" and "json_without_ids" formats applies `parseNumbers` to the subqueries of rules with a match mode.
-- [#1276] `@react-querybuilder/datetime`'s "drizzle" rule processor passes strings instead of `Date` objects to string-mode columns (the default for `date` in PostgreSQL): date-only strings for date fields, otherwise ISO 8601 in UTC. Outside subqueries, date-only values compared with timestamp and datetime columns are local midnight.
+- [#1276] `@react-querybuilder/datetime`'s "drizzle" rule processor passes strings instead of `Date` objects to string-mode columns (the default for `date` in PostgreSQL): date-only strings for date fields, otherwise ISO 8601 in UTC. Outside subqueries, date-only values compared with timestamp and datetime columns are local midnight. Columns without a time zone are compared in UTC, as Drizzle's date-mode columns are, and MySQL and SingleStore columns get `YYYY-MM-DD HH:mm:ss.SSS`.
   - Comma-separated lists for "between" and "in" rules no longer throw an error with date-mode columns, nor are they passed on unconverted by the "prisma", "sequelize", and "tanstack_db" rule processors.
 - [#1279] `formatQuery` with the "qdrant", "weaviate", and "milvus" formats no longer omits "contains", "beginsWith", and "endsWith" rules (and their negations) with array values ("qdrant" still doesn't support "endsWith"). They're joined with commas, and numbers, booleans, and `bigint`s are converted to strings.
 - [#1280] `formatQuery` with the "milvus" format no longer rounds large integers. The "qdrant", "weaviate", "pinecone", and "chroma" formats generate `bigint`s for them with `bigIntOnOverflow`.
