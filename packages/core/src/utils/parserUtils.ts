@@ -124,7 +124,10 @@ export const canonicalNumber = (text: string): string => {
   if (!match) return text;
   const [, sign, int, frac = '', exp = 0] = match;
   const digits = `${int}${frac}`.replace(/^0+/, '');
-  const significant = digits.replace(/0+$/, '');
+  // Loop instead of `/0+$/`, which is quadratic for long runs of zeros
+  let significantLength = digits.length;
+  while (digits[significantLength - 1] === '0') significantLength--;
+  const significant = digits.slice(0, significantLength);
   if (!significant) return '0';
   const exponent = Number(exp) - frac.length + digits.length - significant.length;
   return `${sign.replace('+', '')}${significant}e${exponent}`;
