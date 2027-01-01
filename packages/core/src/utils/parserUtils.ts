@@ -115,7 +115,12 @@ export const applyBigIntOnOverflow = (
     : num;
 
 /** Numeric literal text of exactly one, w/o lossy `Number` rounding */
-export const isOneLiteral = (text: string): boolean => /^\+?0*1(\.0*)?(e[+-]?0+)?$/i.test(text);
+export const isOneLiteral = (text: string): boolean => {
+  const [, int, frac = '', exp = 0] = /^\+?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text) ?? [];
+  // Significant digits must be a lone "1", scaled to the ones place
+  const zeros = /^0*1(0*)$/.exec(`${int}${frac}`)?.[1];
+  return zeros !== undefined && zeros.length - frac.length + Number(exp) === 0;
+};
 
 /** Import of a match-all condition, e.g. `1 = 1` (`formatQuery`'s output for empty groups) */
 export function emptyGroup(independentCombinators?: false): DefaultRuleGroupType;

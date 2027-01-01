@@ -170,13 +170,18 @@ describe('match-all conditions (#1234)', () => {
     expect(parseJsonLogic({ or: [{ [key]: [] }, c] } as RQBJsonLogic).rules).toHaveLength(2);
   });
 
-  it('sparql: treats exactly-one exponent literals as match-all', () => {
-    expect(parseSPARQL('1e0 = 1.0E+0')).toEqual(empty);
-  });
+  it.each(['1e0', '1.0E+0', '10e-1', '0.1e1', '.01E+2', '100.00e-2'])(
+    'sparql: treats %s as exactly one',
+    one => {
+      const a = rule('sparql', 'a', 2);
+      expect(parseSPARQL(`${one} = 1 || ?a = 2`)).toEqual(and(orGroup(empty, a)));
+    }
+  );
 
   it.each([
     ['sql', '1.00000000000000001 = 1'],
     ['sparql', '1.00000000000000001 = 1'],
+    ['sparql', 'true = true'],
     ['jsonata', '1[false] = 1'],
     ['sql', '1 = 0'],
     ['sql', "'1' = '1'"],
