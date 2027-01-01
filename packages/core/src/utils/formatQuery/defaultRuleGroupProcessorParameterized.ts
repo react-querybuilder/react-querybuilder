@@ -9,7 +9,7 @@ import type {
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { isPojo } from '../misc';
-import { getFieldData, trackOmissions } from './internalUtils';
+import { getFieldData, isEmptyGroup, mergeCombinators } from './internalUtils';
 
 interface NamedParams {
   fieldParams: Map<string, Set<string>>;
@@ -43,7 +43,6 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     validationMap,
   } = options;
 
-  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
   const parameterized = format === 'parameterized';
   // oxlint-disable-next-line typescript/no-explicit-any
   const params: any[] = [];
@@ -107,8 +106,6 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
       { processedParams: outerParams.length > 0 ? [...outerParams, ...params] : params }
     );
 
-    omissions.rule(rule, isPojo(processedRule) && processedRule.sql);
-
     if (!isPojo(processedRule)) {
       return '';
     }
@@ -136,7 +133,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     return sql;
   };
 
-  const processRuleGroup = (rg: RuleGroupTypeAny, outermostOrLonelyInGroup?: boolean): string => {
+  const processRuleGroup = (rg: RuleGroupTypeAny): string => {
     if (
       !isRuleOrGroupValid(
         rg,
@@ -145,7 +142,7 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
         ]
       )
     ) {
-      return outermostOrLonelyInGroup ? fallbackExpression : '';
+      return rg === ruleGroup && !options.subqueryDepth ? fallbackExpression : '';
     }
 
     const processedRules = [];
@@ -155,19 +152,19 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator = rule;
+        precedingCombinator = mergeCombinators(precedingCombinator, rule);
         continue;
       }
 
       // Groups
       if (isRuleGroup(rule)) {
-        const processedGroup = processRuleGroup(rule, rg.rules.length === 1);
+        const processedGroup = processRuleGroup(rule);
         // v8 ignore else
         if (processedGroup) {
           if (!firstRule && precedingCombinator) {
             processedRules.push(precedingCombinator);
-            precedingCombinator = '';
           }
+          precedingCombinator = '';
           firstRule = false;
           processedRules.push(processedGroup);
         }
@@ -179,22 +176,24 @@ export const defaultRuleGroupProcessorParameterized: RuleGroupProcessor<
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
-          precedingCombinator = '';
         }
+        precedingCombinator = '';
         firstRule = false;
         processedRules.push(processedRule);
       }
     }
 
     if (processedRules.length === 0) {
-      return omissions.group(rg) ? '' : fallbackExpression;
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== ruleGroup || options.subqueryDepth)) return '';
+      return rg.not && isEmptyGroup(rg) ? 'NOT (1 = 1)' : fallbackExpression;
     }
 
     return `${rg.not ? 'NOT ' : ''}(${processedRules.join(isRuleGroupType(rg) ? ` ${rg.combinator} ` : ' ')})`;
   };
 
   if (parameterized) {
-    return { sql: processRuleGroup(ruleGroup, true), params };
+    return { sql: processRuleGroup(ruleGroup), params };
   }
-  return { sql: processRuleGroup(ruleGroup, true), params: paramsNamed };
+  return { sql: processRuleGroup(ruleGroup), params: paramsNamed };
 };

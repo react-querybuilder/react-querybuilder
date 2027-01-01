@@ -5,6 +5,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { isEmptyGroup } from './internalUtils';
 
 type OpTypes = typeof _OpTypes;
 
@@ -94,7 +95,10 @@ export const defaultRuleGroupProcessorSequelize: RuleGroupProcessor<
       })
       .filter(Boolean);
 
-    if (expressions.length === 0) return undefined;
+    if (expressions.length === 0) {
+      // Sequelize renders an empty `or` as `0 = 1`
+      return rg.not && isEmptyGroup(rg) ? { [Op.or]: [] } : undefined;
+    }
 
     const result =
       expressions.length === 1 && !hasChildRules

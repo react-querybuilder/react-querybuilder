@@ -1,4 +1,5 @@
 import { col, DataTypes, fn, Model, Op, Sequelize } from 'sequelize';
+import type { RuleGroupType } from '../../../types';
 import type { TestSQLParams } from '../dbqueryTestUtils';
 import { dbTests, superUsers } from '../dbqueryTestUtils';
 import { formatQuery } from '../formatQuery';
@@ -49,6 +50,22 @@ const testSQL = ({ query, expectedResult, fqOptions }: TestSQLParams) => {
 };
 
 describe('Sequelize (SQLite)', () => {
+  test('negated empty groups match nothing', async () => {
+    const empty = { combinator: 'and', not: true, rules: [] };
+    const rule = { field: 'firstName', operator: '=', value: 'Clark' };
+    const names = async (query: RuleGroupType) => {
+      const where = formatQuery(query, {
+        format: 'sequelize',
+        context: { sequelizeOperators: Op },
+      });
+      const results = await SequelizeSuperUser.findAll({ where, logging: false });
+      return results.map(r => r.get('madeUpName'));
+    };
+    expect(await names(empty)).toEqual([]);
+    expect(await names({ combinator: 'and', rules: [rule, empty] })).toEqual([]);
+    expect(await names({ combinator: 'or', rules: [rule, empty] })).toEqual(['Superman']);
+  });
+
   // Common tests
   for (const [name, t] of Object.entries(dbTests(superUsersSQLite))) {
     describe(name, () => {

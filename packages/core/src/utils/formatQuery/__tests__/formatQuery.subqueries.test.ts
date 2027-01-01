@@ -145,7 +145,6 @@ describe('subqueries w/ nothing left', () => {
     [group(muted), placeholder],
     [{ ...group(muted), not: true }],
     [some('g', muted)],
-    [],
   ];
   const matches: RuleType['match'][] = [
     { mode: 'all' },
@@ -154,28 +153,37 @@ describe('subqueries w/ nothing left', () => {
     { mode: 'atLeast', threshold: 2 },
   ];
 
-  // These don't have a fallback expression
-  it.each(['jsonlogic', 'elasticsearch', 'qdrant', 'drizzle'] as const)(
-    'omit the match rule (%s)',
-    fmt => {
-      const or = (...rules: RuleGroupType['rules']) => ({ combinator: 'or', rules });
-      const a: RuleType = { field: 'a', operator: '=', value: 'b' };
-      for (const rules of subqueries) {
-        for (const match of matches) {
-          for (const not of [false, true]) {
-            const rule = { ...some('f'), match, value: { ...group(...rules), not } };
-            expect(format(or(a, rule), fmt)).toEqual(format(or(a), fmt));
-            expect(format(or(a, group(rule)), fmt)).toEqual(format(or(a), fmt));
-          }
+  it.each(formats)('omit the match rule (%s)', fmt => {
+    const or = (...rules: RuleGroupType['rules']) => ({ combinator: 'or', rules });
+    const a: RuleType = { field: 'a', operator: '=', value: 'b' };
+    for (const rules of subqueries) {
+      for (const match of matches) {
+        for (const not of [false, true]) {
+          const rule = { ...some('f'), match, value: { ...group(...rules), not } };
+          expect(format(or(a, rule), fmt)).toEqual(format(or(a), fmt));
+          expect(format(or(a, group(rule)), fmt)).toEqual(format(or(a), fmt));
         }
       }
     }
-  );
-
-  it('use the fallback expression in other formats', () => {
-    expect(format(group(all('f', muted)), 'cel')).toBe('f.all(elem_alias, 1 == 1)');
-    expect(format(group(all('f', muted)), 'spel')).toBe('f.?[1 == 1].size() == f.size()');
   });
+
+  it.each(formats)('omit the match rule if the whole subquery is muted (%s)', fmt => {
+    const a: RuleType = { field: 'a', operator: '=', value: 'b' };
+    const rule = { ...some('f'), value: { ...group(x), muted: true } };
+    expect(format(group(a, rule), fmt)).toEqual(format(group(a), fmt));
+  });
+
+  // These don't have a fallback expression
+  it.each(['jsonlogic', 'elasticsearch', 'qdrant', 'drizzle'] as const)(
+    'omit the match rule if originally empty (%s)',
+    fmt => {
+      const a: RuleType = { field: 'a', operator: '=', value: 'b' };
+      for (const match of matches) {
+        const rule = { ...some('f'), match };
+        expect(format(group(a, rule), fmt)).toEqual(format(group(a), fmt));
+      }
+    }
+  );
 });
 
 describe('validation of subquery rules', () => {
@@ -318,7 +326,7 @@ describe('field data in subqueries', () => {
     it('uses validators', () => {
       const invalid = field('z', { validator: () => false });
       const withSubfields = (...subproperties: Field[]) => ({
-        fields: [field('f', { subproperties: subproperties as FullField[] }), invalid],
+        fields: [field('f', { subproperties }), invalid],
       });
       const w = { ...x, value: 'w' };
       expect(format(group(some('f', x, z, w)), fmt, withSubfields(field('x'), invalid))).toEqual(
@@ -373,16 +381,12 @@ describe('field data in subqueries', () => {
   });
 
   it.each<[Format, unknown, unknown]>([
-    ['cel', 'f.all(elem_alias, elem_alias.z == 5)', 'f.all(elem_alias, 1 == 1)'],
-    ['spel', 'f.?[z == 5].size() == f.size()', 'f.?[1 == 1].size() == f.size()'],
-    [
-      'jsonata',
-      '$count($filter(f, function($v) {$v.z = 5})) = $count(f)',
-      '$count($filter(f, function($v) {(1 = 1)})) = $count(f)',
-    ],
-    ['cypher', 'all(elem_alias IN f WHERE elem_alias.z = 5)', 'all(elem_alias IN f WHERE (1 = 1))'],
+    ['cel', 'f.all(elem_alias, elem_alias.z == 5)', '1 == 1'],
+    ['spel', 'f.?[z == 5].size() == f.size()', '1 == 1'],
+    ['jsonata', '$count($filter(f, function($v) {$v.z = 5})) = $count(f)', '(1 = 1)'],
+    ['cypher', 'all(elem_alias IN f WHERE elem_alias.z = 5)', '(1 = 1)'],
     ['jsonlogic', { and: [{ all: [{ var: 'f' }, { '==': [{ var: 'z' }, 5] }] }] }, false],
-    ['natural_language', '(for every item in f, Zed is 5)', '(for every item in f, 1 is 1)'],
+    ['natural_language', '(for every item in f, Zed is 5)', '1 is 1'],
   ])('applies to single-rule subqueries (%s)', (fmt, asNumber, invalid) => {
     const opts = (props: Partial<FullField>) => ({
       parseNumbers: 'strict-limited' as const,

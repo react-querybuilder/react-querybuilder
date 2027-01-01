@@ -4,6 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { isEmptyGroup } from './internalUtils';
 
 /**
  * Minimal structural shape of the `fns` object that Prisma ORM 8+ passes to `where` callbacks.
@@ -109,7 +110,7 @@ export const defaultRuleGroupProcessorPrismaORM: RuleGroupProcessor<PrismaORMWhe
         .filter(Boolean);
 
       if (conditions.length === 0) {
-        return undefined;
+        return rg.not && isEmptyGroup(rg) ? prismaFns.or() : undefined;
       }
 
       const condition: PrismaORMCondition =

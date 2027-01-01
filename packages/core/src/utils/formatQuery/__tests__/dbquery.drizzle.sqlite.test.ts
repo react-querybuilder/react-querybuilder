@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { getOperators } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import type { RuleGroupType } from '../../../types';
 import { convertToIC } from '../../convertQuery';
 import { formatQuery } from '../../formatQuery';
 import { dbTestsDrizzle } from '../dbqueryDrizzleTestUtils';
@@ -53,6 +54,18 @@ describe('Drizzle (SQLite)', () => {
 
   afterAll(() => {
     bunSQLiteDB.close();
+  });
+
+  test('negated empty groups match nothing', async () => {
+    const empty = { combinator: 'and', not: true, rules: [] };
+    const rule = { field: 'firstName', operator: '=', value: 'Clark' };
+    const names = async (query: RuleGroupType) =>
+      (
+        await drizzleSQLiteDB.query.superusers.findMany({ where: formatQuery(query, 'drizzle') })
+      ).map(u => u.madeUpName);
+    expect(await names(empty)).toEqual([]);
+    expect(await names({ combinator: 'and', rules: [rule, empty] })).toEqual([]);
+    expect(await names({ combinator: 'or', rules: [rule, empty] })).toEqual(['Superman']);
   });
 
   // Common tests

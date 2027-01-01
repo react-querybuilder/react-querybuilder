@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1255] `formatQuery` with the "prisma" format no longer ignores `not` on nested groups.
+- [#1256] `formatQuery` exports negated empty groups (`{ combinator: 'and', not: true, rules: [] }`) as an expression that is always false, e.g. `NOT (1 = 1)` in the "sql" format, regardless of `fallbackExpression`. Previously most formats ignored `not`, so they matched everything, or omitted the group ("gremlin", "ldap", "jsonlogic", "elasticsearch", "drizzle", "sequelize", and "prisma_orm"). Vector database formats still omit them.
+  - Prisma only recognizes `{}` ("match all") and `{ OR: [] }` ("match nothing") at the root of a query, so the "prisma" format simplifies groups containing empty groups. For example, an `and` group with a negated empty group is exported as `{ OR: [] }`, and an `or` group with an empty group is exported as `{}`. Previously Prisma ignored the empty group.
+  - `parseGremlin` imports `not(__.identity())`, the output for negated empty groups, as a negated empty group.
+- [#1257] `formatQuery` omits nested groups in which every rule was omitted for any reason, including invalid, muted, and placeholder rules, and rules with a match mode whose subquery has nothing left. Previously many formats exported such groups like empty ones (e.g. `(1 = 1)`), which matched everything within an `or` group. If nothing is left of the entire query, the fallback expression is still used.
+  - When a rule or group is omitted from a group with independent combinators, the combinator that binds loosest is kept from either side of it. For example, `a or [omitted] and b` is exported as `a or b`. Previously the last one was kept (`a and b`) in the "sql", "parameterized", "parameterized_named", "cel", "spel", "jsonata", "sparql", "cypher", "gql", "gremlin", and "natural_language" formats.
 - [#1222] `formatQuery` with the "ldap", "prisma", and "sequelize" formats omits every rule with a match mode, including invalid ones (a missing or negative `threshold`, or a `value` that isn't a rule group, e.g. `{ field: 'a', operator: '=', value: 'b', match: { mode: 'all' } }`). Previously those were exported as comparisons with `value`. "tanstack_db", which also doesn't support match modes, now omits these rules too.
 - [#1224] `@react-querybuilder/datetime` rule processors no longer treat the subquery of a rule with a match mode as a date. Rules within the subquery are processed individually, except that the "mongodb" and "mongodb_query" formats don't apply date handling to them.
   - With the "jsonlogic" format, a custom `ruleProcessor` now receives the rule of a single-rule subquery. Previously the default one always processed it.
@@ -166,7 +172,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#1235] `parseCEL` validates each field in a list (e.g. `a in [b, c]`) individually when the `fields` option is provided. Previously the whole list was validated as a single field name, so the rule was usually dropped. `parseSQL` and `parseJsonLogic` now ignore such a rule if any field in the list is invalid, instead of removing that field from the list (which could broaden `notIn`).
 - [#1237] `parseSQL` (e.g. `not (not (a = 1 and b = 2))`) and `parseMongoDB` (a `$not` within another `$not` inside a field) keep both of two nested negations by wrapping the negated group. Previously one was dropped, which inverted the query. `parseCEL` likewise no longer negates `all`/`exists` calls with an even number of `!`s.
 - [#1239] `parseJsonLogic` no longer ignores `!` and `!!` when the operand is wrapped in an array, e.g. `{ "!": [{ "==": [{ "var": "a" }, 1] }] }`.
-- [#1234] `parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` import match-all conditions like `1 = 1` or `1 == 1` (the default output of `formatQuery` for empty groups) as empty groups, and negated ones as negated groups containing an empty group (`formatQuery` ignores `not` on an empty group itself). Previously they were dropped (`parseSPARQL` dropped the whole `||`), so the imported query could match different records. This also applies to hand-written conditions, e.g. `WHERE 1 = 1 AND a = 2` now includes an empty group.
+- [#1234] `parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseSPARQL` import match-all conditions like `1 = 1` or `1 == 1` (the default output of `formatQuery` for empty groups) as empty groups, and negated ones as negated groups containing an empty group. Previously they were dropped (`parseSPARQL` dropped the whole `||`), so the imported query could match different records. This also applies to hand-written conditions, e.g. `WHERE 1 = 1 AND a = 2` now includes an empty group.
 - [#1234] `parseJSONata` ignores parenthesized blocks with multiple expressions (e.g. `(a = 1; false)`) or modifiers (e.g. `(a = 1)[false]`). Previously only the first expression was imported.
 - [#1234] `parseSQL`, `parseSpEL`, `parseJSONata`, `parseCEL`, and `parseJsonLogic` drop nested `and` groups (and `parseJsonLogic` nested `or` groups) containing only unsupported conditions. Previously they were imported as empty groups, which match everything.
 - [#1253] `parseMongoDB` validates the field of `{ $gte, $lte }` ranges against the `fields` and `getValueSources` options. Previously such ranges were always imported as "between" rules. If only "between" is disallowed, the bounds are imported as separate rules. If a range can't be imported as "between" (or "notBetween") and either bound is disallowed, the whole range is ignored, including `$and`/`$or` pairs of bounds.
@@ -2975,6 +2981,9 @@ _TL;DR: These are probably not breaking changes._
 [#1246]: https://github.com/react-querybuilder/react-querybuilder/issues/1246
 [#1253]: https://github.com/react-querybuilder/react-querybuilder/issues/1253
 [#1254]: https://github.com/react-querybuilder/react-querybuilder/issues/1254
+[#1255]: https://github.com/react-querybuilder/react-querybuilder/issues/1255
+[#1256]: https://github.com/react-querybuilder/react-querybuilder/issues/1256
+[#1257]: https://github.com/react-querybuilder/react-querybuilder/issues/1257
 
 <!-- #endregion -->
 

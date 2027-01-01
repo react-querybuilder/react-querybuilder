@@ -88,9 +88,8 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
     const condition = processSubquery(rule, options);
-    // Every subquery rule was omitted (or there are none). A `false` condition would make `none`
-    // match everything.
-    if (!condition) return false;
+    // Every subquery rule was omitted (or there are none)
+    if (condition === undefined) return false;
 
     switch (mode) {
       case 'all':

@@ -3,7 +3,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { isEmptyGroup } from './internalUtils';
 
 /**
  * Default fallback object used by {@link formatQuery} for "prisma" format.
@@ -32,7 +32,10 @@ export const defaultRuleGroupProcessorPrisma: RuleGroupProcessor<
   } = options;
 
   const query = convertFromIC(ruleGroup);
-  const omissions = trackOmissions(query, options.subqueryDepth);
+
+  // Prisma ignores these within `AND`, `OR`, and `NOT`, so groups containing them are simplified
+  const matchNone = { OR: [] };
+  const matchAll = prismaFallback;
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -70,26 +73,37 @@ export const defaultRuleGroupProcessorPrisma: RuleGroupProcessor<
           return undefined;
         }
         const fieldData = getOption(fields, rule.field);
-        const result = ruleProcessor(rule, {
+        return ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),
           fieldData,
         });
-        omissions.rule(rule, result);
-        return result;
       })
       .filter(Boolean);
 
-    if (expressions.length === 0 && omissions.group(rg)) return undefined;
+    if (expressions.length === 0) {
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== query || options.subqueryDepth)) return undefined;
+      return rg.not && isEmptyGroup(rg) ? matchNone : prismaFallback;
+    }
 
-    return expressions.length > 0
-      ? expressions.length === 1 && !hasChildRules
-        ? expressions[0]
-        : { [combinator]: expressions }
-      : prismaFallback;
+    // One `absorbing` member determines the result of the group, and `neutral` ones don't affect it
+    const [absorbing, neutral] =
+      combinator === 'OR' ? [matchAll, matchNone] : [matchNone, matchAll];
+    const remaining = expressions.filter(e => e !== neutral);
+
+    if (remaining.length === 0 || remaining.includes(absorbing)) {
+      const matchesAll = (remaining.length === 0 ? neutral : absorbing) === matchAll;
+      return matchesAll === !rg.not ? matchAll : matchNone;
+    }
+
+    const result =
+      remaining.length === 1 && !hasChildRules
+        ? remaining[0]
+        : { [combinator]: combinator === 'OR' ? remaining : expressions };
+
+    return rg.not ? { NOT: result } : result;
   };
 
-  const result = processRuleGroup(query, true);
-
-  return ruleGroup.not ? { NOT: result } : result;
+  return processRuleGroup(query, true);
 };

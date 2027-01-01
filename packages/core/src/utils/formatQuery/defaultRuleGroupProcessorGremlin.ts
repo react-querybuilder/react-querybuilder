@@ -4,6 +4,7 @@ import { isRuleGroup, isRuleGroupTypeIC } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
+import { isEmptyGroup, mergeCombinators } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "gremlin" format.
@@ -59,17 +60,18 @@ export const defaultRuleGroupProcessorGremlin: RuleGroupProcessor<string> = (
     });
   };
 
-  /** Drops invalid/empty IC entries before grouping; keeps combinator preceding each kept entry. */
+  /** Drops invalid/empty IC entries before grouping; merges the combinators around them. */
   const dropInvalidIC = (rg: RuleGroupTypeIC): RuleGroupTypeIC => {
     const rules: RuleGroupTypeIC['rules'][number][] = [];
     let precedingCombinator = '';
     for (const r of rg.rules) {
       if (typeof r === 'string') {
-        precedingCombinator = r;
+        precedingCombinator = mergeCombinators(precedingCombinator, r);
         continue;
       }
       if (isRuleGroup(r) ? !processNested(r) : !validateAndProcess(r)) continue;
       if (rules.length > 0) rules.push(precedingCombinator);
+      precedingCombinator = '';
       rules.push(r);
     }
     return { ...rg, rules: rules as RuleGroupTypeIC['rules'] };
@@ -104,7 +106,10 @@ export const defaultRuleGroupProcessorGremlin: RuleGroupProcessor<string> = (
       if (processed) predicates.push(processed);
     }
 
-    if (predicates.length === 0) return '';
+    // Check the original group since `dropInvalidIC` may have emptied `rg`
+    if (predicates.length === 0) {
+      return rgAny.not && isEmptyGroup(rgAny) ? '.not(__.identity())' : '';
+    }
 
     const combinator = lc(rg.combinator);
 

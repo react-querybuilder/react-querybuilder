@@ -3,7 +3,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
-import { getFieldData, trackOmissions } from './internalUtils';
+import { getFieldData, isEmptyGroup } from './internalUtils';
 
 /**
  * Default fallback object used by {@link formatQuery} for "mongodb_query" format.
@@ -37,7 +37,6 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
   const { inExpressionContext } = (context ?? {}) as { inExpressionContext?: boolean };
 
   const query = convertFromIC(ruleGroup);
-  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -48,7 +47,7 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
         ]
       )
     ) {
-      return outermost ? mongoDbFallback : false;
+      return outermost && !options.subqueryDepth ? mongoDbFallback : false;
     }
 
     const combinator = `$${lc(rg.combinator)}`;
@@ -75,7 +74,7 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
           return false;
         }
         const fieldData = getFieldData(rule, fields);
-        const result = ruleProcessor(
+        return ruleProcessor(
           rule,
           {
             ...options,
@@ -84,12 +83,14 @@ export const defaultRuleGroupProcessorMongoDBQuery: RuleGroupProcessor = (
           },
           meta
         );
-        omissions.rule(rule, result);
-        return result;
       })
       .filter(Boolean);
 
-    if (expressions.length === 0 && omissions.group(rg)) return false;
+    if (expressions.length === 0) {
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== query || options.subqueryDepth)) return false;
+      if (!rg.not || !isEmptyGroup(rg)) return mongoDbFallback;
+    }
 
     const result =
       expressions.length > 0
