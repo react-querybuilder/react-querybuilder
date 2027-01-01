@@ -12,6 +12,7 @@ import {
   applyBigIntOnOverflow,
   decodeStringEscapes,
   filterRulesByFields,
+  omitRules,
   shouldParseRegex,
   emptyGroup,
 } from '../parserUtils';
@@ -486,9 +487,6 @@ type RuleOrGroup = DefaultRuleType | DefaultRuleGroupType;
 /** Stands in for conditions that can't be represented (removed before returning) */
 const unsupportedRule: DefaultRuleType = { field: '', operator: '=', value: null };
 
-const hasUnsupportedRule = (r: RuleOrGroup): boolean =>
-  r === unsupportedRule || ('rules' in r && r.rules.some(hasUnsupportedRule));
-
 /** Combines `lo <= f` and `f <= hi` (formatQuery's between output). */
 const mergeBetween = (prev: RuleOrGroup | undefined, next: RuleOrGroup): DefaultRuleType | null => {
   if (!prev || 'rules' in prev || 'rules' in next || next.operator !== '<=') return null;
@@ -773,8 +771,7 @@ export function parseCypher(
     }
   }
 
-  // Remaining groups are "or" or negated, so omitting part of one would change its meaning
-  const supportedRules = rules.filter(r => !hasUnsupportedRule(r));
+  const supportedRules = omitRules(rules, r => r !== unsupportedRule);
 
   return {
     combinator: 'and',

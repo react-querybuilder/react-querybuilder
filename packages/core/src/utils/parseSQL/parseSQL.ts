@@ -14,10 +14,15 @@ import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
+  canonicalNumber,
+  combineConstants,
+  createOmissionTracker,
   emptyGroup,
+  evalNumberComparison,
   fieldIsValidUtil,
   getFieldsArray,
   isOneLiteral,
+  negateConstant,
   negateGroup,
   shouldParseRegex,
 } from '../parserUtils';
@@ -109,8 +114,24 @@ const normalizeParameterPlaceholders = (
   return out;
 };
 
-const isOne = (expr: SQLExpression | SQLExpressionOperand) =>
-  expr.type === 'Number' && isOneLiteral(expr.value);
+/** Number literal and its sign, w/ or w/o parentheses and unary `+`/`-` */
+const getNumberLiteral = (
+  expr: SQLExpression | SQLExpressionOperand
+): { text: string; negative: boolean } | undefined => {
+  if (expr.type === 'Number') return { text: expr.value, negative: false };
+  if (expr.type === 'SimpleExprParentheses') {
+    const [inner, ...rest] = expr.value.value;
+    return rest.length === 0 ? getNumberLiteral(inner) : undefined;
+  }
+  if (expr.type !== 'Prefix' || (expr.prefix !== '+' && expr.prefix !== '-')) return undefined;
+  const literal = getNumberLiteral(expr.value);
+  return literal && { ...literal, negative: literal.negative !== (expr.prefix === '-') };
+};
+
+const isOne = (expr: SQLExpression | SQLExpressionOperand) => {
+  const literal = getNumberLiteral(expr);
+  return !!literal && !literal.negative && isOneLiteral(literal.text);
+};
 
 // `1 = 1`, w/ or w/o parentheses
 const isMatchAll = (expr: SQLExpression): boolean =>
@@ -120,6 +141,47 @@ const isMatchAll = (expr: SQLExpression): boolean =>
       expr.operator === '=' &&
       isOne(expr.left) &&
       isOne(expr.right);
+
+/** Canonical form of a number literal (see {@link getNumberLiteral}) */
+const getNumber = (expr: SQLExpression): string | undefined => {
+  const literal = getNumberLiteral(expr);
+  if (!literal) return undefined;
+  const n = canonicalNumber(literal.text);
+  // `NUMERIC` tokens are never signed; `-` lexes first
+  return literal.negative && n !== '0' ? `-${n}` : n;
+};
+
+/** Evaluates `false`, `1 = 0`, etc., w/ or w/o parentheses and `NOT` */
+const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefined => {
+  if ('combinator' in expr) {
+    const { combinator, expressions } = expr as MixedAndXorOrList;
+    return combineConstants(
+      combinator,
+      expressions.map(x => getConstant(x))
+    );
+  }
+  switch (expr.type) {
+    case 'AndExpression':
+    case 'OrExpression':
+    case 'XorExpression':
+      return getConstant(generateMixedAndXorOrList(expr));
+    case 'Boolean':
+      return /^true$/i.test(`${expr.value}`);
+    case 'NotExpression':
+      return negateConstant(getConstant(expr.value));
+    case 'SimpleExprParentheses':
+      return expr.value.value.length === 1 ? getConstant(expr.value.value[0]) : undefined;
+    case 'ComparisonBooleanPrimary': {
+      const left = getNumber(expr.left);
+      const right = getNumber(expr.right);
+      return left === undefined || right === undefined
+        ? undefined
+        : evalNumberComparison(normalizeOperator(expr.operator), left, right);
+    }
+    default:
+      return undefined;
+  }
+};
 
 /**
  * Options object for {@link parseSQL}.
@@ -256,6 +318,8 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
     fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
 
+  const { members, whole } = createOmissionTracker();
+
   const makeRegexRule = (
     left: SQLWhereObjectAny | undefined,
     right: SQLWhereObjectAny | undefined,
@@ -309,6 +373,20 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
     return makeRegexRule(left, right, negate, [...'ims'].filter(c => flags.includes(c)).join(''));
   };
 
+  const processMixedList = (list: MixedAndXorOrList): DefaultRuleGroupType | null => {
+    const { combinator } = list;
+    const rules = members(
+      combinator,
+      list.expressions,
+      e =>
+        'combinator' in e
+          ? processMixedList(e as MixedAndXorOrList)
+          : (processSQLExpression(e) as DefaultRuleType | DefaultRuleGroupType | null),
+      getConstant
+    ) as DefaultRuleGroupArray;
+    return rules.length > 0 ? { combinator, rules } : null;
+  };
+
   const processSQLExpression = (
     expr: SQLExpression
   ): DefaultRuleType | DefaultRuleGroupTypeAny | null => {
@@ -318,7 +396,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         const val =
           expr.value.type === 'SimpleExprParentheses' ? expr.value.value.value[0] : expr.value;
         if (val.type === 'FunctionCall') return processRegexpLike(val, true);
-        const rule = processSQLExpression(val);
+        const rule = whole(() => processSQLExpression(val));
         /* instanbul ignore else */
         if (rule) {
           if (isRuleGroup(rule)) {
@@ -364,31 +442,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
             rules: rules as DefaultRuleGroupICArray,
           };
         }
-        const andXorOrList = generateMixedAndXorOrList(expr);
-        const { combinator } = andXorOrList;
-        // A subgroup emptied by unsupported rules would match everything
-        const toGroup = (group: MixedAndXorOrList): DefaultRuleGroupType | null => {
-          const rules = group.expressions
-            .map(o =>
-              'combinator' in o ? toGroup(o as MixedAndXorOrList) : processSQLExpression(o)
-            )
-            .filter(Boolean) as DefaultRuleGroupArray;
-          return rules.length > 0 ? { combinator: group.combinator, rules } : null;
-        };
-        const rules = andXorOrList.expressions
-          .map(
-            obj =>
-              ('combinator' in obj
-                ? toGroup(obj as MixedAndXorOrList)
-                : processSQLExpression(obj)) as DefaultRuleType | DefaultRuleGroupType | null
-          )
-          .filter(Boolean) as DefaultRuleGroupArray;
-        // v8 ignore else
-        if (rules.length > 0) {
-          return { combinator, rules };
-        }
-        // v8 ignore next
-        break;
+        return processMixedList(generateMixedAndXorOrList(expr));
       }
       case 'IsNullBooleanPrimary': {
         /* v8 ignore else -- @preserve */

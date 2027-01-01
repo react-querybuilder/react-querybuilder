@@ -160,14 +160,11 @@ describe.each([
   });
 });
 
-it('prunes only invalid rules from mixed groups', () => {
+it('drops "or" groups with invalid rules, but keeps their siblings', () => {
   const cypherFields = [toFullOption({ name: 'n.a', label: 'a' })];
   expect(parseCypher('n.a = 1 AND (n.b = 2 OR n.a = 3)', { fields: cypherFields })).toEqual({
     combinator: 'and',
-    rules: [
-      { field: 'n.a', operator: '=', value: 1 },
-      { combinator: 'or', rules: [{ field: 'n.a', operator: '=', value: 3 }] },
-    ],
+    rules: [{ field: 'n.a', operator: '=', value: 1 }],
   });
 });
 

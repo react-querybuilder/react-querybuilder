@@ -481,7 +481,6 @@ describe('valueSource: "field"', () => {
     it('ignores $or with operands rejected by getExpression', () => {
       const $or = [{ a: 1 }, { $expr: { $eq: ['$f1', { $abs: '$f2' }] } }];
       expect(parseMongoDB({ $or }, { getExpression: () => null })).toEqual(wrap());
-      // Operands with invalid fields only invalidate the rule
       expect(
         parseMongoDB(
           { $or },
@@ -493,7 +492,7 @@ describe('valueSource: "field"', () => {
                 : null,
           }
         )
-      ).toEqual({ combinator: 'or', rules: [{ field: 'a', operator: '=', value: 1 }] });
+      ).toEqual(wrap());
     });
 
     it('ignores variables compared to expressions', () => {
@@ -517,7 +516,7 @@ describe('valueSource: "field"', () => {
       );
     });
 
-    it('only drops rules with invalid fields from $or', () => {
+    it('ignores $or with invalid fields', () => {
       const fields = [{ name: 'f', label: 'f' }];
       for (const invalid of [
         1,
@@ -528,10 +527,7 @@ describe('valueSource: "field"', () => {
         { $regex: 'x' },
         { $not: { $gt: 1 } },
       ]) {
-        expect(parseMongoDB({ $or: [{ f: 1 }, { g: invalid }] }, { fields })).toEqual({
-          combinator: 'or',
-          rules: [{ field: 'f', operator: '=', value: 1 }],
-        });
+        expect(parseMongoDB({ $or: [{ f: 1 }, { g: invalid }] }, { fields })).toEqual(wrap());
       }
     });
 
@@ -1011,9 +1007,7 @@ describe('fields in compact ranges (#1253)', () => {
 
   it('ignores ranges of invalid fields', () => {
     expect(parseMongoDB({ f2: range }, { fields }).rules).toEqual([]);
-    expect(parseMongoDB({ $or: [{ f2: range }, { f1: 1 }] }, { fields }).rules).toEqual([
-      { field: 'f1', operator: '=', value: 1 },
-    ]);
+    expect(parseMongoDB({ $or: [{ f2: range }, { f1: 1 }] }, { fields }).rules).toEqual([]);
     expect(parseMongoDB({ f1: range }, { fields }).rules).toEqual([
       { field: 'f1', operator: 'between', value: '1,5' },
     ]);
@@ -1050,7 +1044,8 @@ describe('ranges with one invalid bound (#1253)', () => {
     it.each(ranges)('drops all of %j', range => {
       expect(parseMongoDB(range, options).rules).toEqual([]);
       expect(parseMongoDB({ $not: range }, options).rules).toEqual([]);
-      expect(parseMongoDB({ $or: [range, { f: 9 }] }, options).rules).toEqual([nine]);
+      expect(parseMongoDB({ $or: [range, { f: 9 }] }, options).rules).toEqual([]);
+      expect(parseMongoDB({ $and: [range, { f: 9 }] }, options).rules).toEqual([nine]);
     });
   });
 

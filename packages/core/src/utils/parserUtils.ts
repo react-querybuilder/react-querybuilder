@@ -114,13 +114,25 @@ export const applyBigIntOnOverflow = (
     ? BigInt(source)
     : num;
 
-/** Numeric literal text of exactly one, w/o lossy `Number` rounding */
-export const isOneLiteral = (text: string): boolean => {
-  const [, int, frac = '', exp = 0] = /^\+?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text) ?? [];
-  // Significant digits must be a lone "1", scaled to the ones place
-  const zeros = /^0*1(0*)$/.exec(`${int}${frac}`)?.[1];
-  return zeros !== undefined && zeros.length - frac.length + Number(exp) === 0;
+/**
+ * Canonical form of a numeric literal (significant digits and exponent, e.g. "15e-1" for "1.50"),
+ * for comparison w/o lossy `Number` rounding. Unrecognized text is returned as is.
+ */
+export const canonicalNumber = (text: string): string => {
+  const decimal = /^0x[\da-f]+$/i.test(text) ? `${BigInt(text)}` : text;
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(decimal);
+  if (!match) return text;
+  const [, sign, int, frac = '', exp = 0] = match;
+  const digits = `${int}${frac}`.replace(/^0+/, '');
+  const significant = digits.replace(/0+$/, '');
+  if (!significant) return '0';
+  const exponent = Number(exp) - frac.length + digits.length - significant.length;
+  return `${sign.replace('+', '')}${significant}e${exponent}`;
 };
+
+/** Numeric literal text of exactly one, w/o lossy `Number` rounding */
+export const isOneLiteral = (text: string): boolean =>
+  !/^0x/i.test(text) && canonicalNumber(text) === '1e0';
 
 /** Import of a match-all condition, e.g. `1 = 1` (`formatQuery`'s output for empty groups) */
 export function emptyGroup(independentCombinators?: false): DefaultRuleGroupType;
@@ -145,8 +157,110 @@ export const negateGroup = <RG extends DefaultRuleGroupTypeAny>(group: RG): RG =
 type RuleOrGroupNoIC = DefaultRuleType | DefaultRuleGroupType;
 
 /**
- * Drops rules whose field/operator combo is invalid per `fields`/`getValueSources`, then prunes
- * groups left empty (groups that were already empty are kept). No-op when `fields` is empty/undefined. Non-IC groups only.
+ * Tracks conditions omitted during import (unsupported, or rejected per `fields`). Omitting part of
+ * an "and" group only broadens the query, but omitting part of any other group, or of anything
+ * that's negated, changes its meaning.
+ */
+export const createOmissionTracker = () => {
+  let omissions = 0;
+
+  return {
+    /**
+     * Parses the members of a group. Falsy results are omitted. If anything was omitted at any depth
+     * and `combinator` isn't "and", returns an empty array, i.e. the group must be omitted.
+     *
+     * Constants (per `getConstant`) that don't affect the group, i.e. `true` within "and" and `false`
+     * within other groups, are skipped without counting as omissions.
+     */
+    members: <T, R>(
+      combinator: string,
+      items: readonly T[],
+      parse: (item: T) => R | null | false,
+      getConstant?: (item: T) => boolean | undefined
+    ): R[] => {
+      const previous = omissions;
+      const kept: R[] = [];
+      for (const item of items) {
+        if (getConstant?.(item) === (combinator === 'and')) continue;
+        const result = parse(item);
+        if (result) kept.push(result);
+        else omissions++;
+      }
+      return combinator === 'and' || omissions === previous ? kept : [];
+    },
+    /**
+     * Returns the result of `parse`, or `null` if anything was omitted at any depth. Use for negated
+     * conditions. Only the `null` itself counts as an omission (once it reaches `members`).
+     */
+    whole: <R>(parse: () => R): R | null => {
+      const previous = omissions;
+      const result = parse();
+      const isWhole = omissions === previous;
+      omissions = previous;
+      return isWhole ? result : null;
+    },
+  };
+};
+
+/**
+ * Evaluates a comparison of two number literals, given as values or {@link canonicalNumber} output.
+ * Returns `undefined` for `1 = 1`, which is imported as an empty group, and for operators other than
+ * (in)equality.
+ */
+export const evalNumberComparison = (
+  operator: string,
+  left: number | bigint | string,
+  right: number | bigint | string
+): boolean | undefined => {
+  if (operator !== '=' && operator !== '!=') return undefined;
+  // Loose equality compares `bigint` w/ `number` exactly
+  const equal = left == right;
+  if (equal && operator === '=' && (left === 1 || left === '1e0')) return undefined;
+  return operator === '=' ? equal : !equal;
+};
+
+/** Evaluates a group, if all of its members are constants */
+export const combineConstants = (
+  combinator: string,
+  constants: (boolean | undefined)[]
+): boolean | undefined =>
+  constants.length === 0 || constants.includes(undefined)
+    ? undefined
+    : combinator === 'and'
+      ? constants.every(Boolean)
+      : combinator === 'or'
+        ? constants.includes(true)
+        : constants.filter(Boolean).length % 2 === 1;
+
+/** Negates a constant, if it is one */
+export const negateConstant = (constant: boolean | undefined): boolean | undefined =>
+  constant === undefined ? undefined : !constant;
+
+/**
+ * Omits rules that fail `isSupported`, "or"/negated groups containing them, and groups left empty
+ * (groups that were already empty are kept). Non-IC groups only.
+ */
+export const omitRules = (
+  rules: RuleOrGroupNoIC[],
+  isSupported: (rule: DefaultRuleType) => boolean
+): RuleOrGroupNoIC[] => {
+  const { members, whole } = createOmissionTracker();
+  const hasRule = (rs: RuleOrGroupNoIC[]): boolean =>
+    rs.some(r => !isRuleGroup(r) || hasRule(r.rules));
+  const visit = (r: RuleOrGroupNoIC): RuleOrGroupNoIC | null => {
+    if (!isRuleGroup(r)) return isSupported(r) ? r : null;
+    const visitGroup = () => {
+      const kept = members(r.combinator, r.rules, visit);
+      return hasRule(kept) || !hasRule(r.rules) ? { ...r, rules: kept } : null;
+    };
+    return r.not ? whole(visitGroup) : visitGroup();
+  };
+  return members('and', rules, visit);
+};
+
+/**
+ * Omits rules whose field/operator combo is invalid per `fields`/`getValueSources` (see
+ * {@link omitRules}). No-op when `fields` is empty/undefined. Non-IC groups only.
  */
 export const filterRulesByFields = (
   rules: RuleOrGroupNoIC[],
@@ -155,30 +269,20 @@ export const filterRulesByFields = (
   const fieldsFlat = getFieldsArray(options.fields);
   if (fieldsFlat.length === 0) return rules;
   const { getValueSources } = options;
-  const hasRule = (rs: RuleOrGroupNoIC[]): boolean =>
-    rs.some(r => !isRuleGroup(r) || hasRule(r.rules));
-  const walk = (rs: RuleOrGroupNoIC[]): RuleOrGroupNoIC[] =>
-    rs.flatMap((r): RuleOrGroupNoIC[] => {
-      if (isRuleGroup(r)) {
-        const kept = walk(r.rules);
-        return hasRule(kept) || !hasRule(r.rules) ? [{ ...r, rules: kept }] : [];
-      }
-      // With `valueSource: 'field'`, every field in `value` must be valid
-      const subordinateFieldNames: (string | undefined)[] =
-        r.valueSource !== 'field' ? [undefined] : Array.isArray(r.value) ? r.value : [r.value];
-      return subordinateFieldNames.every(subordinateFieldName =>
-        fieldIsValidUtil({
-          fieldName: r.field,
-          fieldsFlat,
-          operator: r.operator,
-          subordinateFieldName,
-          getValueSources,
-        })
-      )
-        ? [r]
-        : [];
-    });
-  return walk(rules);
+  return omitRules(rules, r => {
+    // With `valueSource: 'field'`, every field in `value` must be valid
+    const subordinateFieldNames: (string | undefined)[] =
+      r.valueSource !== 'field' ? [undefined] : Array.isArray(r.value) ? r.value : [r.value];
+    return subordinateFieldNames.every(subordinateFieldName =>
+      fieldIsValidUtil({
+        fieldName: r.field,
+        fieldsFlat,
+        operator: r.operator,
+        subordinateFieldName,
+        getValueSources,
+      })
+    );
+  });
 };
 
 const regexOperatorNames = new Set(['matches', 'doesNotMatch']);
