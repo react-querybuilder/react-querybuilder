@@ -353,8 +353,9 @@ function parseMongoDB(
   }
 
   /**
-   * Whether two `$and`/`$or` clauses are a range of one field with an invalid bound. The whole range
-   * is dropped, since keeping half of it could change the query's meaning.
+   * Whether two `$and`/`$or` clauses are a range of one field with an invalid bound. If not importable
+   * as "between"/"notBetween", the whole range is dropped, since keeping half of it could change the
+   * query's meaning.
    */
   function isInvalidRange(
     clauses: Record<string, unknown>[],
@@ -482,11 +483,6 @@ function parseMongoDB(
         const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
         const fieldRange = processFieldRange('between', clauses.$gte, clauses.$lte);
         if (fieldRange !== undefined) return fieldRange;
-        if (isInvalidRange(keyValue, '$gte', '$lte')) {
-          // Still count unsupported values
-          keyValue.forEach(c => processMongoDbQueryObject(c));
-          return false;
-        }
         if (
           ruleKey1 === ruleKey2 &&
           !ruleKey1.startsWith('$') &&
@@ -516,6 +512,11 @@ function parseMongoDB(
           }
           return { field: ruleKey1, operator: 'between', value };
         }
+        if (isInvalidRange(keyValue, '$gte', '$lte')) {
+          // Still count unsupported values
+          keyValue.forEach(c => processMongoDbQueryObject(c));
+          return false;
+        }
       }
 
       const rules = keyValue.map(l => processMongoDbQueryObject(l)).filter(Boolean) as (
@@ -536,11 +537,6 @@ function parseMongoDB(
         const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
         const fieldRange = processFieldRange('notBetween', clauses.$lt, clauses.$gt);
         if (fieldRange !== undefined) return fieldRange;
-        if (isInvalidRange(keyValue, '$lt', '$gt')) {
-          // Still count unsupported values
-          keyValue.forEach(c => processMongoDbQueryObject(c));
-          return false;
-        }
         if (
           ruleKey1 === ruleKey2 &&
           !ruleKey1.startsWith('$') &&
@@ -569,6 +565,11 @@ function parseMongoDB(
             value = listsAsArrays ? [val2, val1] : joinWith([val2, val1], ',');
           }
           return { field: ruleKey1, operator: 'notBetween', value };
+        }
+        if (isInvalidRange(keyValue, '$lt', '$gt')) {
+          // Still count unsupported values
+          keyValue.forEach(c => processMongoDbQueryObject(c));
+          return false;
         }
       }
 

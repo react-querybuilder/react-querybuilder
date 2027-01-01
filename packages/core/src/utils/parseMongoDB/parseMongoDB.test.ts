@@ -5,6 +5,7 @@ import type {
   FullField,
   OptionGroup,
   ValueSources,
+  RuleType,
 } from '../../types';
 import { formatQuery } from '../formatQuery';
 import { toFullOption } from '../optGroupUtils';
@@ -1053,6 +1054,18 @@ describe('ranges with one invalid bound (#1253)', () => {
     });
   });
 
+  it.each([
+    ['>=', 'between', { f: { $gte: 1, $lte: 5 } }],
+    ['<=', 'between', { $and: [{ f: { $gte: 1 } }, { f: { $lte: 5 } }] }],
+    ['>', 'notBetween', { $or: [{ f: { $lt: 1 } }, { f: { $gt: 5 } }] }],
+  ])('%s disallowed: keeps allowed "%s"', (disallowed, operator, range) => {
+    const getValueSources = (_f: string, op: string): ValueSources =>
+      op === disallowed ? ['field'] : ['value'];
+    expect(parseMongoDB(range, { fields, getValueSources }).rules).toEqual([
+      { field: 'f', operator, value: '1,5' },
+    ]);
+  });
+
   it('drops all of a negated compact range', () => {
     const getValueSources = (_f: string, operator: string): ValueSources =>
       operator === 'between' || operator === '<=' ? ['field'] : ['value'];
@@ -1236,6 +1249,14 @@ describe('large integers in string input (#1230)', () => {
       { field: 'b', operator: 'between', value: [-big, big] },
       { field: '__proto__', operator: '=', value: big },
     ]);
+  });
+
+  it('parses deeply nested values', () => {
+    const depth = 100_000;
+    const json = `${'['.repeat(depth)}9007199254740993${']'.repeat(depth)}`;
+    let v: unknown = (value(`{ "$eq": ${json} }`) as RuleType).value;
+    for (let i = 0; i < depth; i++) v = (v as unknown[])[0];
+    expect(v).toBe(big);
   });
 
   it('round-trips the "mongodb" format', () => {

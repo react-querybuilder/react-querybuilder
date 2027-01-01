@@ -11,14 +11,22 @@ export const isPrimitive = (v: unknown): v is string | number | bigint | boolean
 // String literals are matched so digits within them are skipped
 const jsonStringOrNumber = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?/g;
 
-/** Replaces each string in `quoted` that is a number in `parsed` with a `bigint`. */
+/**
+ * Replaces each string in `quoted` that is a number in `parsed` with a `bigint`. Iterative since
+ * `JSON.parse` accepts deeper nesting than the call stack.
+ */
 const restoreBigInts = (parsed: unknown, quoted: unknown): unknown => {
-  if (typeof parsed === 'number' && typeof quoted === 'string') return BigInt(quoted);
-  if (parsed !== null && typeof parsed === 'object') {
-    const target = quoted as Record<string, unknown>;
-    for (const [k, v] of Object.entries(parsed)) target[k] = restoreBigInts(v, target[k]);
+  const root = [quoted];
+  const stack: [source: object, target: object][] = [[[parsed], root]];
+  while (stack.length > 0) {
+    const [source, target] = stack.pop()!;
+    const t = target as Record<string, unknown>;
+    for (const [k, v] of Object.entries(source)) {
+      if (typeof v === 'number' && typeof t[k] === 'string') t[k] = BigInt(t[k]);
+      else if (v !== null && typeof v === 'object') stack.push([v, t[k] as object]);
+    }
   }
-  return quoted;
+  return root[0];
 };
 
 /**
