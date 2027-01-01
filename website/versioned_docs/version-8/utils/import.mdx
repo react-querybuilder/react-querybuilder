@@ -694,6 +694,12 @@ parseSQL('a = 1 or 1 = 1');
 // { combinator: 'or', rules: [{ field: 'a', operator: '=', value: 1 }, { combinator: 'and', rules: [] }] }
 ```
 
+:::note
+
+Without `listsAsArrays`, `parseMongoDB` ignores `$in`/`$nin` lists containing values like `null`, `ObjectId`s, or `Date`s, since they would be converted to strings. Use `listsAsArrays: true` to import them.
+
+:::
+
 ### Large integers
 
 By default, integers outside the safe range of the `number` type (beyond `Number.MAX_SAFE_INTEGER` or `Number.MIN_SAFE_INTEGER`) are rounded. To generate `bigint` values for them instead, use the `bigIntOnOverflow` option.
@@ -706,7 +712,7 @@ parseCEL('id == 9007199254740993', { bigIntOnOverflow: true });
 // { combinator: 'and', rules: [{ field: 'id', operator: '=', value: 9007199254740993n }] }
 ```
 
-This option applies to `parseSQL`, `parseSpEL`, `parseCEL`, `parseJSONata`, `parseCypher`/`parseGQL`, `parseSPARQL`, and `parseGremlin`. Integers within the safe range are always `number`s. `parseMongoDB` keeps any `bigint` values in the object it's given, but numbers in a JSON string are rounded.
+This option applies to `parseSQL`, `parseSpEL`, `parseCEL`, `parseJSONata`, `parseCypher`/`parseGQL`, `parseSPARQL`, `parseGremlin`, and `parseMongoDB`. Integers within the safe range are always `number`s. `parseMongoDB` always keeps `bigint` values in the object it's given; the option only affects numbers in a JSON string.
 
 ### Independent combinators
 

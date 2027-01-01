@@ -210,3 +210,14 @@ describe('parseMongoDBExpression via handler directly', () => {
     expect(expressionParserMongoDB('hello', anyCtx)).toEqual({ kind: 'value', value: 'hello' });
   });
 });
+
+describe('nested arrays and regexes (core#1254)', () => {
+  it.each<[string, Record<string, unknown>]>([
+    ['nested arguments', { $add: ['$a', [['$b']]] }],
+    ['a nested argument', { $abs: [['$b']] }],
+    ['a regex argument', { $add: ['$a', /x/] }],
+  ])('rejects %s', (_, node) => {
+    expect(expressionParserMongoDB(node, anyCtx)).toBeNull();
+    expect(parseMongoDB({ $expr: { $gt: ['$price', node] } }, opt).rules).toEqual([]);
+  });
+});

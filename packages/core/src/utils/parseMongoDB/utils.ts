@@ -8,6 +8,46 @@ export const getRegExStr = (re: string | RegExp): string =>
 export const isPrimitive = (v: unknown): v is string | number | bigint | boolean =>
   typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean';
 
+// String literals are matched so digits within them are skipped
+const jsonStringOrNumber = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?/g;
+
+/**
+ * Replaces each string in `quoted` that is a number in `parsed` with a `bigint`. Iterative since
+ * `JSON.parse` accepts deeper nesting than the call stack.
+ */
+const restoreBigInts = (parsed: unknown, quoted: unknown): unknown => {
+  const root = [quoted];
+  const stack: [source: object, target: object][] = [[[parsed], root]];
+  while (stack.length > 0) {
+    const [source, target] = stack.pop()!;
+    const t = target as Record<string, unknown>;
+    for (const [k, v] of Object.entries(source)) {
+      if (typeof v === 'number' && typeof t[k] === 'string') t[k] = BigInt(t[k]);
+      else if (v !== null && typeof v === 'object') stack.push([v, t[k] as object]);
+    }
+  }
+  return root[0];
+};
+
+/**
+ * `JSON.parse`, but integers outside the safe range of `number` are parsed as `bigint`s. (The
+ * reviver's `context.source` isn't available in all runtimes.)
+ */
+export const parseJsonWithBigInts = (json: string): unknown => {
+  const parsed: unknown = JSON.parse(json);
+  const quoted = json.replaceAll(jsonStringOrNumber, m =>
+    /^-?\d+$/.test(m) && !Number.isSafeInteger(Number(m)) ? `"${m}"` : m
+  );
+  return restoreBigInts(parsed, JSON.parse(quoted));
+};
+
+/**
+ * Whether a value can be a list item, range bound, or `$expr` operand. (Direct comparisons like
+ * `$eq` also accept arrays and objects.)
+ */
+export const isMongoDbComparable = (v: unknown): boolean =>
+  !(Array.isArray(v) || isPojo(v) || v instanceof RegExp);
+
 export const mongoDbToRqbOperatorMap: Partial<
   Record<MongoDbSupportedOperators, DefaultOperatorName>
 > = {

@@ -34,12 +34,14 @@ import {
   flipMongoDbOperator,
   getRegExStr,
   isMongoDBExpressionOperand,
+  isMongoDbComparable,
   isMongoDbFieldPath,
   isPrimitive,
   mongoDbExprComparisonMap,
   mongoDbFieldPair,
   mongoDbFieldRef,
   mongoDbToRqbOperatorMap,
+  parseJsonWithBigInts,
 } from './utils';
 
 /**
@@ -180,6 +182,9 @@ function parseMongoDB(
       getValueSources,
     });
 
+  // Without `listsAsArrays`, list items and range bounds are converted to strings
+  const isListItem = (v: unknown) => isPrimitive(v) || (listsAsArrays && isMongoDbComparable(v));
+
   const exprCtx: ParseMongoDBExpressionContext = {
     fieldExists: fieldName => fieldsFlat.length === 0 || fieldsFlat.some(f => f.name === fieldName),
   };
@@ -246,6 +251,7 @@ function parseMongoDB(
           return false;
         }
         // literal <op> expression → lhs = expression, flip operator
+        if (!isMongoDbComparable(l)) return unsupported();
         const node = parseOperand(r);
         if (node) {
           return { field: '', operator: flipMongoDbOperator(rqbOp), lhs: node, value: l };
@@ -265,6 +271,7 @@ function parseMongoDB(
         return false;
       }
       // expression <op> literal → lhs = expression, plain value
+      if (!isMongoDbComparable(r)) return unsupported();
       const node = parseOperand(l);
       if (node) {
         return { field: '', operator: rqbOp, lhs: node, value: r };
@@ -291,7 +298,12 @@ function parseMongoDB(
       if (field === null || field !== mongoDbFieldRef(a2[0])) return undefined;
       const [from, to] = [a1[1], a2[1]];
       if (!isMongoDBExpressionOperand(from) && !isMongoDBExpressionOperand(to)) return undefined;
-      if (field.startsWith('$')) return unsupported();
+      if (
+        field.startsWith('$') ||
+        [from, to].some(v => !isMongoDBExpressionOperand(v) && !isMongoDbComparable(v))
+      ) {
+        return unsupported();
+      }
       const fromNode = parseOperand(from);
       const toNode = parseOperand(to);
       const operator: DefaultOperatorName = between ? 'between' : 'notBetween';
@@ -340,6 +352,35 @@ function parseMongoDB(
     return { field, operator, value, valueSource: 'field' };
   }
 
+  /** Whether either bound of a range is disallowed. Custom bound handlers do their own validation. */
+  function hasRejectedBound(field: string, ...bounds: ('$gte' | '$lte' | '$gt' | '$lt')[]) {
+    return (
+      !bounds.some(op => typeof additionalOperators[op] === 'function') &&
+      !bounds.every(op => fieldIsValid(field, mongoDbToRqbOperatorMap[op]!))
+    );
+  }
+
+  /**
+   * Whether two `$and`/`$or` clauses are a range of one field with an invalid bound. If not importable
+   * as "between"/"notBetween", the whole range is dropped, since keeping half of it could change the
+   * query's meaning.
+   */
+  function isInvalidRange(
+    clauses: Record<string, unknown>[],
+    lowerOp: '$gte' | '$lt',
+    upperOp: '$lte' | '$gt'
+  ) {
+    const [[field, a], [otherField, b]] = clauses.map(c => Object.entries(c)[0]);
+    if (field !== otherField || field.startsWith('$') || !isPojo(a) || !isPojo(b)) return false;
+    const ops = [...objectKeys(a), ...objectKeys(b)];
+    const bounds = [lowerOp, upperOp];
+    return (
+      ops.length === 2 &&
+      bounds.every(op => ops.includes(op)) &&
+      hasRejectedBound(field, lowerOp, upperOp)
+    );
+  }
+
   function processMongoDbQueryBooleanOperator(
     field: string,
     mdbOperator: MongoDbSupportedOperators,
@@ -363,11 +404,13 @@ function parseMongoDB(
         if (fieldIsValid(field, 'notNull')) {
           return { field, operator: 'notNull', value: null };
         }
-      } else {
+      } else if (!(keyValue instanceof RegExp)) {
         operator = mongoDbToRqbOperatorMap[mdbOperator]!;
         if (fieldIsValid(field, operator)) {
           return { field, operator, value: keyValue };
         }
+      } else {
+        return unsupported();
       }
     } else if (mdbOperator === '$regex' && typeof (keyValue?.source ?? keyValue) === 'string') {
       // Reverse `formatQuery` templates (`^x` → beginsWith, etc.); unescape plain literals
@@ -400,7 +443,7 @@ function parseMongoDB(
       if (fieldIsValid(field, op)) {
         return { field, operator: op, value: v };
       }
-    } else if (mdbOperator === '$in' && Array.isArray(keyValue)) {
+    } else if (mdbOperator === '$in' && Array.isArray(keyValue) && keyValue.every(isListItem)) {
       if (fieldIsValid(field, 'in')) {
         value = listsAsArrays
           ? keyValue
@@ -410,7 +453,7 @@ function parseMongoDB(
             );
         return { field, operator: 'in', value };
       }
-    } else if (mdbOperator === '$nin' && Array.isArray(keyValue)) {
+    } else if (mdbOperator === '$nin' && Array.isArray(keyValue) && keyValue.every(isListItem)) {
       if (fieldIsValid(field, 'notIn')) {
         value = listsAsArrays
           ? keyValue
@@ -456,6 +499,9 @@ function parseMongoDB(
           objectKeys(rule1[ruleKey1]).length === 1 &&
           isPojo(rule2[ruleKey2]) &&
           objectKeys(rule2[ruleKey2]).length === 1 &&
+          [...Object.values(rule1[ruleKey1]), ...Object.values(rule2[ruleKey2])].every(
+            isListItem
+          ) &&
           (('$gte' in rule1[ruleKey1] &&
             '$lte' in rule2[ruleKey2] &&
             rule2[ruleKey2].$lte >= rule1[ruleKey1].$gte) ||
@@ -463,15 +509,21 @@ function parseMongoDB(
               '$gte' in rule2[ruleKey2] &&
               rule1[ruleKey1].$lte >= rule2[ruleKey2].$gte))
         ) {
+          // `??` would discard `null` bounds
           const [val1, val2] = [
-            rule1[ruleKey1].$gte ?? rule1[ruleKey1].$lte,
-            rule2[ruleKey2].$lte ?? rule2[ruleKey2].$gte,
+            '$gte' in rule1[ruleKey1] ? rule1[ruleKey1].$gte : rule1[ruleKey1].$lte,
+            '$lte' in rule2[ruleKey2] ? rule2[ruleKey2].$lte : rule2[ruleKey2].$gte,
           ];
           let value = listsAsArrays ? [val1, val2] : joinWith([val1, val2], ',');
           if (val1 > val2) {
             value = listsAsArrays ? [val2, val1] : joinWith([val2, val1], ',');
           }
           return { field: ruleKey1, operator: 'between', value };
+        }
+        if (isInvalidRange(keyValue, '$gte', '$lte')) {
+          // Still count unsupported values
+          keyValue.forEach(c => processMongoDbQueryObject(c));
+          return false;
         }
       }
 
@@ -501,6 +553,9 @@ function parseMongoDB(
           objectKeys(rule1[ruleKey1]).length === 1 &&
           isPojo(rule2[ruleKey2]) &&
           objectKeys(rule2[ruleKey2]).length === 1 &&
+          [...Object.values(rule1[ruleKey1]), ...Object.values(rule2[ruleKey2])].every(
+            isListItem
+          ) &&
           (('$gt' in rule1[ruleKey1] &&
             '$lt' in rule2[ruleKey2] &&
             rule1[ruleKey1].$gt >= rule2[ruleKey2].$lt) ||
@@ -508,15 +563,21 @@ function parseMongoDB(
               '$gt' in rule2[ruleKey2] &&
               rule2[ruleKey2].$gt >= rule1[ruleKey1].$lt))
         ) {
+          // `??` would discard `null` bounds
           const [val1, val2] = [
-            rule1[ruleKey1].$gt ?? rule1[ruleKey1].$lt,
-            rule2[ruleKey2].$lt ?? rule2[ruleKey2].$gt,
+            '$gt' in rule1[ruleKey1] ? rule1[ruleKey1].$gt : rule1[ruleKey1].$lt,
+            '$lt' in rule2[ruleKey2] ? rule2[ruleKey2].$lt : rule2[ruleKey2].$gt,
           ];
           let value = listsAsArrays ? [val1, val2] : joinWith([val1, val2], ',');
           if (val1 > val2) {
             value = listsAsArrays ? [val2, val1] : joinWith([val2, val1], ',');
           }
           return { field: ruleKey1, operator: 'notBetween', value };
+        }
+        if (isInvalidRange(keyValue, '$lt', '$gt')) {
+          // Still count unsupported values
+          keyValue.forEach(c => processMongoDbQueryObject(c));
+          return false;
         }
       }
 
@@ -600,7 +661,9 @@ function parseMongoDB(
         if (
           field.startsWith('$') ||
           isPojo(val) ||
-          [val].flat().some(v => typeof v === 'string' && v.startsWith('$'))
+          [val].flat().some(v => typeof v === 'string' && v.startsWith('$')) ||
+          // Lists are checked item by item
+          (op !== '$in' && op !== '$nin' && !isMongoDbComparable(val))
         ) {
           return unsupported();
         }
@@ -668,7 +731,13 @@ function parseMongoDB(
         );
         if (hasUnsupportedOperator) unsupported();
 
-        if ('$gte' in keyValue && '$lte' in keyValue) {
+        // If only "between" is disallowed, the bounds are imported separately
+        if (
+          '$gte' in keyValue &&
+          '$lte' in keyValue &&
+          [keyValue.$gte, keyValue.$lte].every(isListItem) &&
+          fieldIsValid(field, 'between')
+        ) {
           // This is (at least) a compact "between" clause
           betweenRule = {
             field,
@@ -679,19 +748,29 @@ function parseMongoDB(
           };
         }
 
+        // As in `isInvalidRange`
+        const dropBounds =
+          '$gte' in keyValue && '$lte' in keyValue && hasRejectedBound(field, '$gte', '$lte');
+
         const rules = operators
           // filter out $not
           .filter(op => !(notRule && op === '$not'))
           // filter out $gte and $lte if they were both present
           .filter(op => !(betweenRule && (op === '$gte' || op === '$lte')))
-          .map(op =>
-            op in additionalOperators && typeof additionalOperators[op] === 'function'
-              ? additionalOperators[op](field, op, keyValue[op], otherOptions)
-              : // Rejected `$not` conditions have already been counted if unsupported
-                op === '$not' && isPojo(keyValue.$not)
-                ? false
-                : processMongoDbQueryBooleanOperator(field, op, keyValue[op], keyValue.$options)
-          )
+          .map(op => {
+            if (op in additionalOperators && typeof additionalOperators[op] === 'function') {
+              return additionalOperators[op](field, op, keyValue[op], otherOptions);
+            }
+            // Rejected `$not` conditions have already been counted if unsupported
+            if (op === '$not' && isPojo(keyValue.$not)) return false;
+            const rule = processMongoDbQueryBooleanOperator(
+              field,
+              op,
+              keyValue[op],
+              keyValue.$options
+            );
+            return !(dropBounds && (op === '$gte' || op === '$lte')) && rule;
+          })
           .filter(Boolean) as (DefaultRuleGroupType | DefaultRuleType)[];
 
         if (notRule) {
@@ -739,7 +818,9 @@ function parseMongoDB(
   let mongoDbPOJO = mongoDbRules;
   if (typeof mongoDbRules === 'string') {
     try {
-      mongoDbPOJO = JSON.parse(mongoDbRules);
+      mongoDbPOJO = (
+        options.bigIntOnOverflow ? parseJsonWithBigInts(mongoDbRules) : JSON.parse(mongoDbRules)
+      ) as Record<string, unknown>;
     } catch {
       return prepare(emptyRuleGroup);
     }
