@@ -275,6 +275,33 @@ describe('format-specific groups (#1236)', () => {
       }
     );
 
+    it('compares large integers and decimals exactly', () => {
+      const [n, m] = ['9007199254740992', '9007199254740993'];
+      const or = { combinator: 'or', rules: [rule('a')] };
+      for (const f of [
+        `${n} = ${m}`,
+        `not (${n} <> ${m})`,
+        '0.1 = 0.10000000000000000001',
+        '0x20000000000000 = 0x20000000000001',
+        '10 = 1.5',
+      ]) {
+        expect(parseSQL(`a = 1 or ${f}`)).toEqual(or);
+        expect(parseSQL(`a = 1 or ${f}`, { bigIntOnOverflow: true })).toEqual(or);
+      }
+      for (const t of [`${n} = ${n}`, '0.50 = 0.5', '0 = 0.0', '-1.0 = -1']) {
+        expect(parseSQL(`a = 1 and ${t}`).rules).toEqual([rule('a')]);
+      }
+      const bigIntOnOverflow = true;
+      expect(parseCEL(`a == 1 || ${n} == ${m}`, { bigIntOnOverflow })).toEqual(or);
+      expect(parseSpEL(`a == 1 or ${n} == ${m}`, { bigIntOnOverflow })).toEqual(or);
+      // `bigint` vs. `number`
+      expect(parseCEL('a == 1 || 10000000000000000 != 1e16', { bigIntOnOverflow })).toEqual(or);
+      expect(parseSpEL('a == 1 or 10000000000000000L != 1e16', { bigIntOnOverflow })).toEqual(or);
+      expect(parseCEL('a == 1 || 1e20 != 1e20')).toEqual(or);
+      expect(parseSQL('a = 1 and 0x1 = 1').rules).toEqual([rule('a')]);
+      expect(parseSQL('a = 1 or 0x1 = 1')).toEqual(empty);
+    });
+
     it('SQL: skips `false` in "xor"', () => {
       expect(parseSQL('a = 1 xor b = 1 xor false')).toEqual({
         combinator: 'xor',

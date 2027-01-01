@@ -114,13 +114,25 @@ export const applyBigIntOnOverflow = (
     ? BigInt(source)
     : num;
 
-/** Numeric literal text of exactly one, w/o lossy `Number` rounding */
-export const isOneLiteral = (text: string): boolean => {
-  const [, int, frac = '', exp = 0] = /^\+?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text) ?? [];
-  // Significant digits must be a lone "1", scaled to the ones place
-  const zeros = /^0*1(0*)$/.exec(`${int}${frac}`)?.[1];
-  return zeros !== undefined && zeros.length - frac.length + Number(exp) === 0;
+/**
+ * Canonical form of a numeric literal (significant digits and exponent, e.g. "15e-1" for "1.50"),
+ * for comparison w/o lossy `Number` rounding. Unrecognized text is returned as is.
+ */
+export const canonicalNumber = (text: string): string => {
+  const decimal = /^0x[\da-f]+$/i.test(text) ? `${BigInt(text)}` : text;
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(decimal);
+  if (!match) return text;
+  const [, sign, int, frac = '', exp = 0] = match;
+  const digits = `${int}${frac}`.replace(/^0+/, '');
+  const significant = digits.replace(/0+$/, '');
+  if (!significant) return '0';
+  const exponent = Number(exp) - frac.length + digits.length - significant.length;
+  return `${sign.replace('+', '')}${significant}e${exponent}`;
 };
+
+/** Numeric literal text of exactly one, w/o lossy `Number` rounding */
+export const isOneLiteral = (text: string): boolean =>
+  !/^0x/i.test(text) && canonicalNumber(text) === '1e0';
 
 /** Import of a match-all condition, e.g. `1 = 1` (`formatQuery`'s output for empty groups) */
 export function emptyGroup(independentCombinators?: false): DefaultRuleGroupType;
@@ -191,21 +203,21 @@ export const createOmissionTracker = () => {
 };
 
 /**
- * Evaluates a comparison of two number literals. Returns `undefined` for `1 = 1`, which is imported
- * as an empty group, and for operators other than (in)equality.
+ * Evaluates a comparison of two number literals, given as values or {@link canonicalNumber} output.
+ * Returns `undefined` for `1 = 1`, which is imported as an empty group, and for operators other than
+ * (in)equality.
  */
 export const evalNumberComparison = (
   operator: string,
-  left: number | bigint,
-  right: number | bigint
-): boolean | undefined =>
-  operator === '='
-    ? left === right && left === 1
-      ? undefined
-      : left === right
-    : operator === '!='
-      ? left !== right
-      : undefined;
+  left: number | bigint | string,
+  right: number | bigint | string
+): boolean | undefined => {
+  if (operator !== '=' && operator !== '!=') return undefined;
+  // Loose equality compares `bigint` w/ `number` exactly
+  const equal = left == right;
+  if (equal && operator === '=' && (left === 1 || left === '1e0')) return undefined;
+  return operator === '=' ? equal : !equal;
+};
 
 /** Evaluates a group, if all of its members are constants */
 export const combineConstants = (

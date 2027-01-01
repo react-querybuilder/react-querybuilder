@@ -14,6 +14,7 @@ import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
+  canonicalNumber,
   combineConstants,
   createOmissionTracker,
   emptyGroup,
@@ -149,8 +150,8 @@ const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefin
       return expr.left.type === 'Number' && expr.right.type === 'Number'
         ? evalNumberComparison(
             normalizeOperator(expr.operator),
-            Number(expr.left.value),
-            Number(expr.right.value)
+            canonicalNumber(expr.left.value),
+            canonicalNumber(expr.right.value)
           )
         : undefined;
     default:
