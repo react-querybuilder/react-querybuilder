@@ -461,6 +461,9 @@ describe('options', () => {
       expect(parseSQL(`${baseField} like ${subField}`, { fields })).toEqual(
         wrapRule({ field: baseField, operator: '=', value: `${subField}`, valueSource: 'field' })
       );
+      expect(parseSQL(`${baseField} not like ${subField}`, { fields })).toEqual(
+        wrapRule({ field: baseField, operator: '!=', value: `${subField}`, valueSource: 'field' })
+      );
     });
 
     it('handles LIKE clauses with wildcards', () => {

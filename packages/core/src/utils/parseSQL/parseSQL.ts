@@ -715,7 +715,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         } else if (isSQLIdentifier(expr.left) && isSQLIdentifier(expr.right)) {
           const baseFieldName = getFieldName(expr.left);
           const subordinateFieldName = getFieldName(expr.right);
-          const operator: DefaultOperatorName = '=';
+          const operator: DefaultOperatorName = expr.hasNot ? '!=' : '=';
           if (fieldIsValid(baseFieldName, operator, subordinateFieldName)) {
             return {
               field: baseFieldName,
