@@ -257,6 +257,38 @@ describe('w/o `bigIntOnOverflow`', () => {
     expect(result).toStrictEqual({ between: [big, hi] });
   });
 
+  it.each<[unknown[], string[]]>([
+    [
+      ['1152921504606846990', 2 ** 60],
+      ['1152921504606846990', '1152921504606847000'],
+    ],
+    [
+      ['99999999999999995000000', 1e23],
+      ['99999999999999995000000', '1e+23'],
+    ],
+    [
+      [-1e23, '-99999999999999995000000'],
+      ['-1e+23', '-99999999999999995000000'],
+    ],
+  ])('orders %o by printed value', (value, [from, to]) => {
+    const rule = { field: '', lhs: g, operator: 'between', value };
+    expect(
+      getExpressionRuleProcessorSequelize()(rule, {
+        format: 'sequelize',
+        parseNumbers: true,
+        context: {
+          sequelizeOperators: { between: 'between' },
+          sequelizeWhere: (_: unknown, logic: Record<string, unknown>) => logic,
+          sequelizeLiteral: (v: string) => v,
+          sequelizeCol: (v: string) => v,
+        },
+      })
+    ).toStrictEqual({ between: [from, to] });
+    expect(expressionRuleProcessorSQL(rule, { format: 'sql', parseNumbers: true })).toBe(
+      `g between ${from} and ${to}`
+    );
+  });
+
   it('still rounds bound parameters', () => {
     expect(
       formatQuery(

@@ -5,6 +5,7 @@ import {
   shouldRenderAsNumber,
   toArray,
   parseNumberForFormat,
+  isRenderedLess,
 } from '@react-querybuilder/core';
 import { defaultFunctionMeta } from './functions/meta';
 import type { ExpressionFunctionMetaRegistry, ResolvedExpressions } from './types';
@@ -24,19 +25,15 @@ export const mergeFunctionMeta = (
 
 // Formats w/ inline number literals
 const textFormats = new Set<unknown>(
-  'sql cel spel elasticsearch natural_language jsonata cypher gql sparql mongodb'.split(' ')
+  'sql cel spel elasticsearch natural_language jsonata cypher gql sparql mongodb sequelize'.split(
+    ' '
+  )
 );
 
 // Formats whose `between` bounds w/ `lhs` are inline text, so must keep all digits
 const exactBoundFormats = new Set<unknown>(
   'sql cel spel elasticsearch natural_language jsonata cypher gql sparql sequelize'.split(' ')
 );
-
-// Large `number`s print inexactly (`2 ** 60` as `...847000`, not `...846976`)
-const toPrintedValue = (v: number | bigint) =>
-  Number.isInteger(v) && !Number.isSafeInteger(v) && Math.abs(v as number) < 1e21
-    ? BigInt(String(v))
-    : v;
 
 /**
  * Converts a non-expression `between`/`notBetween` value (array or comma-separated string)
@@ -79,8 +76,10 @@ const getLiteralBetweenBounds = (
       : [a, b]
   ) as [unknown, unknown];
   if (numeric && !preserveValueOrder) {
-    const order = textFormats.has(format) ? toPrintedValue : (v: number | bigint) => v;
-    if (order(to as number | bigint) < order(from as number | bigint)) [from, to] = [to, from];
+    const reversed = textFormats.has(format)
+      ? isRenderedLess(to, from)
+      : (to as number | bigint) < (from as number | bigint);
+    if (reversed) [from, to] = [to, from];
   }
   return { rhs: { kind: 'value', value: from }, rhs2: { kind: 'value', value: to } };
 };

@@ -111,6 +111,15 @@ describe('string operands w/ `parseNumbers`', () => {
     );
   });
 
+  it.each([Object.create(null), { toString: null }])(
+    'passes unstringifiable "contains" objects through',
+    value => {
+      for (const v of [value, [value]]) {
+        expect(jsonLogic('contains', v)).toStrictEqual({ and: [{ in: [v, f] }] });
+      }
+    }
+  );
+
   it('parses canonical "contains" values', () => {
     expect(jsonLogic('doesNotContain', '12')).toStrictEqual({ and: [{ '!': { in: [12, f] } }] });
     expect(

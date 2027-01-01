@@ -99,6 +99,7 @@ export * from './negation';
 export * from './utils';
 export { toSpELNumber } from './defaultRuleProcessorSpEL';
 export { toCELNumber } from './defaultRuleProcessorCEL';
+export { isRenderedLess } from './internalUtils';
 export {
   defaultRuleProcessorCEL,
   defaultRuleProcessorMongoDB,

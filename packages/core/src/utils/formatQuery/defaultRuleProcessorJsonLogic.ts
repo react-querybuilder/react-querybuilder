@@ -134,7 +134,8 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
     // Don't parse joined items as one number, e.g. `['1', '234']` as `1,234`
     if (!parseCanonical || (Array.isArray(value) && value.length > 1)) return operand;
     const parsed = fieldOrNumberRenderer(operand);
-    return String(parsed) === String(operand) ? parsed : operand;
+    // Unchanged objects may not be stringifiable
+    return parsed === operand || String(parsed) === String(operand) ? parsed : operand;
   };
 
   if (operatorLC === 'matches' || operatorLC === 'doesnotmatch') {
