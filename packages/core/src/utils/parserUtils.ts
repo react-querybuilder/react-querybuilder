@@ -207,6 +207,19 @@ export const evalNumberComparison = (
       ? left !== right
       : undefined;
 
+/** Evaluates a group, if all of its members are constants */
+export const combineConstants = (
+  combinator: string,
+  constants: (boolean | undefined)[]
+): boolean | undefined =>
+  constants.length === 0 || constants.includes(undefined)
+    ? undefined
+    : combinator === 'and'
+      ? constants.every(Boolean)
+      : combinator === 'or'
+        ? constants.includes(true)
+        : constants.filter(Boolean).length % 2 === 1;
+
 /** Negates a constant, if it is one */
 export const negateConstant = (constant: boolean | undefined): boolean | undefined =>
   constant === undefined ? undefined : !constant;

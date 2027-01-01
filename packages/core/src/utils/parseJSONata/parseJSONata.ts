@@ -15,6 +15,7 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
+  combineConstants,
   createOmissionTracker,
   emptyGroup,
   evalNumberComparison,
@@ -61,7 +62,15 @@ import {
 
 /** Evaluates `false`, `1 = 0`, etc., w/ or w/o parentheses and `$not()` */
 const getConstant = (expr: JSONataExprNode | JSONataExprNode[]): boolean | undefined => {
-  if (Array.isArray(expr)) return undefined;
+  // Arrays are "and" sequences
+  if (Array.isArray(expr))
+    return combineConstants(
+      'and',
+      expr.map(e => getConstant(e))
+    );
+  if (isJSONataAnd(expr) || isJSONataOr(expr)) {
+    return combineConstants(expr.value, [getConstant(expr.lhs), getConstant(expr.rhs)]);
+  }
   if (isJSONataBlock(expr)) {
     return expr.expressions.length === 1 && isPlainNode(expr)
       ? getConstant(expr.expressions[0])

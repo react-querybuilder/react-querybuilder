@@ -5,6 +5,7 @@ import type {
   ValueSources,
 } from '../../types';
 import type { ParserCommonOptions } from '../../types/import';
+import { formatQuery } from '../formatQuery';
 import { parseCEL } from '../parseCEL';
 import { parseCypher, parseGQL } from '../parseCypher';
 import { parseGremlin } from '../parseGremlin';
@@ -259,6 +260,15 @@ describe('format-specific groups (#1236)', () => {
           // These do affect the group
           expect(parse([a, t].join(or))).toEqual(empty);
           expect(parse(`${a}${or}${b}${conj}${f}`)).toEqual(empty);
+          // Groups of constants
+          for (const group of [`(${f}${or}${f})`, `(${f}${conj}${t})`, `${f}${conj}${f}`]) {
+            expect(parse([a, group].join(or))).toEqual({ combinator: 'or', rules: [rule('a')] });
+          }
+          expect(parse(`${a}${or}${b}${conj}(${t}${conj}${t})`)).toEqual({
+            combinator: 'or',
+            rules: [rule('a'), and(rule('b'))],
+          });
+          expect(parse([a, `(${f}${or}${t})`].join(or))).toEqual(empty);
         }
         // Not a constant
         expect(parse([a, '(1 < 0)'].join(or))).toEqual(empty);
@@ -271,6 +281,9 @@ describe('format-specific groups (#1236)', () => {
         rules: [rule('a'), rule('b')],
       });
       expect(parseSQL('a = 1 xor true')).toEqual(empty);
+      const xor = { combinator: 'xor', rules: [rule('a')] };
+      expect(parseSQL('a = 1 xor (true xor true)')).toEqual(xor);
+      expect(parseSQL('a = 1 xor (true xor false)')).toEqual(empty);
     });
 
     it('CEL: passes literals to `customExpressionHandler`', () => {
@@ -303,6 +316,18 @@ describe('format-specific groups (#1236)', () => {
         });
         expect(parse({ or: [a, { '!': f }] })).toEqual(empty);
       }
+      for (const group of [{ or: [false, false] }, { and: [true, { or: [false] }, false] }]) {
+        expect(parse({ or: [a, group] })).toEqual(or);
+      }
+      expect(parse({ or: [a, { or: [false, true] }] })).toEqual(empty);
+      for (const op of ['and', 'or']) {
+        const jsonLogicOperations = { [op === 'and' ? 'or' : 'and']: () => rule('custom') };
+        const group = { [op === 'and' ? 'or' : 'and']: [false] };
+        expect(parse({ [op]: [a, group] }, { jsonLogicOperations }).rules).toEqual([
+          rule('a'),
+          rule('custom'),
+        ]);
+      }
       for (const op of ['!', '!!']) {
         const jsonLogicOperations = { [op]: () => rule('custom') };
         expect(parse({ or: [a, { [op]: op === '!' }] }, { jsonLogicOperations }).rules).toEqual([
@@ -318,7 +343,14 @@ describe('format-specific groups (#1236)', () => {
     const q = (z: unknown) => ({ or: [a, z] }) as unknown as RQBJsonLogic;
     for (const [list, value] of [
       [[], ''],
-      [[''], ''],
+      [[''], ['']],
+      [[' '], [' ']],
+      [[' x'], [' x']],
+      [['x '], ['x ']],
+      [
+        ['x', ''],
+        ['x', ''],
+      ],
     ] as const) {
       const inList = { in: [{ var: 'b' }, list] };
       expect(parseJsonLogic(q(inList), { fields }).rules).toEqual([
@@ -331,10 +363,29 @@ describe('format-specific groups (#1236)', () => {
       ]);
       expect(parseJsonLogic(q({ in: [{ var: 'z' }, list] }), { fields })).toEqual(empty);
     }
-    expect(parseJsonLogic(q({ '<=': ['', { var: 'b' }, ''] })).rules).toEqual([
-      rule('a'),
-      rule('b', ',', 'between'),
-    ]);
+    for (const logic of [
+      { in: [{ var: 'b' }, [' a', 'b ']] },
+      { '<=': [' a', { var: 'b' }, 'b'] },
+      { '<=': ['a', { var: 'b' }, ' '] },
+    ]) {
+      const q2 = logic as unknown as RQBJsonLogic;
+      expect(
+        formatQuery(parseJsonLogic(q2), { format: 'jsonlogic', preserveValueOrder: true })
+      ).toEqual({ and: [q2] });
+    }
+    const inBlank = { in: [{ var: 'b' }, ['']] } as unknown as RQBJsonLogic;
+    expect(formatQuery(parseJsonLogic(inBlank), 'jsonlogic')).toEqual({ and: [inBlank] });
+    for (const bounds of [
+      ['', ''],
+      ['', 'z'],
+    ]) {
+      const between = { '<=': [bounds[0], { var: 'b' }, bounds[1]] };
+      expect(parseJsonLogic(q(between))).toEqual(empty);
+      expect(parseJsonLogic(q(between), { listsAsArrays: true }).rules).toEqual([
+        rule('a'),
+        rule('b', bounds, 'between'),
+      ]);
+    }
   });
 
   it('SpEL: validates the field to the right of "matches"', () => {

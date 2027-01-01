@@ -22,6 +22,7 @@ import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
   applyBigIntOnOverflow,
+  combineConstants,
   createOmissionTracker,
   emptyGroup,
   evalNumberComparison,
@@ -188,7 +189,16 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
 
   /** Evaluates `false`, `1 == 0`, etc., w/ or w/o parentheses and `!` */
   const getConstant = (expr: CELExpression | CELExpression[]): boolean | undefined => {
-    if (Array.isArray(expr)) return undefined;
+    // Arrays are "and" sequences
+    if (Array.isArray(expr))
+      return combineConstants(
+        'and',
+        expr.map(e => getConstant(e))
+      );
+    if (isCELConditionalAnd(expr) || isCELConditionalOr(expr)) {
+      const combinator = isCELConditionalAnd(expr) ? 'and' : 'or';
+      return combineConstants(combinator, [getConstant(expr.left), getConstant(expr.right)]);
+    }
     if (isCELExpressionGroup(expr)) return getConstant(expr.value);
     if (isCELNegation(expr)) {
       const constant = getConstant(expr.value);

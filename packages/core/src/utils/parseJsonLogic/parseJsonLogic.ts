@@ -21,6 +21,7 @@ import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isPojo } from '../misc';
 import { objectKeys } from '../objectUtils';
 import {
+  combineConstants,
   createOmissionTracker,
   fieldIsValidUtil,
   getFieldsArray,
@@ -76,6 +77,9 @@ export interface ParseJsonLogicOptions extends ParserCommonOptions {
 }
 
 const emptyRuleGroup: DefaultRuleGroupType = { combinator: 'and', rules: [] };
+
+/** Strings that don't survive splitting a comma-separated list, which trims and drops blanks */
+const isLossy = (v: unknown) => typeof v === 'string' && (v === '' || v !== v.trim());
 
 // Unary operands may be wrapped in an array; `json-logic-js` only evaluates the first item
 const unwrapOperand = (operand: unknown) =>
@@ -141,9 +145,21 @@ function parseJsonLogic(
 
   const { members, whole } = createOmissionTracker();
 
-  /** Evaluates `false`, `{ '!': true }`, etc. */
+  /** Evaluates `false`, `{ '!': true }`, `{ or: [false, false] }`, etc. */
   const getConstant = (logic: RQBJsonLogic): boolean | undefined => {
     if (typeof logic === 'boolean') return logic;
+    if (isJsonLogicAnd(logic) && !isCustomOperation('and')) {
+      return combineConstants(
+        'and',
+        logic.and.map(l => getConstant(l))
+      );
+    }
+    if (isJsonLogicOr(logic) && !isCustomOperation('or')) {
+      return combineConstants(
+        'or',
+        logic.or.map(l => getConstant(l))
+      );
+    }
     if (isJsonLogicNegation(logic) && !isCustomOperation('!')) {
       return negateConstant(getConstant(unwrapOperand(logic['!'])));
     }
@@ -402,14 +418,15 @@ function parseJsonLogic(
           value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
         }
       } else {
-        // v8 ignore else
-        if (areJsonLogicLiteralBounds(values)) {
-          value = listsAsArrays
-            ? values
-            : joinWith(
-                values.map(el => `${el}`),
-                ','
-              );
+        // Without arrays, drop empty bounds: `formatQuery` can't export them
+        if (areJsonLogicLiteralBounds(values) && (listsAsArrays || !values.includes(''))) {
+          value =
+            listsAsArrays || values.some(v => isLossy(v))
+              ? values
+              : joinWith(
+                  values.map(el => `${el}`),
+                  ','
+                );
         }
       }
 
@@ -452,12 +469,14 @@ function parseJsonLogic(
           logic.in[1].every(el => isJsonLogicListLiteral(el))
         ) {
           isValid = true;
-          value = listsAsArrays
-            ? logic.in[1]
-            : joinWith(
-                logic.in[1].map(el => `${el}`),
-                ','
-              );
+          // Keep lists as arrays if a comma-separated string would alter any item
+          value =
+            listsAsArrays || logic.in[1].some(v => isLossy(v))
+              ? logic.in[1]
+              : joinWith(
+                  logic.in[1].map(el => `${el}`),
+                  ','
+                );
         }
       }
 

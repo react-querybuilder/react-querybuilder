@@ -16,6 +16,7 @@ import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
+  combineConstants,
   createOmissionTracker,
   emptyGroup,
   evalNumberComparison,
@@ -55,7 +56,19 @@ import {
 const getConstant = (
   expr: SpELProcessedExpression | SpELProcessedExpression[]
 ): boolean | undefined => {
-  if (Array.isArray(expr)) return undefined;
+  // Arrays are "and" sequences
+  if (Array.isArray(expr))
+    return combineConstants(
+      'and',
+      expr.map(e => getConstant(e))
+    );
+  if (isSpELOpAnd(expr) || isSpELOpOr(expr)) {
+    const combinator = isSpELOpAnd(expr) ? 'and' : 'or';
+    return combineConstants(
+      combinator,
+      expr.children.map(e => getConstant(e))
+    );
+  }
   if (expr.type === 'op-not') return negateConstant(getConstant(expr.children[0]));
   if (isSpELBooleanLiteral(expr)) return expr.value;
   if (!isSpELRelationOp(expr)) return undefined;

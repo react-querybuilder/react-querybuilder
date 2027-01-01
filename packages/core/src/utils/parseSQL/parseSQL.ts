@@ -14,6 +14,7 @@ import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
+  combineConstants,
   createOmissionTracker,
   emptyGroup,
   evalNumberComparison,
@@ -126,21 +127,30 @@ const isMatchAll = (expr: SQLExpression): boolean =>
 
 /** Evaluates `false`, `1 = 0`, etc., w/ or w/o parentheses and `NOT` */
 const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefined => {
-  if ('combinator' in expr) return undefined;
-  const e = expr as SQLExpression;
-  switch (e.type) {
+  if ('combinator' in expr) {
+    const { combinator, expressions } = expr as MixedAndXorOrList;
+    return combineConstants(
+      combinator,
+      expressions.map(x => getConstant(x))
+    );
+  }
+  switch (expr.type) {
+    case 'AndExpression':
+    case 'OrExpression':
+    case 'XorExpression':
+      return getConstant(generateMixedAndXorOrList(expr));
     case 'Boolean':
-      return /^true$/i.test(`${e.value}`);
+      return /^true$/i.test(`${expr.value}`);
     case 'NotExpression':
-      return negateConstant(getConstant(e.value));
+      return negateConstant(getConstant(expr.value));
     case 'SimpleExprParentheses':
-      return e.value.value.length === 1 ? getConstant(e.value.value[0]) : undefined;
+      return expr.value.value.length === 1 ? getConstant(expr.value.value[0]) : undefined;
     case 'ComparisonBooleanPrimary':
-      return e.left.type === 'Number' && e.right.type === 'Number'
+      return expr.left.type === 'Number' && expr.right.type === 'Number'
         ? evalNumberComparison(
-            normalizeOperator(e.operator),
-            Number(e.left.value),
-            Number(e.right.value)
+            normalizeOperator(expr.operator),
+            Number(expr.left.value),
+            Number(expr.right.value)
           )
         : undefined;
     default:

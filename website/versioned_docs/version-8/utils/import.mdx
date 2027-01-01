@@ -777,7 +777,7 @@ parseSQL('a = 1 and not (a = 2 and z = 2)', { fields });
 // { combinator: 'and', rules: [{ field: 'a', operator: '=', value: 1 }] }
 ```
 
-Constants that don't affect the result, like `false` or `1 = 0` within an "or" group, are skipped without dropping the group (`parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseJsonLogic`; the first four don't do this with independent combinators).
+Constants that don't affect the result, like `false`, `1 = 0`, or a group of them within an "or" group, are skipped without dropping the group (`parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, and `parseJsonLogic`; the first four don't do this with independent combinators).
 
 Some `formatQuery` output can't be read back by the corresponding parser, so an outermost "or" group containing any of these is imported as an empty group:
 
