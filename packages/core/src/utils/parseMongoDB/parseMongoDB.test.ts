@@ -1066,6 +1066,43 @@ describe('ranges with one invalid bound (#1253)', () => {
     ]);
   });
 
+  it.each([
+    ['$and', '$gte', '$lte'],
+    ['$or', '$lt', '$gt'],
+  ] as const)('keeps results of custom handlers in %s', (boolOp, op1, op2) => {
+    const custom = (field: string, operator: string, value: unknown): RuleType => ({
+      field,
+      operator,
+      value,
+    });
+    const additionalOperators = { [op1]: custom, [op2]: custom };
+    const getValueSources = (_f: string, op: string): ValueSources =>
+      op === '=' ? ['value'] : ['field'];
+    const options = { fields, getValueSources, additionalOperators };
+    const rules = [
+      { field: 'f', operator: op1, value: 1 },
+      { field: 'f', operator: op2, value: 5 },
+    ];
+    const clauses = [{ f: { [op1]: 1 } }, { f: { [op2]: 5 } }];
+    expect(parseMongoDB({ [boolOp]: clauses }, options)).toEqual({
+      combinator: boolOp.slice(1),
+      rules,
+    });
+  });
+
+  it.each(['$gte', '$lte'])('validates only the built-in bound beside a custom %s', customOp => {
+    const custom = (): RuleType => nine;
+    const getValueSources = (_f: string, op: string): ValueSources =>
+      op === '=' ? ['value'] : ['field'];
+    const options = { fields, getValueSources, additionalOperators: { [customOp]: custom } };
+    for (const query of [
+      { f: { $gte: 1, $lte: 5 } },
+      { $and: [{ f: { $gte: 1 } }, { f: { $lte: 5 } }] },
+    ]) {
+      expect(parseMongoDB(query, options).rules).toEqual([nine]);
+    }
+  });
+
   it('drops all of a negated compact range', () => {
     const getValueSources = (_f: string, operator: string): ValueSources =>
       operator === 'between' || operator === '<=' ? ['field'] : ['value'];

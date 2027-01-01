@@ -352,6 +352,14 @@ function parseMongoDB(
     return { field, operator, value, valueSource: 'field' };
   }
 
+  /** Whether either bound of a range is disallowed. Custom bound handlers do their own validation. */
+  function hasRejectedBound(field: string, ...bounds: ('$gte' | '$lte' | '$gt' | '$lt')[]) {
+    return (
+      !bounds.some(op => typeof additionalOperators[op] === 'function') &&
+      !bounds.every(op => fieldIsValid(field, mongoDbToRqbOperatorMap[op]!))
+    );
+  }
+
   /**
    * Whether two `$and`/`$or` clauses are a range of one field with an invalid bound. If not importable
    * as "between"/"notBetween", the whole range is dropped, since keeping half of it could change the
@@ -369,7 +377,7 @@ function parseMongoDB(
     return (
       ops.length === 2 &&
       bounds.every(op => ops.includes(op)) &&
-      !bounds.every(op => fieldIsValid(field, mongoDbToRqbOperatorMap[op]!))
+      hasRejectedBound(field, lowerOp, upperOp)
     );
   }
 
@@ -742,9 +750,7 @@ function parseMongoDB(
 
         // As in `isInvalidRange`
         const dropBounds =
-          '$gte' in keyValue &&
-          '$lte' in keyValue &&
-          !(fieldIsValid(field, '>=') && fieldIsValid(field, '<='));
+          '$gte' in keyValue && '$lte' in keyValue && hasRejectedBound(field, '$gte', '$lte');
 
         const rules = operators
           // filter out $not
