@@ -1290,6 +1290,37 @@ describe('formatQuery("diagnostics")', () => {
       expect(result.diagnostics.filter(d => d.code === 'VALUE_TYPE_MISMATCH')).toHaveLength(0);
     });
 
+    it('checks email values with many dots in linear time', () => {
+      const value = `a@${'.'.repeat(100_000)}@`;
+      const query: DefaultRuleGroupType = {
+        id: 'g-root',
+        combinator: 'and',
+        rules: [{ id: 'r-1', field: 'contact', operator: '=', value }],
+      };
+      const start = performance.now();
+      const result = formatQuery(query, {
+        format: 'diagnostics',
+        fields: [{ name: 'contact', label: 'Contact', inputType: 'email' }],
+      });
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(result.diagnostics).toContainEqual(
+        expect.objectContaining({ code: 'VALUE_TYPE_MISMATCH' })
+      );
+    });
+
+    it.each(['a@.b.c', 'a@b..c', 'a.b@c.d.e'])('does not flag %s', value => {
+      const query: DefaultRuleGroupType = {
+        id: 'g-root',
+        combinator: 'and',
+        rules: [{ id: 'r-1', field: 'contact', operator: '=', value }],
+      };
+      const result = formatQuery(query, {
+        format: 'diagnostics',
+        fields: [{ name: 'contact', label: 'Contact', inputType: 'email' }],
+      });
+      expect(result.diagnostics.filter(d => d.code === 'VALUE_TYPE_MISMATCH')).toHaveLength(0);
+    });
+
     it.each([
       ['between', [18, 65], 0],
       ['between', '18, 65', 0],

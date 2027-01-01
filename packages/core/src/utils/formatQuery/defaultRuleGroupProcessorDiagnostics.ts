@@ -61,7 +61,9 @@ const timeRegex = /^\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 const monthRegex = /^\d{4}-\d{2}$/;
 const weekRegex = /^\d{4}-W\d{2}$/;
 const colorRegex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
-const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The domain's first label stops at a dot, so the regex is linear (`[^\s@]+\.` is quadratic
+// on a long run of dots)
+const emailRegex = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/;
 
 const isValidDateComponents = (y: number, m: number, d: number): boolean => {
   const date = new Date(Date.UTC(y, m - 1, d));
