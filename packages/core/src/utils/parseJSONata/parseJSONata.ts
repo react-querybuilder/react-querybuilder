@@ -34,6 +34,7 @@ import {
   generateFlatAndOrList,
   generateMixedAndOrList,
   getFieldFromPath,
+  getJSONataFieldSubstring,
   getValidValue,
   isJSONataAnd,
   isJSONataBlock,
@@ -376,6 +377,16 @@ function parseJSONata(
       const lhs = foldJSONataNonFinite(expr.lhs);
       const rhs = foldJSONataNonFinite(expr.rhs);
 
+      const parseFieldSubstring = (): DefaultRuleType | null => {
+        if (expr.value !== '=') return null;
+        const rule = getJSONataFieldSubstring(lhs, rhs);
+        return rule && fieldIsValid(rule.field, rule.operator, rule.value) ? rule : null;
+      };
+      if (!getExpression) {
+        const rule = parseFieldSubstring();
+        if (rule) return rule;
+      }
+
       // Arithmetic/function expression operands (from `@react-querybuilder/expr`)
       if (getExpression) {
         const lhsIsExpr = isJSONataExpressionOperand(lhs);
@@ -411,7 +422,7 @@ function parseJSONata(
           if (node && fieldIsValid(f, op)) {
             return { field: f, operator: op, value: node, valueSource: 'expression' };
           }
-          return null;
+          return node ? null : parseFieldSubstring();
         } else if (lhsIsExpr && isJSONataValidValue(rhs)) {
           // expression <op> literal → lhs = expression, literal value
           const l = getExpression(lhs, exprCtx);
