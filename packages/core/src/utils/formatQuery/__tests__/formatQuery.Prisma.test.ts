@@ -77,7 +77,7 @@ const prismaQueryExpectation = {
     { firstName: { gte: 'Test', lte: 'This' } },
     { firstName: { gte: 'Test', lte: 'This' } },
     { OR: [{ lastName: { lt: 'Test' } }, { lastName: { gt: 'This' } }] },
-    { age: { gte: '12', lte: '14' } },
+    { age: { gte: 12, lte: 14 } },
     { age: '26' },
     { isMusician: true },
     { isLucky: false },
@@ -184,12 +184,12 @@ it('ruleProcessor', () => {
 it('preserveValueOrder', () => {
   expectPrisma(
     queryForPreserveValueOrder,
-    { AND: [{ f1: { gte: '12', lte: '14' } }, { f2: { gte: '12', lte: '14' } }] },
+    { AND: [{ f1: { gte: 12, lte: 14 } }, { f2: { gte: 12, lte: 14 } }] },
     {}
   );
   expectPrisma(
     queryForPreserveValueOrder,
-    { AND: [{ f1: { gte: '12', lte: '14' } }, { f2: { gte: '14', lte: '12' } }] },
+    { AND: [{ f1: { gte: 12, lte: 14 } }, { f2: { gte: 14, lte: 12 } }] },
     { preserveValueOrder: true }
   );
   expectPrisma(
@@ -245,4 +245,17 @@ it('parseNumbers', () => {
     ],
   };
   expectPrisma(queryForNumberParsing, noNumbersParsed, { parseNumbers: false });
+});
+
+it('compares numeric `between` bounds as numbers by default', () => {
+  const rg: RuleGroupType = {
+    combinator: 'and',
+    rules: [
+      { field: 'a', operator: 'between', value: '9,10' },
+      { field: 'b', operator: 'notBetween', value: ['10', '9'] },
+    ],
+  };
+  expectPrisma(rg, {
+    AND: [{ a: { gte: 9, lte: 10 } }, { OR: [{ b: { lt: 9 } }, { b: { gt: 10 } }] }],
+  });
 });

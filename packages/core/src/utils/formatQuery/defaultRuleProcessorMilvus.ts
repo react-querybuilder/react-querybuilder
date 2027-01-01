@@ -2,13 +2,14 @@ import type { RuleProcessor } from '../../types';
 import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { formatCapabilities, getUnsupportedRuleFeature } from './formatCapabilities';
-import { escapeNewlines } from './internalUtils';
+import { escapeNewlines, isRenderedLess } from './internalUtils';
 import { regexFallbackRule } from './utils';
 import {
   coerceBoolean,
   coerceNumber,
   coerceNumberOrString,
   isBooleanEditor,
+  toTextOperand,
 } from './vectorValueUtils';
 
 const cmpOps = { '=': '==', '!=': '!=', '<': '<', '<=': '<=', '>': '>', '>=': '>=' } as const;
@@ -68,8 +69,9 @@ export const defaultRuleProcessorMilvus: RuleProcessor = (rule, options = {}): s
       return b === undefined ? undefined : `${b}`;
     }
     if (typeof v === 'boolean' || typeof v === 'bigint') return `${v}`;
-    const s = coerceNumberOrString(v, forceNumber || !!parseNumbers);
-    if (typeof s === 'number') return `${s}`;
+    // Output is text, so big integers can always be exact
+    const s = coerceNumberOrString(v, forceNumber || !!parseNumbers, true);
+    if (typeof s === 'number' || typeof s === 'bigint') return `${s}`;
     return s === undefined ? undefined : quote(s);
   };
 
@@ -96,10 +98,12 @@ export const defaultRuleProcessorMilvus: RuleProcessor = (rule, options = {}): s
     case 'notbetween': {
       const list = toArray(value);
       if (list.length < 2) return '';
-      const nums = isField ? [] : [coerceNumber(list[0]), coerceNumber(list[1])];
+      const [x, y] = isField ? [] : list.slice(0, 2).map(v => coerceNumber(v, true, true));
       let [a, b] = [literal(list[0], true), literal(list[1], true)];
       if (a === undefined || b === undefined) return '';
-      if (!preserveValueOrder && nums.length > 0 && nums[0]! > nums[1]!) [a, b] = [b, a];
+      if (!preserveValueOrder && x !== undefined && y !== undefined && isRenderedLess(y, x)) {
+        [a, b] = [b, a];
+      }
       return op === 'between'
         ? `(${field} >= ${a} and ${field} <= ${b})`
         : `(${field} < ${a} or ${field} > ${b})`;
@@ -117,9 +121,10 @@ export const defaultRuleProcessorMilvus: RuleProcessor = (rule, options = {}): s
     case 'doesnotcontain':
     case 'doesnotbeginwith':
     case 'doesnotendwith': {
-      if (typeof value !== 'string' || !value) return '';
+      const text = toTextOperand(value);
+      if (typeof text !== 'string' || !text) return '';
       const base = negatedLikeOps[op] ?? op;
-      const like = `${field} like ${quote(likePatterns[base](escapeLike(value)))}`;
+      const like = `${field} like ${quote(likePatterns[base](escapeLike(text)))}`;
       return base === op ? like : `not (${like})`;
     }
   }

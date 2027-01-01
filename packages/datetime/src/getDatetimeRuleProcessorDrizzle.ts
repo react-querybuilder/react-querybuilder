@@ -17,8 +17,8 @@ const hasTime = /-\d{1,2}(?:t|\s*z|\s+\d|\+)/i;
  * Generates a rule processor with date/time features for use by
  * {@link @react-querybuilder/core!formatQuery formatQuery} with the "drizzle" format.
  * Relative values are materialized and all date/time values are converted to `Date`
- * objects (Drizzle column operators compare against native `Date` values), except in subqueries,
- * where they are strings: date-only strings as is, date/times as
+ * objects (Drizzle column operators compare against native `Date` values), except for string-mode
+ * columns and in subqueries, where they are strings: date-only strings as is, date/times as
  * ISO 8601 in UTC.
  */
 export const getDatetimeRuleProcessorDrizzle =
@@ -34,9 +34,14 @@ export const getDatetimeRuleProcessorDrizzle =
       return defaultRuleProcessorDrizzle(rule, opts);
     }
 
-    if (context.useRawFields) {
-      // Values compared w/ raw SQL (e.g. array elements) aren't encoded per the column type, and
-      // some drivers reject `Date`s
+    // "string" (drizzle-orm <1), "string date", "string timestamp", etc.
+    const dataType = (context.columns as Record<string, { dataType?: string }> | undefined)?.[
+      rule.field
+    ]?.dataType;
+
+    if (context.useRawFields || /^string\b/.test(`${dataType}`)) {
+      // String-mode columns don't encode `Date`s. Neither do values compared w/ raw SQL (e.g. array
+      // elements), and some drivers reject them.
       const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), {
         ...opts,
         preserveValueOrder: true,
@@ -63,6 +68,6 @@ export const getDatetimeRuleProcessorDrizzle =
       return defaultRuleProcessorDrizzle({ ...rule, operator, value: driverValue }, opts);
     }
 
-    const { operator, value } = materializeForExport(apiFns, rule, opts, true);
+    const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), opts, true);
     return defaultRuleProcessorDrizzle({ ...rule, operator, value }, opts);
   };

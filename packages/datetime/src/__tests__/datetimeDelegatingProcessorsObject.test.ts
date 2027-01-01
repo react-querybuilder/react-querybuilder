@@ -5,6 +5,7 @@ import type { FullField } from '@react-querybuilder/core';
 import { formatQuery } from '@react-querybuilder/core';
 import { dateLibraryFunctions, fields } from '../dbqueryTestUtils';
 import { getDatetimeRuleProcessorDrizzle } from '../getDatetimeRuleProcessorDrizzle';
+import { getDatetimeRuleProcessorPrisma } from '../getDatetimeRuleProcessorPrisma';
 import { getDatetimeRuleProcessorSequelize } from '../getDatetimeRuleProcessorSequelize';
 import { getDatetimeRuleProcessorTanStackDB } from '../getDatetimeRuleProcessorTanStackDB';
 
@@ -76,6 +77,47 @@ describe('drizzle', () => {
     expect(where(columns as never, drizzleOperators)).toEqual([
       [{ name: 'birthdate' }, expectedDate('1957-01-01'), expectedDate('1969-01-01')],
     ]);
+  });
+
+  // drizzle-orm <1 and >=1, respectively
+  test.each(['string', 'string date', 'string timestamp'])(
+    'passes strings to "%s" columns',
+    dataType => {
+      const stringContext = { columns: { birthdate: { dataType } }, drizzleOperators };
+      const fieldData = fieldOf('birthdate');
+      expect(ruleProcessor(comparisonRule, { context: stringContext, fieldData })).toEqual([
+        { dataType },
+        '1957-01-01',
+      ]);
+      expect(ruleProcessor(betweenRule, { context: stringContext, fieldData })).toEqual([
+        { dataType },
+        '1957-01-01',
+        '1969-01-01',
+      ]);
+    }
+  );
+
+  test('uses UTC ISO strings for string-mode timestamps', () => {
+    const stringContext = { columns: { at: { dataType: 'string' } }, drizzleOperators };
+    expect(
+      ruleProcessor(
+        { field: 'at', operator: '=', value: '2024-01-02T03:04:05+01:00' },
+        {
+          context: stringContext,
+          fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' },
+        }
+      )
+    ).toEqual([{ dataType: 'string' }, '2024-01-02T02:04:05.000Z']);
+  });
+
+  test.each(['date', 'object date'])('splits lists for "%s" columns', dataType => {
+    const dateContext = { columns: { birthdate: { dataType } }, drizzleOperators };
+    expect(
+      ruleProcessor(
+        { field: 'birthdate', operator: 'between', value: '1969-01-01,1957-01-01' },
+        { context: dateContext, fieldData: fieldOf('birthdate') }
+      )
+    ).toEqual([{ dataType }, expectedDate('1957-01-01'), expectedDate('1969-01-01')]);
   });
 
   test('falls back to the default processor for non-date fields', () => {
@@ -179,6 +221,49 @@ describe('tanstack_db', () => {
     expect(ruleProcessor(fallbackRule, { context, fieldData: firstField })).toEqual([
       { col: 'firstName' },
       'Steve',
+    ]);
+  });
+});
+
+describe('comma-separated date lists', () => {
+  const rule: RuleType = {
+    field: 'birthdate',
+    operator: 'between',
+    value: '1969-01-01,1957-01-01',
+  };
+  const dates = [expectedDate('1957-01-01'), expectedDate('1969-01-01')];
+  const options = { context: { isDateField: true }, fieldData: fieldOf('birthdate') };
+
+  test('prisma', () => {
+    expect(getDatetimeRuleProcessorPrisma(apiFns)(rule, options)).toEqual({
+      birthdate: { gte: dates[0], lte: dates[1] },
+    });
+  });
+
+  test('sequelize', () => {
+    const between = Symbol('between');
+    const out = getDatetimeRuleProcessorSequelize(apiFns)(rule, {
+      ...options,
+      context: { isDateField: true, sequelizeOperators: { between } },
+    }) as { birthdate: Record<symbol, unknown> };
+    expect(out.birthdate[between]).toEqual(dates);
+  });
+
+  test('tanstack_db', () => {
+    const op = (...args: unknown[]) => args;
+    expect(
+      getDatetimeRuleProcessorTanStackDB(apiFns)(rule, {
+        ...options,
+        context: {
+          isDateField: true,
+          tanStackDbOperators: { and: op, gte: op, lte: op },
+          _tanstackDbRefs: { t: { birthdate: 'ref' } },
+          _tanstackDbPrimaryRef: 't',
+        },
+      })
+    ).toEqual([
+      ['ref', dates[0]],
+      ['ref', dates[1]],
     ]);
   });
 });

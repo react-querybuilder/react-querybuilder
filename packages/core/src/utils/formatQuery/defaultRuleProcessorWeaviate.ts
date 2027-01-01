@@ -9,11 +9,12 @@ import {
   isBooleanEditor,
   isDateInputType,
   toRFC3339,
+  toTextOperand,
 } from './vectorValueUtils';
 
 type WeaviateFilter = Record<string, unknown>;
 type ValueKey = 'valueText' | 'valueInt' | 'valueNumber' | 'valueBoolean' | 'valueDate';
-type Typed = [ValueKey, string | number | boolean];
+type Typed = [ValueKey, string | number | bigint | boolean];
 
 const numericInputTypes = new Set(['number', 'range', 'bigint']);
 
@@ -38,7 +39,8 @@ const negatedLikeOps: Record<string, string> = {
   doesnotendwith: 'endswith',
 };
 
-const numKey = (n: number): ValueKey => (Number.isInteger(n) ? 'valueInt' : 'valueNumber');
+const numKey = (n: number | bigint): ValueKey =>
+  typeof n === 'bigint' || Number.isInteger(n) ? 'valueInt' : 'valueNumber';
 
 /**
  * Default rule processor used by {@link formatQuery} for "weaviate" format. Returns a
@@ -68,7 +70,13 @@ export const defaultRuleProcessorWeaviate: RuleProcessor = (
   if (getUnsupportedRuleFeature(rule, formatCapabilities.weaviate!)) return false;
 
   const { field, operator, value } = regexFallbackRule(rule);
-  const { parseNumbers, preserveValueOrder, fieldData, fieldIdentifierSeparator } = options;
+  const {
+    bigIntOnOverflow,
+    parseNumbers,
+    preserveValueOrder,
+    fieldData,
+    fieldIdentifierSeparator,
+  } = options;
   const op = lc(operator);
   const path = fieldIdentifierSeparator ? field.split(fieldIdentifierSeparator) : [field];
   const isDate = isDateInputType(fieldData?.inputType);
@@ -85,8 +93,8 @@ export const defaultRuleProcessorWeaviate: RuleProcessor = (
       return b === undefined ? undefined : ['valueBoolean', b];
     }
     if (typeof v === 'boolean') return ['valueBoolean', v];
-    const s = coerceNumberOrString(v, forceNumber || parse);
-    if (typeof s === 'number') return [numKey(s), s];
+    const s = coerceNumberOrString(v, forceNumber || parse, bigIntOnOverflow);
+    if (typeof s === 'number' || typeof s === 'bigint') return [numKey(s), s];
     return s === undefined ? undefined : ['valueText', s];
   };
 
@@ -113,9 +121,10 @@ export const defaultRuleProcessorWeaviate: RuleProcessor = (
     case 'doesnotcontain':
     case 'doesnotbeginwith':
     case 'doesnotendwith': {
-      if (typeof value !== 'string' || !value) return false;
+      const text = toTextOperand(value);
+      if (typeof text !== 'string' || !text) return false;
       const base = negatedLikeOps[op] ?? op;
-      const like = { operator: 'Like', path, valueText: likePatterns[base](value) };
+      const like = { operator: 'Like', path, valueText: likePatterns[base](text) };
       return base === op ? like : { operator: 'Not', operands: [like] };
     }
 

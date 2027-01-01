@@ -146,7 +146,7 @@ describe('operators', () => {
       { must_not: [{ key: 'f', match: { prefix: 'a' } }] },
     ],
     ['beginsWith empty', { field: 'f', operator: 'beginsWith', value: '' }, undefined],
-    ['beginsWith non-string', { field: 'f', operator: 'beginsWith', value: 1 }, undefined],
+    ['beginsWith object', { field: 'f', operator: 'beginsWith', value: {} }, undefined],
     ['endsWith', { field: 'f', operator: 'endsWith', value: 'a' }, undefined],
     ['doesNotEndWith', { field: 'f', operator: 'doesNotEndWith', value: 'a' }, undefined],
     ['unknown op', { field: 'f', operator: 'foo', value: 'a' }, undefined],

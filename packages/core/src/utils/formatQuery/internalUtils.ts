@@ -14,7 +14,12 @@ import { lc } from '../misc';
 import { getOption, toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
-import { getLikeWildcards, isRegexRuleInvalid, shouldRenderAsNumber } from './utils';
+import {
+  getLikeWildcards,
+  isRegexRuleInvalid,
+  shouldRenderAsNumber,
+  stringifyFinite,
+} from './utils';
 
 // Internal helpers (not re-exported).
 
@@ -281,14 +286,18 @@ export const getNonFiniteLiteral = (
 };
 
 /**
- * Whether a rule processor result contains a `NaN`/`±Infinity` number at any depth.
+ * Whether a value would be serialized w/ `NaN`/`±Infinity` (see {@link stringifyFinite}). `false`
+ * if it can't be serialized, e.g. circular references.
  *
  * @internal
  */
-export const containsNonFinite = (v: unknown): boolean =>
-  typeof v === 'number'
-    ? !Number.isFinite(v)
-    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));
+export const containsNonFinite = (v: unknown): boolean => {
+  try {
+    return stringifyFinite(v) === '';
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Returns the ` escape '\'` clause for `LIKE` expressions when `escapeLikeWildcards` is set and

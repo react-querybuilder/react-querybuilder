@@ -10,11 +10,17 @@ import {
   isBooleanEditor,
 } from './vectorValueUtils';
 
-type Scalar = string | number | boolean;
+type Scalar = string | number | bigint | boolean;
 export type MongoLikeVectorFlavor = 'pinecone' | 'chroma';
 
 const kind = (s: unknown) =>
-  typeof s === 'number' ? (Number.isInteger(s) ? 'int' : 'float') : typeof s;
+  typeof s === 'bigint'
+    ? 'int'
+    : typeof s === 'number'
+      ? Number.isInteger(s)
+        ? 'int'
+        : 'float'
+      : typeof s;
 
 const cmpOps = { '=': '$eq', '!=': '$ne', '<': '$lt', '<=': '$lte', '>': '$gt', '>=': '$gte' };
 
@@ -31,7 +37,7 @@ export const mongoLikeRuleProcessor = (
   if (getUnsupportedRuleFeature(rule, formatCapabilities[flavor]!)) return false;
 
   const { field, operator, value } = regexFallbackRule(rule);
-  const { parseNumbers, preserveValueOrder, fieldData } = options;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder, fieldData } = options;
   const op = lc(operator);
   const isBool = isBooleanEditor(fieldData, operator);
 
@@ -40,7 +46,9 @@ export const mongoLikeRuleProcessor = (
       ? coerceBoolean(v)
       : typeof v === 'boolean'
         ? v
-        : coerceNumberOrString(v, !!parseNumbers);
+        : coerceNumberOrString(v, !!parseNumbers, bigIntOnOverflow);
+
+  const toNumber = (v: unknown) => coerceNumber(v, true, bigIntOnOverflow);
 
   const cond = (o: string, v: unknown) => ({ [field]: { [o]: v } });
 
@@ -55,7 +63,7 @@ export const mongoLikeRuleProcessor = (
     case '<=':
     case '>':
     case '>=': {
-      const n = coerceNumber(value);
+      const n = toNumber(value);
       return n === undefined ? false : cond(cmpOps[op], n);
     }
 
@@ -77,7 +85,7 @@ export const mongoLikeRuleProcessor = (
     case 'notbetween': {
       const list = toArray(value);
       if (list.length < 2) return false;
-      let [a, b] = [coerceNumber(list[0]), coerceNumber(list[1])];
+      let [a, b] = [toNumber(list[0]), toNumber(list[1])];
       if (a === undefined || b === undefined) return false;
       if (!preserveValueOrder && b < a) [a, b] = [b, a];
       if (op === 'notbetween') return { $or: [cond('$lt', a), cond('$gt', b)] };
