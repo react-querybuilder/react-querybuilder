@@ -2949,14 +2949,13 @@ _TL;DR: These are probably not breaking changes._
 [#1232]: https://github.com/react-querybuilder/react-querybuilder/issues/1232
 [#1233]: https://github.com/react-querybuilder/react-querybuilder/issues/1233
 [#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234
+[#1235]: https://github.com/react-querybuilder/react-querybuilder/issues/1235
+[#1237]: https://github.com/react-querybuilder/react-querybuilder/issues/1237
 [#1238]: https://github.com/react-querybuilder/react-querybuilder/issues/1238
+[#1239]: https://github.com/react-querybuilder/react-querybuilder/issues/1239
 [#1245]: https://github.com/react-querybuilder/react-querybuilder/issues/1245
 [#1246]: https://github.com/react-querybuilder/react-querybuilder/issues/1246
 [#1229]: https://github.com/react-querybuilder/react-querybuilder/issues/1229
-[#1234]: https://github.com/react-querybuilder/react-querybuilder/issues/1234
-[#1235]: https://github.com/react-querybuilder/react-querybuilder/issues/1235
-[#1237]: https://github.com/react-querybuilder/react-querybuilder/issues/1237
-[#1239]: https://github.com/react-querybuilder/react-querybuilder/issues/1239
 
 <!-- #endregion -->
 
