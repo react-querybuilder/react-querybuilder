@@ -429,7 +429,7 @@ describe('string operators w/ non-string operands', () => {
     });
   });
 
-  it.each([Number.NaN, Number.POSITIVE_INFINITY, ['a', Number.NaN]])('omits %s', value => {
+  it.each([[Number.NaN], [Number.POSITIVE_INFINITY], [['a', Number.NaN]]])('omits %s', value => {
     const rule = { field: 'f', operator: 'contains', value };
     expect(one('qdrant', rule)).toStrictEqual({});
     expect(one('weaviate', rule)).toStrictEqual({});
