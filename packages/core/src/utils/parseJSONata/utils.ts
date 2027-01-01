@@ -88,9 +88,8 @@ export const restoreJSONataBigInts = (expr: Any, source: string): void => {
     // Exponents can't
     if (Number(digits) === Math.abs(num)) expr.value = num < 0 ? -BigInt(digits) : BigInt(digits);
   } else if (isJSONataExprNode(expr)) {
-    for (const key of ['lhs', 'rhs', 'arguments', 'expressions'] as const) {
-      restoreJSONataBigInts(expr[key], source);
-    }
+    // All children, e.g. unary `-` uses `expression`
+    for (const child of Object.values(expr)) restoreJSONataBigInts(child, source);
   }
 };
 export const isJSONataBoolean = (expr: Any): expr is JSONataBoolean =>

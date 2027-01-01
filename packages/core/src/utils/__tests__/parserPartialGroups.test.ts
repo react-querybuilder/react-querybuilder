@@ -300,6 +300,11 @@ describe('format-specific groups (#1236)', () => {
       expect(parseCEL('a == 1 || 1e20 != 1e20')).toEqual(or);
       expect(parseSQL('a = 1 and 0x1 = 1').rules).toEqual([rule('a')]);
       expect(parseSQL('a = 1 or 0x1 = 1')).toEqual(empty);
+      // JSONata: negated, parenthesized
+      for (const f of [`-(${m}) = -${n}`, `-((-${m})) = ${n}`, `- -(${m}) = ${n}`]) {
+        expect(parseJSONata(`a = 1 or ${f}`, { bigIntOnOverflow })).toEqual(or);
+      }
+      expect(parseJSONata(`a = 1 or -(${m}) != -${n}`, { bigIntOnOverflow })).toEqual(empty);
       // Signed
       for (const f of ['-1 != -1', '+1 != +1', '- -1 != 1', '-0 != 0', '-0x1 != -1', '-1 = 1']) {
         expect(parseSQL(`a = 1 or ${f}`)).toEqual(or);
