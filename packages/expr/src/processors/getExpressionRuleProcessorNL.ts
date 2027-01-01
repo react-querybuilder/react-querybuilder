@@ -14,6 +14,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultNLSerializers } from '../functions/nl';
 import { getRuleExpressions } from '../registry';
 import type { SQLSerializerRegistry } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import type { InfixDialect } from '../utils/serializeInfix';
 import { quoteLeaf, serializeInfix } from '../utils/serializeInfix';
 import { validateExpression } from '../utils/validateExpression';
@@ -73,9 +74,9 @@ export const getExpressionRuleProcessorNL =
 
     if (unary) return `${subject} ${verb}`.trim();
 
-    const processValue = () =>
-      (opts.valueProcessor ?? defaultValueProcessorNL)(rule, {
-        ...opts,
+    const processValue = (r = rule, o = opts) =>
+      (opts.valueProcessor ?? defaultValueProcessorNL)(r, {
+        ...o,
         quoteFieldNamesWith,
         fieldIdentifierSeparator,
         quoteValuesWith,
@@ -92,6 +93,16 @@ export const getExpressionRuleProcessorNL =
       return `${subject} ${verb} ${ser(expr.rhs)} and ${ser(expr.rhs2)}`.trim();
     }
 
-    const object = expr.rhs ? ser(expr.rhs) : processValue();
+    const literal = STRING_MATCH_OPERATORS.has(operator as DefaultOperatorName)
+      ? getStringLiteral(expr.rhs, rule)
+      : undefined;
+    const textOpts = { ...opts, parseNumbers: false };
+    const object = expr.rhs
+      ? literal
+        ? dialect.renderLeaf(literal, textOpts)
+        : ser(expr.rhs)
+      : literal
+        ? processValue({ ...rule, value: literal.value }, textOpts)
+        : processValue();
     return `${subject} ${verb} ${object}`.trim();
   };

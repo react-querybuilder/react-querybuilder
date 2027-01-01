@@ -10,7 +10,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultMongoDBSerializers } from '../functions/mongodb';
 import { getRuleExpressions } from '../registry';
 import type { MongoAggSerializerRegistry } from '../types';
-import { coerceLeafValue, toMongoNumber } from '../utils/leafValue';
+import { coerceLeafValue, getStringLiteral, toMongoNumber } from '../utils/leafValue';
 import { serializeMongoAgg } from '../utils/serializeMongoAgg';
 import { validateExpression } from '../utils/validateExpression';
 
@@ -136,18 +136,21 @@ export const getExpressionRuleProcessorMongoDBQuery =
         : { $expr: { $and: [{ $gte: [lhs, from] }, { $lte: [lhs, to] }] } };
     }
 
-    const rhs = expr.rhs
-      ? serializeMongoAgg(expr.rhs, serial, opts)
-      : rule.valueSource === 'field'
-        ? `$${rule.value}`
-        : shouldRenderAsNumber(rule.value, opts.parseNumbers)
-          ? toMongoNumber(
-              parseNumberForFormat(rule.value, {
-                parseNumbers: opts.parseNumbers,
-                bigIntOnOverflow: opts.bigIntOnOverflow,
-              })
-            )
-          : literal(toMongoNumber(rule.value));
+    const stringLiteral = stringMatch && getStringLiteral(expr.rhs, rule);
+    const rhs = stringLiteral
+      ? literal(stringLiteral.value)
+      : expr.rhs
+        ? serializeMongoAgg(expr.rhs, serial, opts)
+        : rule.valueSource === 'field'
+          ? `$${rule.value}`
+          : shouldRenderAsNumber(rule.value, opts.parseNumbers)
+            ? toMongoNumber(
+                parseNumberForFormat(rule.value, {
+                  parseNumbers: opts.parseNumbers,
+                  bigIntOnOverflow: opts.bigIntOnOverflow,
+                })
+              )
+            : literal(toMongoNumber(rule.value));
     if (stringMatch) {
       return renderStringMatch(stringMatch.kind, stringMatch.negate, lhs, rhs);
     }

@@ -3,7 +3,7 @@ import { toArray } from '../arrayUtils';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
 import { defaultValueProcessorByRule } from './defaultValueProcessorByRule';
-import { renderNumber } from './internalUtils';
+import { parseExactNumber, renderNumber } from './internalUtils';
 import { getQuotedFieldName, isValidValue, shouldRenderAsNumber } from './utils';
 
 const escapeStringValueQuotes = (v: unknown, quoteChar: string, escapeQuotes?: boolean) =>
@@ -107,6 +107,24 @@ export const defaultValueProcessorNL: ValueProcessorByRule = (
     }
   }
 
+  // Parsing mustn't change what string operators match
+  const keepAsString = (v: unknown) => {
+    if (typeof v !== 'string') return false;
+    switch (operatorLowerCase) {
+      case 'contains':
+      case 'doesnotcontain': {
+        return String(parseExactNumber(v)) !== v;
+      }
+      case 'beginswith':
+      case 'doesnotbeginwith':
+      case 'endswith':
+      case 'doesnotendwith': {
+        return true;
+      }
+    }
+    return false;
+  };
+
   if (typeof rule.value === 'boolean') {
     return rule.value ? trueTL : falseTL;
   }
@@ -119,7 +137,7 @@ export const defaultValueProcessorNL: ValueProcessorByRule = (
           rule.value
         )?.label ?? rule.value
       )
-    : shouldRenderAsNumber(rule.value, parseNumbers)
+    : shouldRenderAsNumber(rule.value, parseNumbers) && !keepAsString(rule.value)
       ? renderNumber(rule.value)
       : `${wrapAndEscape(rule.value)}`;
 };

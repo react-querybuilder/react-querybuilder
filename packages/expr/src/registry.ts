@@ -27,6 +27,11 @@ const textFormats = new Set<unknown>(
   'sql cel spel elasticsearch natural_language jsonata cypher gql sparql mongodb'.split(' ')
 );
 
+// Formats whose `between` bounds w/ `lhs` are inline text, so must keep all digits
+const exactBoundFormats = new Set<unknown>(
+  'sql cel spel elasticsearch natural_language jsonata cypher gql sparql sequelize'.split(' ')
+);
+
 // Large `number`s print inexactly (`2 ** 60` as `...847000`, not `...846976`)
 const toPrintedValue = (v: number | bigint) =>
   Number.isInteger(v) && !Number.isSafeInteger(v) && Math.abs(v as number) < 1e21
@@ -61,14 +66,15 @@ const getLiteralBetweenBounds = (
     };
   }
   const parse = parseNumbers !== false;
+  const big = bigIntOnOverflow || exactBoundFormats.has(format);
   const [a, b] = values;
   // Convert only if both bounds numeric; mixed pair keeps original types
   const numeric = shouldRenderAsNumber(a, parse) && shouldRenderAsNumber(b, parse);
   let [from, to] = (
     numeric
       ? [
-          parseNumberForFormat(a, { parseNumbers: parse, bigIntOnOverflow }),
-          parseNumberForFormat(b, { parseNumbers: parse, bigIntOnOverflow }),
+          parseNumberForFormat(a, { parseNumbers: parse, bigIntOnOverflow: big }),
+          parseNumberForFormat(b, { parseNumbers: parse, bigIntOnOverflow: big }),
         ]
       : [a, b]
   ) as [unknown, unknown];

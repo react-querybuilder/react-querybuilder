@@ -37,7 +37,8 @@ export const quoteLeaf = (
   style: QuoteEscapeStyle = 'backslash',
   renderNumber: (v: number | bigint) => string = String
 ): string => {
-  const v = coerceLeafValue(node, opts.parseNumbers, opts.bigIntOnOverflow);
+  // Inline text keeps all digits; no `bigIntOnOverflow` opt-in needed
+  const v = coerceLeafValue(node, opts.parseNumbers, true);
   if (typeof v === 'number' || typeof v === 'bigint') return renderNumber(v);
   if (typeof v === 'boolean') return `${v}`;
   const s = `${v}`;

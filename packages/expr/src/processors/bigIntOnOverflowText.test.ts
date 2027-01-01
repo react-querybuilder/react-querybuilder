@@ -15,6 +15,7 @@ import {
   expressionRuleProcessorJsonLogic,
   expressionRuleProcessorParameterized,
   expressionRuleProcessorSpEL,
+  getExpressionRuleProcessorSequelize,
 } from '../index';
 import type { ExpressionNode } from '../types';
 
@@ -194,5 +195,81 @@ describe('"between" bound order', () => {
       sql: '(g between ? and ?)',
       params: [2 ** 60, BigInt(s2)],
     });
+  });
+});
+
+describe('w/o `bigIntOnOverflow`', () => {
+  const big = '9007199254740993';
+  const hi = '9007199254740995';
+  const processors = {
+    cel: expressionRuleProcessorCEL,
+    spel: expressionRuleProcessorSpEL,
+    jsonata: expressionRuleProcessorJSONata,
+    cypher: expressionRuleProcessorCypher,
+    sparql: expressionRuleProcessorSPARQL,
+    natural_language: expressionRuleProcessorNL,
+    elasticsearch: expressionRuleProcessorElasticSearch,
+  };
+  const f = (format: string, rule: object) =>
+    JSON.stringify(
+      formatQuery(
+        { combinator: 'and', rules: [{ field: 'f', operator: '=', value: '', ...rule }] },
+        {
+          format: format as 'cel',
+          parseNumbers: true,
+          ruleProcessor: processors[format as keyof typeof processors],
+        }
+      )
+    );
+
+  it.each(Object.keys(processors))('keeps digits of value leaves in "%s"', format => {
+    const result = f(format, { valueSource: 'expression', value: fn('add', big) });
+    expect(result).toContain(big);
+  });
+
+  it.each(Object.keys(processors))('keeps digits of "between" bounds in "%s"', format => {
+    const result = f(format, { lhs: g, operator: 'between', value: [big, hi] });
+    expect(result).toContain(big);
+    expect(result).toContain(hi);
+  });
+
+  it.each(['cel', 'spel', 'jsonata', 'cypher', 'sparql'])(
+    'keeps digits of "in" in "%s"',
+    format => {
+      expect(f(format, { lhs: g, operator: 'in', value: [big] })).toContain(big);
+    }
+  );
+
+  it('keeps digits of "between" bounds in "sequelize" literals', () => {
+    const result = getExpressionRuleProcessorSequelize()(
+      { field: '', lhs: g, operator: 'between', value: [big, hi] },
+      {
+        format: 'sequelize',
+        parseNumbers: true,
+        context: {
+          sequelizeOperators: { between: 'between' },
+          sequelizeWhere: (_: unknown, logic: Record<string, unknown>) => logic,
+          sequelizeLiteral: (v: string) => v,
+          sequelizeCol: (v: string) => v,
+        },
+      }
+    );
+    expect(result).toStrictEqual({ between: [big, hi] });
+  });
+
+  it('still rounds bound parameters', () => {
+    expect(
+      formatQuery(
+        {
+          combinator: 'and',
+          rules: [{ field: 'f', operator: '=', valueSource: 'expression', value: leaf(big) }],
+        },
+        {
+          format: 'parameterized',
+          parseNumbers: true,
+          ruleProcessor: expressionRuleProcessorParameterized,
+        }
+      )
+    ).toStrictEqual({ sql: '(f = ?)', params: [9007199254740992] });
   });
 });
