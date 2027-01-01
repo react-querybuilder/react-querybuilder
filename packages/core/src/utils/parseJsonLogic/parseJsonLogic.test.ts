@@ -1,5 +1,6 @@
 import type {
   DefaultRuleGroupType,
+  ExpressionNode,
   FullField,
   JsonLogicReservedOperations,
   OptionGroup,
@@ -11,6 +12,7 @@ import type {
 } from '../../types';
 import { isRuleGroup } from '../isRuleGroup';
 import { toFullOption } from '../optGroupUtils';
+import type { ParseJsonLogicOptions } from './parseJsonLogic';
 import { parseJsonLogic } from './parseJsonLogic';
 
 const emptyRuleGroup: DefaultRuleGroupType = { combinator: 'and', rules: [] };
@@ -356,10 +358,7 @@ it('validates fields', () => {
   };
   const ruleGroupForFields: DefaultRuleGroupType = {
     combinator: 'and',
-    rules: [
-      { field: 'f1', operator: '=', value: 'f2', valueSource: 'field' },
-      { field: 'f1', operator: 'in', value: 'f2', valueSource: 'field' },
-    ],
+    rules: [{ field: 'f1', operator: '=', value: 'f2', valueSource: 'field' }],
   };
 
   expect(parseJsonLogic(jsonLogicForFields, { getValueSources, fields })).toEqual(
@@ -969,5 +968,73 @@ it('parses regex op as matches/doesNotMatch', () => {
         value: { combinator: 'and', rules: [{ field: '', operator: 'matches', value: 'x' }] },
       },
     ],
+  });
+});
+
+describe('fields in subqueries (#1219)', () => {
+  const fields = [{ name: 'f', label: 'f' }];
+  const getValueSources = (): ValueSources => ['value', 'field'];
+  const some = (rule: object) => ({ some: [{ var: 'f' }, rule] }) as RQBJsonLogic;
+  const match = (rule: object) => ({
+    combinator: 'and',
+    rules: [
+      {
+        field: 'f',
+        operator: '=',
+        match: { mode: 'some' },
+        value: { combinator: 'and', rules: [rule] },
+      },
+    ],
+  });
+
+  it.each([
+    [{ in: [{ var: 'x' }, [1, 2]] }, { field: 'x', operator: 'in', value: '1,2' }],
+    [
+      { in: [{ var: 'x' }, [{ var: 'y' }, { var: 'z' }]] },
+      { field: 'x', operator: 'in', value: 'y,z', valueSource: 'field' },
+    ],
+    [{ '<=': [1, { var: 'x' }, 2] }, { field: 'x', operator: 'between', value: '1,2' }],
+    [
+      { '<=': [{ var: 'y' }, { var: 'x' }, { var: 'z' }] },
+      { field: 'x', operator: 'between', value: 'y,z', valueSource: 'field' },
+    ],
+  ])('keeps %j', (logic, rule) => {
+    expect(parseJsonLogic(some(logic), { fields, getValueSources })).toEqual(match(rule));
+  });
+
+  it('keeps expression operands', () => {
+    const node: ExpressionNode = { kind: 'value', value: 1 };
+    const getExpression: ParseJsonLogicOptions['getExpression'] = (n, { fieldExists }) =>
+      fieldExists('y') ? node : null;
+    const expr = { '+': [{ var: 'y' }, 1] };
+    for (const [logic, value, operator] of [
+      [{ '==': [{ var: 'x' }, expr] }, node, '='],
+      [{ '<=': [expr, { var: 'x' }, expr] }, [node, node], 'between'],
+    ] as const) {
+      expect(parseJsonLogic(some(logic), { fields, getExpression })).toEqual(
+        match({ field: 'x', operator, value, valueSource: 'expression' })
+      );
+      expect(parseJsonLogic(logic as RQBJsonLogic, { fields, getExpression }).rules).toEqual([]);
+    }
+  });
+});
+
+describe('array operands of unary operators (#1239)', () => {
+  const eq = { '==': [{ var: 'a' }, 1] };
+  const rule = { field: 'a', operator: '=', value: 1 };
+  const parse = (logic: object) => parseJsonLogic(logic as RQBJsonLogic);
+
+  it.each([
+    [{ '!': [eq] }, { combinator: 'and', not: true, rules: [rule] }],
+    [{ '!!': [eq] }, { combinator: 'and', rules: [rule] }],
+    [
+      { '!': [{ '!': [eq] }] },
+      { combinator: 'and', not: true, rules: [{ combinator: 'and', not: true, rules: [rule] }] },
+    ],
+    [{ '!': [eq, false] }, { combinator: 'and', not: true, rules: [rule] }],
+    [{ '!': [] }, { combinator: 'and', rules: [] }],
+    [{ '!!': [] }, { combinator: 'and', rules: [] }],
+  ])('imports %j', (logic, expected) => {
+    expect(parse(logic)).toEqual(expected);
   });
 });

@@ -69,9 +69,10 @@ it('works for basic relations', () => {
   expectParseCEL('f1 < 1', wrapRule({ field: 'f1', operator: '<', value: 1 }));
   expectParseCEL('f1 <= 1', wrapRule({ field: 'f1', operator: '<=', value: 1 }));
   expectParseCEL('f1 == 12.14', wrapRule({ field: 'f1', operator: '=', value: 12.14 }));
-  // TODO: fix hexadecimal processing
-  // testParseCEL('f1 == 0x1214', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
-  // testParseCEL('f1 == 0x1214u', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == 0x1214', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == 0x1214u', wrapRule({ field: 'f1', operator: '=', value: 0x1214 }));
+  expectParseCEL('f1 == -0xaF', wrapRule({ field: 'f1', operator: '=', value: -0xaf }));
+  expectParseCEL('f1 in [0x5, 0x6U]', wrapRule({ field: 'f1', operator: 'in', value: '5,6' }));
   expectParseCEL('f1 == 1214u', wrapRule({ field: 'f1', operator: '=', value: 1214 }));
   expectParseCEL('f1 == null', wrapRule({ field: 'f1', operator: 'null', value: null }));
   expectParseCEL('f1 != null', wrapRule({ field: 'f1', operator: 'notNull', value: null }));
@@ -1336,5 +1337,54 @@ describe('string escapes (#1135)', () => {
         expect(parseCEL(formatQuery(q, 'cel'))).toEqual(expected);
       }
     }
+  });
+});
+
+describe('hexadecimal bigints (#1229)', () => {
+  const big = 0x20_00_00_00_00_00_01n;
+
+  it.each([
+    ['0x20000000000001', big],
+    ['-0x20000000000001', -big],
+    ['0x20000000000001u', big],
+    ['0x5', 5],
+    ['-0x5', -5],
+  ])('imports %s', (literal, value) => {
+    expect(parseCEL(`f == ${literal} && g == 1`, { bigIntOnOverflow: true }).rules).toEqual([
+      { field: 'f', operator: '=', value },
+      { field: 'g', operator: '=', value: 1 },
+    ]);
+  });
+});
+
+describe('lists of fields (#1235)', () => {
+  const fields = ['a', 'b', 'c'].map(name => ({ name, label: name }));
+  const getValueSources = (): ValueSources => ['value', 'field'];
+  const options: ParseCELOptionsStandard = { fields, getValueSources };
+  const rule = (operator: string, value: string | string[]) => ({
+    field: 'a',
+    operator,
+    value,
+    valueSource: 'field',
+  });
+
+  it.each([
+    ['a in [b, c]', 'in', ['b', 'c']],
+    ['!(a in [b, c])', 'notIn', ['b', 'c']],
+    ['a in [b]', 'in', ['b']],
+  ])('imports %s', (cel, operator, values) => {
+    expect(parseCEL(cel, options).rules).toEqual([rule(operator, values.join(','))]);
+    expect(parseCEL(cel, { ...options, listsAsArrays: true }).rules).toEqual([
+      rule(operator, values),
+    ]);
+  });
+
+  it.each(['a in [b, d]', 'a in [a, b]', 'a in [constructor]'])('ignores %s', cel => {
+    expect(parseCEL(cel, options).rules).toEqual([]);
+    expect(parseCEL(cel, { ...options, listsAsArrays: true }).rules).toEqual([]);
+  });
+
+  it('requires the "field" value source', () => {
+    expect(parseCEL('a in [b, c]', { fields }).rules).toEqual([]);
   });
 });

@@ -947,7 +947,7 @@ describe('$nor (#1135)', () => {
   });
 
   it('treats empty $nor clause as match-all', () => {
-    const matchNone = { combinator: 'and', not: true, rules: [] };
+    const matchNone = { combinator: 'and', not: true, rules: [{ combinator: 'and', rules: [] }] };
     expect(parseMongoDB({ $nor: [{}, { b: 'y' }] })).toEqual(matchNone);
     expect(parseMongoDB({ $nor: [{}] })).toEqual(matchNone);
     expect(parseMongoDB({ $nor: [{ $expr: true }] })).toEqual(matchNone);
@@ -962,7 +962,7 @@ describe('$nor (#1135)', () => {
   });
 
   it('treats $not of a match-all condition as match-none', () => {
-    const matchNone = { combinator: 'and', not: true, rules: [] };
+    const matchNone = { combinator: 'and', not: true, rules: [{ combinator: 'and', rules: [] }] };
     const b = { field: 'b', operator: '=', value: 'y' };
     for (const $not of [{}, { $expr: true }, { $comment: 'x' }, { $and: [{ $expr: true }, {}] }]) {
       expect(parseMongoDB({ $not })).toEqual(matchNone);

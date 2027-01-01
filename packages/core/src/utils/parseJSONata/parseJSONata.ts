@@ -14,7 +14,13 @@ import type {
 import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  emptyGroup,
+  fieldIsValidUtil,
+  getFieldsArray,
+  isEmptyGroup,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import type { RegexStringMatchOperator } from '../regexLiteral';
 import { regexToStringMatch } from '../regexLiteral';
@@ -38,9 +44,11 @@ import {
   isJSONataIdentifierList,
   isJSONataIn,
   isJSONataNot,
+  isJSONataNumber,
   isJSONataOr,
   isJSONataRegex,
   isJSONataString,
+  isPlainNode,
   isJSONataValidValue,
   negatedLikeOperators,
   normalizeOperator,
@@ -132,6 +140,8 @@ function parseJSONata(
   ): DefaultRuleType | DefaultRuleGroupTypeAny | null => {
     const { forwardNegation: _forwardedNegation, groupOnlyIfNecessary: _g } = processOpts;
     if (isJSONataBlock(expr)) {
+      // Only the last of multiple expressions is the result, and modifiers can change it
+      if (expr.expressions.length > 1 || !isPlainNode(expr)) return null;
       if (
         isJSONataAnd(expr.expressions[0]) ||
         isJSONataOr(expr.expressions[0]) ||
@@ -142,6 +152,8 @@ function parseJSONata(
       const blockOfExpr = parseJSONataAST(expr.expressions[0]);
       // v8 ignore else
       if (blockOfExpr) {
+        // Parenthesized match-all needs no wrapper
+        if (isEmptyGroup(blockOfExpr)) return blockOfExpr;
         return ic
           ? ({ rules: [blockOfExpr] } as DefaultRuleGroupTypeIC)
           : ({
@@ -206,10 +218,11 @@ function parseJSONata(
       const rules = filteredList
         .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
           if (Array.isArray(exp)) {
-            return {
-              combinator: 'and',
-              rules: exp.map(e => parseJSONataAST(e)).filter(Boolean) as DefaultRuleGroupArray,
-            };
+            const andRules = exp
+              .map(e => parseJSONataAST(e))
+              .filter(Boolean) as DefaultRuleGroupArray;
+            // A subgroup emptied by unsupported rules would match everything
+            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
           }
           return parseJSONataAST(exp) as DefaultRuleType | DefaultRuleGroupType | null;
         })
@@ -347,6 +360,14 @@ function parseJSONata(
         }
       }
     } else if (isJSONataComparison(expr)) {
+      // `1 = 1`
+      if (
+        expr.value === '=' &&
+        [expr.lhs, expr.rhs].every(e => isJSONataNumber(e) && isPlainNode(e) && e.value === 1)
+      ) {
+        return emptyGroup(ic);
+      }
+
       let field: string | null = null;
       // oxlint-disable-next-line typescript/no-explicit-any
       let value: any = undefined;

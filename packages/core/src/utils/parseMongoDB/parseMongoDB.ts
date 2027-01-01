@@ -16,7 +16,13 @@ import { convertToIC } from '../convertQuery';
 import { isRuleGroupType } from '../isRuleGroup';
 import { isPojo } from '../misc';
 import { objectKeys } from '../objectUtils';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  emptyGroup,
+  fieldIsValidUtil,
+  getFieldsArray,
+  negateGroup,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { escapeRegexLiteral, regexToStringMatch } from '../regexLiteral';
 import type {
@@ -516,7 +522,7 @@ function parseMongoDB(
 
       // Match-all clauses are kept as empty groups since omitting them would narrow the `$or`
       const rules = keyValue
-        .map(l => (isMatchAll(l) ? { combinator: 'and', rules: [] } : processMongoDbQueryObject(l)))
+        .map(l => (isMatchAll(l) ? emptyGroup() : processMongoDbQueryObject(l)))
         .filter(Boolean) as (DefaultRuleType | DefaultRuleGroupType)[];
 
       if (unsupportedCount > previouslyUnsupported) return false;
@@ -527,7 +533,7 @@ function parseMongoDB(
       }
       // Match-all clause => `$nor` matches none: NOT(empty group)
       if (keyValue.some(v => isMatchAll(v))) {
-        return { combinator: 'and', not: true, rules: [] };
+        return negateGroup(emptyGroup());
       }
       const rules = keyValue
         .map(l => {
@@ -545,14 +551,10 @@ function parseMongoDB(
         : { combinator: 'and', not: true, rules: [only] };
     } else if (key === '$not' && isPojo(keyValue)) {
       // Negated match-all => matches none
-      if (isMatchAll(keyValue)) return { combinator: 'and', not: true, rules: [] };
+      if (isMatchAll(keyValue)) return negateGroup(emptyGroup());
       const ruleOrGroup = processMongoDbQueryObject(keyValue);
       if (ruleOrGroup && unsupportedCount === previouslyUnsupported) {
-        if (isRuleGroupType(ruleOrGroup)) {
-          return ruleOrGroup.not
-            ? { combinator: 'and', rules: [ruleOrGroup], not: true }
-            : { ...ruleOrGroup, not: true };
-        }
+        if (isRuleGroupType(ruleOrGroup)) return negateGroup(ruleOrGroup);
         return preventOperatorNegation
           ? { combinator: 'and', rules: [ruleOrGroup], not: true }
           : { ...ruleOrGroup, operator: defaultOperatorNegationMap[ruleOrGroup.operator] };
@@ -641,7 +643,7 @@ function parseMongoDB(
           const invertedNotRule = processMongoDbQueryObject({ [field]: keyValue.$not });
           if (invertedNotRule && unsupportedCount === previouslyUnsupported) {
             if (isRuleGroupType(invertedNotRule)) {
-              notRule = { ...invertedNotRule, not: true };
+              notRule = negateGroup(invertedNotRule);
             } else {
               notRule = preventOperatorNegation
                 ? { combinator: 'and', rules: [invertedNotRule], not: true }

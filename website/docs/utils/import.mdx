@@ -685,6 +685,15 @@ Output:
 }
 ```
 
+### Empty groups
+
+`formatQuery` replaces empty groups with a condition that matches everything, like `(1 = 1)` or `1 == 1`. `parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, `parseSPARQL`, and `parseCypher`/`parseGQL` import a comparison of the number 1 with itself as an empty group, and `parseMongoDB` does the same for conditions like `{ $expr: true }` within `$or`, `$not`, and `$nor`. Negated match-all conditions are imported as a negated group _containing_ an empty group, since `formatQuery` ignores `not` on an empty group itself.
+
+```ts
+parseSQL('a = 1 or 1 = 1');
+// { combinator: 'or', rules: [{ field: 'a', operator: '=', value: 1 }, { combinator: 'and', rules: [] }] }
+```
+
 ### Large integers
 
 By default, integers outside the safe range of the `number` type (beyond `Number.MAX_SAFE_INTEGER` or `Number.MIN_SAFE_INTEGER`) are rounded. To generate `bigint` values for them instead, use the `bigIntOnOverflow` option.

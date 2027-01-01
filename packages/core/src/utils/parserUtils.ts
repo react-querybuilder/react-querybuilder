@@ -1,6 +1,7 @@
 import type {
   DefaultOperatorName,
   DefaultRuleGroupType,
+  DefaultRuleGroupTypeAny,
   DefaultRuleType,
   FullField,
   ValueSource,
@@ -112,6 +113,34 @@ export const applyBigIntOnOverflow = (
   /^(?:[+-]?\d+|0x[\da-f]+|0o[0-7]+|0b[01]+)$/i.test(source)
     ? BigInt(source)
     : num;
+
+/** Numeric literal text of exactly one, w/o lossy `Number` rounding */
+export const isOneLiteral = (text: string): boolean => {
+  const [, int, frac = '', exp = 0] = /^\+?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text) ?? [];
+  // Significant digits must be a lone "1", scaled to the ones place
+  const zeros = /^0*1(0*)$/.exec(`${int}${frac}`)?.[1];
+  return zeros !== undefined && zeros.length - frac.length + Number(exp) === 0;
+};
+
+/** Import of a match-all condition, e.g. `1 = 1` (`formatQuery`'s output for empty groups) */
+export function emptyGroup(independentCombinators?: false): DefaultRuleGroupType;
+export function emptyGroup(independentCombinators: boolean): DefaultRuleGroupTypeAny;
+export function emptyGroup(independentCombinators?: boolean): DefaultRuleGroupTypeAny {
+  return independentCombinators ? { rules: [] } : { combinator: 'and', rules: [] };
+}
+
+export const isEmptyGroup = (
+  rg: DefaultRuleType | DefaultRuleGroupTypeAny
+): rg is DefaultRuleGroupTypeAny => isRuleGroup(rg) && rg.rules.length === 0;
+
+/**
+ * Negates a group. Already-negated groups are wrapped so neither negation is lost, as are empty
+ * groups since `formatQuery` ignores `not` on them.
+ */
+export const negateGroup = <RG extends DefaultRuleGroupTypeAny>(group: RG): RG =>
+  (group.not || group.rules.length === 0
+    ? { ...('combinator' in group && { combinator: 'and' }), not: true, rules: [group] }
+    : { ...group, not: true }) as RG;
 
 type RuleOrGroupNoIC = DefaultRuleType | DefaultRuleGroupType;
 

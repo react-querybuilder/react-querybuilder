@@ -13,7 +13,14 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import {
+  emptyGroup,
+  fieldIsValidUtil,
+  getFieldsArray,
+  isOneLiteral,
+  negateGroup,
+  shouldParseRegex,
+} from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { SQLParser } from './sqlParser';
 import type {
@@ -101,6 +108,18 @@ const normalizeParameterPlaceholders = (
   }
   return out;
 };
+
+const isOne = (expr: SQLExpression | SQLExpressionOperand) =>
+  expr.type === 'Number' && isOneLiteral(expr.value);
+
+// `1 = 1`, w/ or w/o parentheses
+const isMatchAll = (expr: SQLExpression): boolean =>
+  expr.type === 'SimpleExprParentheses'
+    ? expr.value.value.length === 1 && isMatchAll(expr.value.value[0])
+    : expr.type === 'ComparisonBooleanPrimary' &&
+      expr.operator === '=' &&
+      isOne(expr.left) &&
+      isOne(expr.right);
 
 /**
  * Options object for {@link parseSQL}.
@@ -293,6 +312,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
   const processSQLExpression = (
     expr: SQLExpression
   ): DefaultRuleType | DefaultRuleGroupTypeAny | null => {
+    if (isMatchAll(expr)) return emptyGroup(ic);
     switch (expr.type) {
       case 'NotExpression': {
         const val =
@@ -302,7 +322,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         /* instanbul ignore else */
         if (rule) {
           if (isRuleGroup(rule)) {
-            return { ...rule, not: true };
+            return negateGroup(rule);
           }
           return {
             rules: [rule],
@@ -346,27 +366,22 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         }
         const andXorOrList = generateMixedAndXorOrList(expr);
         const { combinator } = andXorOrList;
+        // A subgroup emptied by unsupported rules would match everything
+        const toGroup = (group: MixedAndXorOrList): DefaultRuleGroupType | null => {
+          const rules = group.expressions
+            .map(o =>
+              'combinator' in o ? toGroup(o as MixedAndXorOrList) : processSQLExpression(o)
+            )
+            .filter(Boolean) as DefaultRuleGroupArray;
+          return rules.length > 0 ? { combinator: group.combinator, rules } : null;
+        };
         const rules = andXorOrList.expressions
-          .map((obj): DefaultRuleGroupType | DefaultRuleType | null => {
-            if ('combinator' in obj) {
-              return {
-                combinator: obj.combinator,
-                rules: (obj.expressions as (SQLExpression | MixedAndXorOrList)[])
-                  .map(o => {
-                    return 'combinator' in o
-                      ? {
-                          combinator: o.combinator,
-                          rules: (o.expressions as SQLExpression[])
-                            .map(oa => processSQLExpression(oa))
-                            .filter(Boolean),
-                        }
-                      : processSQLExpression(o);
-                  })
-                  .filter(Boolean) as DefaultRuleGroupArray,
-              };
-            }
-            return processSQLExpression(obj) as DefaultRuleType | DefaultRuleGroupType | null;
-          })
+          .map(
+            obj =>
+              ('combinator' in obj
+                ? toGroup(obj as MixedAndXorOrList)
+                : processSQLExpression(obj)) as DefaultRuleType | DefaultRuleGroupType | null
+          )
           .filter(Boolean) as DefaultRuleGroupArray;
         // v8 ignore else
         if (rules.length > 0) {
@@ -487,14 +502,17 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
           const operator = expr.hasNot ? 'notIn' : 'in';
           const fieldArray = expr.right.value
             .filter(v => isSQLIdentifier(v))
-            .filter(sf => fieldIsValid(f, operator, sf.value))
             .map(v => getFieldName(v));
           if (valueArray.length > 0) {
             if (fieldIsValid(f, operator)) {
               const value = options?.listsAsArrays ? valueArray : joinWith(valueArray, ', ');
               return { field: f, operator, value };
             }
-          } else if (fieldArray.length > 0) {
+          } else if (
+            fieldArray.length > 0 &&
+            // A partial list could change the query's meaning
+            fieldArray.every(sf => fieldIsValid(f, operator, sf))
+          ) {
             const value = options?.listsAsArrays ? fieldArray : joinWith(fieldArray, ', ');
             return {
               field: getFieldName(expr.left),

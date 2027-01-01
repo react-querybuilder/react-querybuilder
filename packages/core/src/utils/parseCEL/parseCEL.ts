@@ -22,8 +22,10 @@ import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
 import {
   applyBigIntOnOverflow,
+  emptyGroup,
   fieldIsValidUtil,
   getFieldsArray,
+  negateGroup,
   shouldParseRegex,
 } from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
@@ -52,6 +54,7 @@ import {
   isCELExpressionOperand,
   isCELIdentifier,
   isCELIdentifierOrChain,
+  isCELIntegerLiteral,
   isCELLikeExpression,
   isCELList,
   isCELLiteral,
@@ -278,10 +281,11 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
       const rules = filteredList
         .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
           if (Array.isArray(exp)) {
-            return {
-              combinator: 'and',
-              rules: exp.map(e => processCELExpression(e)).filter(Boolean) as DefaultRuleGroupArray,
-            };
+            const andRules = exp
+              .map(e => processCELExpression(e))
+              .filter(Boolean) as DefaultRuleGroupArray;
+            // A subgroup emptied by unsupported rules would match everything
+            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
           }
           return processCELExpression(exp) as DefaultRuleType | DefaultRuleGroupType | null;
         })
@@ -384,17 +388,31 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
           value: ruleGroupValue,
         };
 
+        // An even number of negations cancels out
+        const negations = getCELIdentifierFromNegatedChain(expr.left).match(/^!+/)![0].length;
+        if (negations % 2 === 0) return subqueryRule;
+
         // Return a negated rule group containing the subquery
         return ic
           ? { not: true, rules: [subqueryRule] }
           : { combinator: 'and' as DefaultCombinatorName, not: true, rules: [subqueryRule] };
       }
     } else if (isCELRelation(expr)) {
+      // `1 == 1`
+      if (
+        expr.operator === '==' &&
+        [expr.left, expr.right].every(e => isCELIntegerLiteral(e) && e.value === 1)
+      ) {
+        return forwardedNegation ? negateGroup(emptyGroup(ic)) : emptyGroup(ic);
+      }
+
       let field: string | null = null;
       // oxlint-disable-next-line typescript/no-explicit-any
       let value: any = undefined;
       let valueSource: ValueSource | undefined = undefined;
       let flip = false;
+      // Fields in a list, before joining
+      let fieldList: string[] | undefined;
       const left = foldCELNonFinite(expr.left);
       const right = foldCELNonFinite(expr.right);
 
@@ -511,7 +529,8 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
         } else {
           if (right.value.value.every(v => isCELIdentifierOrChain(v))) {
             valueSource = 'field';
-            value = right.value.value.map(id => getCELIdentifierFromChain(id));
+            fieldList = right.value.value.map(id => getCELIdentifierFromChain(id));
+            value = fieldList;
           }
         }
         if (value && !listsAsArrays) {
@@ -534,9 +553,10 @@ function parseCEL(cel: string, options: ParseCELOptions = {}): RuleGroupTypeAny 
           );
         }
       }
+      const subordinateFields = fieldList ?? [valueSource === 'field' ? value : undefined];
       if (
         field !== null &&
-        fieldIsValid(field, operator, valueSource === 'field' ? value : undefined) &&
+        subordinateFields.every(sf => fieldIsValid(field, operator, sf)) &&
         value !== undefined
       ) {
         return valueSource ? { field, operator, value, valueSource } : { field, operator, value };

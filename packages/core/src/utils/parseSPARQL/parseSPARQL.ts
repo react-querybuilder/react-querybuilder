@@ -9,8 +9,11 @@ import type {
 import type { ParserCommonOptions } from '../../types/import';
 import {
   applyBigIntOnOverflow,
+  emptyGroup,
   filterRulesByFields,
   getFieldsArray,
+  isEmptyGroup,
+  isOneLiteral,
   shouldParseRegex,
 } from '../parserUtils';
 import { nameChars, pnPrefix } from '../sparqlGrammar';
@@ -251,6 +254,13 @@ const isNoOp = (arg: TraqulaOperand, op: '&&' | '||'): boolean =>
     ? arg.operator === op && arg.args!.every(a => isNoOp(a, op))
     : arg.subType === 'literal' && termToLiteralValue(arg) === (op === '&&');
 
+/** `1 = 1` */
+const isMatchAll = (expr: TraqulaExpression): boolean =>
+  expr.operator === '=' &&
+  expr.args!.every(
+    a => a.subType === 'literal' && isOneLiteral(a.value!) && termToLiteralValue(a) === 1
+  );
+
 /** Converts a FILTER expression into rules. Returns `false` if any condition was omitted. */
 const visitFilter = (
   expr: TraqulaExpression,
@@ -260,6 +270,11 @@ const visitFilter = (
   if (expr.type === 'expression' && expr.subType === 'operation') {
     const op = expr.operator ?? '';
     const args = expr.args ?? [];
+
+    if (isMatchAll(expr)) {
+      out.push(emptyGroup());
+      return true;
+    }
 
     // Logical operators
     if (op === '&&') {
@@ -535,5 +550,7 @@ export function parseSPARQL(
     typed.context?.filter(c => c.subType === 'prefix').map(c => [c.key!, c.value.value!])
   );
   visitPatterns(typed.where.patterns ?? [], rules);
+  // A lone match-all is the whole query
+  if (rules.length === 1 && isEmptyGroup(rules[0])) return rules[0];
   return { combinator: 'and', rules: filterRulesByFields(rules, options) };
 }

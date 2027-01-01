@@ -15,7 +15,7 @@ import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
 import { isRuleGroup } from '../isRuleGroup';
-import { fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
+import { emptyGroup, fieldIsValidUtil, getFieldsArray, shouldParseRegex } from '../parserUtils';
 import { prepareRuleGroup } from '../prepareQueryObjects';
 import { regexToStringMatch } from '../regexLiteral';
 import type {
@@ -31,6 +31,7 @@ import {
   isSpELBetweenValues,
   isSpELExpressionOperand,
   isSpELIdentifier,
+  isSpELNumericLiteral,
   isSpELOpAnd,
   isSpELOpMatches,
   isSpELOpOr,
@@ -186,10 +187,11 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
       const rules = filteredList
         .map((exp): DefaultRuleGroupType | DefaultRuleType | null => {
           if (Array.isArray(exp)) {
-            return {
-              combinator: 'and',
-              rules: exp.map(e => parseProcessedSpEL(e)).filter(Boolean) as DefaultRuleGroupArray,
-            };
+            const andRules = exp
+              .map(e => parseProcessedSpEL(e))
+              .filter(Boolean) as DefaultRuleGroupArray;
+            // A subgroup emptied by unsupported rules would match everything
+            return andRules.length > 0 ? { combinator: 'and', rules: andRules } : null;
           }
           return parseProcessedSpEL(exp) as DefaultRuleType | DefaultRuleGroupType | null;
         })
@@ -277,6 +279,14 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
           : { field, operator: 'between', value };
       }
     } else if (isSpELRelationOp(expr)) {
+      // `1 == 1`
+      if (
+        expr.type === 'op-eq' &&
+        expr.children.every(c => isSpELNumericLiteral(c) && c.value === 1)
+      ) {
+        return emptyGroup(ic);
+      }
+
       let field: string | null = null;
       // oxlint-disable-next-line typescript/no-explicit-any
       let value: any = undefined;
