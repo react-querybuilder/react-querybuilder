@@ -80,22 +80,19 @@ describe('drizzle', () => {
   });
 
   // drizzle-orm <1 and >=1, respectively
-  test.each(['string', 'string date', 'string timestamp'])(
-    'passes strings to "%s" columns',
-    dataType => {
-      const stringContext = { columns: { birthdate: { dataType } }, drizzleOperators };
-      const fieldData = fieldOf('birthdate');
-      expect(ruleProcessor(comparisonRule, { context: stringContext, fieldData })).toEqual([
-        { dataType },
-        '1957-01-01',
-      ]);
-      expect(ruleProcessor(betweenRule, { context: stringContext, fieldData })).toEqual([
-        { dataType },
-        '1957-01-01',
-        '1969-01-01',
-      ]);
-    }
-  );
+  test.each(['string', 'string date'])('passes strings to "%s" columns', dataType => {
+    const stringContext = { columns: { birthdate: { dataType } }, drizzleOperators };
+    const fieldData = fieldOf('birthdate');
+    expect(ruleProcessor(comparisonRule, { context: stringContext, fieldData })).toEqual([
+      { dataType },
+      '1957-01-01',
+    ]);
+    expect(ruleProcessor(betweenRule, { context: stringContext, fieldData })).toEqual([
+      { dataType },
+      '1957-01-01',
+      '1969-01-01',
+    ]);
+  });
 
   test('uses UTC ISO strings for string-mode timestamps', () => {
     const stringContext = { columns: { at: { dataType: 'string' } }, drizzleOperators };
@@ -108,6 +105,55 @@ describe('drizzle', () => {
         }
       )
     ).toEqual([{ dataType: 'string' }, '2024-01-02T02:04:05.000Z']);
+  });
+
+  test.each([
+    { dataType: 'string', columnType: 'PgTimestampString' },
+    { dataType: 'string', columnType: 'MySqlDateTimeString' },
+    { dataType: 'string timestamp' },
+  ])('converts date-only values for timestamp columns: %o', column => {
+    const columnContext = { columns: { at: column }, drizzleOperators };
+    for (const datatype of ['date', 'timestamp']) {
+      expect(
+        ruleProcessor(
+          { field: 'at', operator: 'between', value: '2024-01-03,2024-01-02' },
+          { context: columnContext, fieldData: { name: 'at', value: 'at', label: 'at', datatype } }
+        )
+      ).toEqual([column, new Date(2024, 0, 2).toISOString(), new Date(2024, 0, 3).toISOString()]);
+    }
+  });
+
+  test.each(['beginsWith', 'doesNotContain'])(
+    'keeps date-only values for "%s" on timestamp columns',
+    operator => {
+      const column = { dataType: 'string', columnType: 'PgTimestampString' };
+      expect(
+        getDatetimeRuleProcessorDrizzle(apiFns)(
+          { field: 'at', operator, value: '2024-01-02' },
+          {
+            context: {
+              columns: { at: column },
+              drizzleOperators: { ...drizzleOperators, like: operatorStub, notLike: operatorStub },
+              isDateField: true,
+            },
+            fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' },
+          }
+        )
+      ).toEqual([column, expect.stringMatching(/^%?2024-01-02%$/)]);
+    }
+  );
+
+  test('keeps date-only values for timestamp-named columns in subqueries', () => {
+    const column = { dataType: 'string', columnType: 'PgTimestampString' };
+    expect(
+      ruleProcessor(
+        { field: 'at', operator: '=', value: '2024-01-02' },
+        {
+          context: { columns: { at: column }, drizzleOperators, useRawFields: true },
+          fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' },
+        }
+      )
+    ).toEqual(['at', '2024-01-02']);
   });
 
   test.each(['date', 'object date'])('splits lists for "%s" columns', dataType => {
