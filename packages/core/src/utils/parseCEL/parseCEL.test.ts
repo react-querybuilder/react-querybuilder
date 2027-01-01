@@ -1518,15 +1518,27 @@ describe('subquery aliases (#1260)', () => {
     expect(parseCEL(`!x.all(i, ${condition})`).rules).toEqual([]);
   });
 
-  it('allows shadowed aliases and properties named like outer aliases', () => {
-    for (const cel of [
-      'x.all(i, i.y.all(i, i.a == 1))',
-      'x.all(i, i.y.all(j, j.i == 1))',
+  const subquery = (field: string, mode: string, rules: unknown[], combinator = 'and') => ({
+    field,
+    operator: '=',
+    match: { mode },
+    value: { combinator, rules },
+  });
+  const eq = (field: string) => ({ field, operator: '=', value: 1 });
+
+  it.each([
+    ['x.all(i, i.y.all(i, i.a == 1))', subquery('y', 'all', [eq('a')])],
+    ['x.all(i, i.y.all(j, j.i == 1))', subquery('y', 'all', [eq('i')])],
+    [
       'x.all(i, i.y.all(j, j.z.all(i, i.a == 1)))',
+      subquery('y', 'all', [subquery('z', 'all', [eq('a')])]),
+    ],
+    [
       'x.all(i, i.y.all(j, j.z.exists(i, i.a == 1 || i.b == 1)))',
-    ]) {
-      expect(parseCEL(cel).rules).toHaveLength(1);
-    }
+      subquery('y', 'all', [subquery('z', 'some', [eq('a'), eq('b')], 'or')]),
+    ],
+  ])('allows shadowed aliases and properties named like outer aliases in %s', (cel, inner) => {
+    expect(parseCEL(cel).rules).toEqual([subquery('x', 'all', [inner])]);
   });
 
   it.each([
