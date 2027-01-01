@@ -1,3 +1,4 @@
+import type { RuleType } from '@react-querybuilder/core';
 import { isInt64Only, shouldRenderAsNumber, parseNumberForFormat } from '@react-querybuilder/core';
 import type { ExpressionNode } from '../types';
 
@@ -24,6 +25,25 @@ export const coerceLeafValue = (
   return shouldRenderAsNumber(node.value, pn)
     ? parseNumberForFormat(node.value, { parseNumbers: pn, bigIntOnOverflow })
     : node.value;
+};
+
+/**
+ * Literal right-hand side of a string operator (plain value or `value` node) as a string,
+ * ignoring `valueType`. Serialize w/ `parseNumbers: false`. `undefined` for other operand types,
+ * incl. nullish and object values (left as is).
+ */
+export const getStringLiteral = (
+  rhs: ExpressionNode | undefined,
+  rule: RuleType
+): ValueNode | undefined => {
+  const isLiteral = rhs ? rhs.kind === 'value' : (rule.valueSource ?? 'value') === 'value';
+  if (!isLiteral) return undefined;
+  const raw: unknown = rhs ? (rhs as ValueNode).value : rule.value;
+  return (Array.isArray(raw) ? raw : [raw]).every(v =>
+    /^(?:string|number|boolean|bigint)$/.test(typeof v)
+  )
+    ? { kind: 'value', value: `${raw}` }
+    : undefined;
 };
 
 /** Converts `bigint`s to `number`s like the core "mongodb_query" processor, incl. in arrays */

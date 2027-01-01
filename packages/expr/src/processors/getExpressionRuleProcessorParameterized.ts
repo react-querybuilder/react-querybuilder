@@ -12,6 +12,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultParameterizedSerializers } from '../functions/parameterized';
 import { getRuleExpressions } from '../registry';
 import type { ParameterizedSerializerRegistry } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import type { ParameterizedSerializeContext } from '../utils/serializeParameterized';
 import { serializeParameterized } from '../utils/serializeParameterized';
 import { validateExpression } from '../utils/validateExpression';
@@ -95,10 +96,15 @@ export const getExpressionRuleProcessorParameterized =
       sql = `${lhs} ${operator} ${from} and ${to}`;
     } else {
       const isLike = LIKE_OPERATORS.has(operator);
+      // String operands mustn't be bound as numbers
+      const textCtx = { ...ctx, options: { ...opts, parseNumbers: false } };
       let rhs: string;
       if (expr.rhs) {
         // Expression RHS: `%` wildcards are concatenated in SQL around the fragment.
-        const frag = serializeParameterized(expr.rhs, ctx);
+        const literal = isLike ? getStringLiteral(expr.rhs, rule) : undefined;
+        const frag = literal
+          ? serializeParameterized(literal, textCtx)
+          : serializeParameterized(expr.rhs, ctx);
         rhs = isLike ? wrapLikeFragment(frag, lc(rule.operator), opts) : frag;
       } else if (rule.valueSource === 'field') {
         // Field RHS: inline the quoted field name, concatenating `%` wildcards in SQL.
@@ -108,7 +114,10 @@ export const getExpressionRuleProcessorParameterized =
         // Plain literal RHS: bake the wildcards into the bound param (matching the stock
         // processor), so the SQL stays `<lhs> like ?`.
         const [pre, post] = getLikeWildcards(lc(rule.operator));
-        rhs = serializeParameterized({ kind: 'value', value: `${pre}${rule.value}${post}` }, ctx);
+        rhs = serializeParameterized(
+          { kind: 'value', value: `${pre}${rule.value}${post}` },
+          textCtx
+        );
       } else {
         rhs = serializeParameterized({ kind: 'value', value: rule.value }, ctx);
       }

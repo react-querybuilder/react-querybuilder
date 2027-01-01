@@ -35,10 +35,10 @@ describe.each(operators)('"%s" operands', (operator, prismaOp, negated, jsonLogi
     expect(formatQuery(query(operator, value), 'jsonlogic')).toStrictEqual(jsonLogic(expected));
   });
 
-  it('applies `parseNumbers` to unwrapped "jsonlogic" values', () => {
+  it('applies `parseNumbers` to unwrapped "jsonlogic" values of "contains" only', () => {
     expect(
       formatQuery(query(operator, ['12']), { format: 'jsonlogic', parseNumbers: true })
-    ).toStrictEqual(jsonLogic(12));
+    ).toStrictEqual(jsonLogic(prismaOp === 'contains' ? 12 : '12'));
   });
 
   it('handles non-string values', () => {
@@ -78,5 +78,59 @@ describe.each(operators)('"%s" operands', (operator, prismaOp, negated, jsonLogi
 describe('non-string operators', () => {
   it.each(['=', 'null', 'notNull'])("don't stringify the value (%s)", operator => {
     expect(() => formatQuery(query(operator, Object.create(null)), 'prisma')).not.toThrow();
+  });
+});
+
+describe('string operands w/ `parseNumbers`', () => {
+  const opts = { parseNumbers: true } as const;
+  const jsonLogic = (operator: string, value: unknown) =>
+    formatQuery(query(operator, value), { ...opts, format: 'jsonlogic' });
+
+  it.each(['007', '1.50', '1,234', '12'])('never parses "beginsWith"/"endsWith" %s', value => {
+    expect(jsonLogic('beginsWith', value)).toStrictEqual({ and: [{ startsWith: [f, value] }] });
+    expect(jsonLogic('doesNotEndWith', value)).toStrictEqual({
+      and: [{ '!': { endsWith: [f, value] } }],
+    });
+    expect(formatQuery(query('beginsWith', value), { ...opts, format: 'natural_language' })).toBe(
+      `f starts with '${value}'`
+    );
+  });
+
+  it.each(['007', '1.50', '1,234'])('keeps non-canonical "contains" %s', value => {
+    expect(jsonLogic('contains', value)).toStrictEqual({ and: [{ in: [value, f] }] });
+    expect(formatQuery(query('contains', value), { ...opts, format: 'natural_language' })).toBe(
+      `f contains '${value}'`
+    );
+  });
+
+  it('never rounds large integer "contains" values', () => {
+    const value = '9007199254740993';
+    expect(jsonLogic('contains', value)).toStrictEqual({ and: [{ in: [value, f] }] });
+    expect(formatQuery(query('contains', value), { ...opts, format: 'natural_language' })).toBe(
+      `f contains ${value}`
+    );
+  });
+
+  it.each([Object.create(null), { toString: null }])(
+    'passes unstringifiable "contains" objects through',
+    value => {
+      for (const v of [value, [value]]) {
+        expect(jsonLogic('contains', v)).toStrictEqual({ and: [{ in: [v, f] }] });
+      }
+    }
+  );
+
+  it('parses canonical "contains" values', () => {
+    expect(jsonLogic('doesNotContain', '12')).toStrictEqual({ and: [{ '!': { in: [12, f] } }] });
+    expect(
+      formatQuery(query('contains', '9007199254740993'), {
+        ...opts,
+        bigIntOnOverflow: true,
+        format: 'jsonlogic',
+      })
+    ).toStrictEqual({ and: [{ in: [9007199254740993n, f] }] });
+    expect(formatQuery(query('contains', '12'), { ...opts, format: 'natural_language' })).toBe(
+      'f contains 12'
+    );
   });
 });

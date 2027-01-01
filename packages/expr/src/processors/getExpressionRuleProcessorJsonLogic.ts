@@ -16,6 +16,7 @@ import { defaultJsonLogicSerializers } from '../functions/jsonLogic';
 import { defaultFunctionMeta } from '../functions/meta';
 import { getRuleExpressions } from '../registry';
 import type { JsonLogicSerializerRegistry } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import { serializeJsonLogic } from '../utils/serializeJsonLogic';
 import { validateExpression } from '../utils/validateExpression';
 
@@ -109,6 +110,11 @@ export const getExpressionRuleProcessorJsonLogic =
       return operator === 'notbetween' ? { '!': jsonRule } : jsonRule;
     }
 
-    const rhs = expr.rhs ? serializeJsonLogic(expr.rhs, serial, opts) : renderLeaf(rule, opts);
+    const literal = stringOp ? getStringLiteral(expr.rhs, rule) : undefined;
+    const rhs = literal
+      ? literal.value
+      : expr.rhs
+        ? serializeJsonLogic(expr.rhs, serial, opts)
+        : renderLeaf(rule, opts);
     return stringOp ? buildStringOp(operator, lhs, rhs) : { [jlOp]: [lhs, rhs] };
   };

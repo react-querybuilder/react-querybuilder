@@ -10,6 +10,7 @@ import { defaultDrizzleSerializers } from '../functions/drizzle';
 import { defaultFunctionMeta } from '../functions/meta';
 import { getRuleExpressions } from '../registry';
 import type { DrizzleSerializerRegistry, DrizzleSqlTag } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import { serializeDrizzle } from '../utils/serializeDrizzle';
 import { validateExpression } from '../utils/validateExpression';
 
@@ -99,16 +100,19 @@ export const getExpressionRuleProcessorDrizzle =
         : sql`${lhs} between ${from} and ${to}`;
     }
 
-    const rhs = expr.rhs
-      ? serializeDrizzle(expr.rhs, serial, ctx, opts)
-      : rule.valueSource === 'field'
-        ? columns[rule.value]
-        : shouldRenderAsNumber(rule.value, opts.parseNumbers)
-          ? parseNumberForFormat(rule.value, {
-              parseNumbers: opts.parseNumbers,
-              bigIntOnOverflow: opts.bigIntOnOverflow,
-            })
-          : rule.value;
+    const literal = stringMatch && getStringLiteral(expr.rhs, rule);
+    const rhs = literal
+      ? literal.value
+      : expr.rhs
+        ? serializeDrizzle(expr.rhs, serial, ctx, opts)
+        : rule.valueSource === 'field'
+          ? columns[rule.value]
+          : shouldRenderAsNumber(rule.value, opts.parseNumbers)
+            ? parseNumberForFormat(rule.value, {
+                parseNumbers: opts.parseNumbers,
+                bigIntOnOverflow: opts.bigIntOnOverflow,
+              })
+            : rule.value;
     if (stringMatch) {
       const { kind, negate } = stringMatch;
       // Concatenate wildcards in SQL since `rhs` is an expression fragment, not a literal.

@@ -204,6 +204,7 @@ const publicApi: string[] = [
   'isInt64Only',
   'parseNumberForFormat',
   'toCELNumber',
+  'isRenderedLess',
   'toSpELNumber',
   'isRuleGroup',
   'isRuleGroupType',
