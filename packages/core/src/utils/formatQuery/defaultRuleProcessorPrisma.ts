@@ -111,10 +111,10 @@ export const defaultRuleProcessorPrisma: RuleProcessor = (
         // unless parseNumbers is explicitly set to false
         const shouldParseNumbers = !(parseNumbers === false);
         const firstNum = shouldRenderAsNumber(first, shouldParseNumbers)
-          ? parseNumberForFormat(first, { parseNumbers, bigIntOnOverflow })
+          ? parseNumberForFormat(first, { parseNumbers: shouldParseNumbers, bigIntOnOverflow })
           : Number.NaN;
         const secondNum = shouldRenderAsNumber(second, shouldParseNumbers)
-          ? parseNumberForFormat(second, { parseNumbers, bigIntOnOverflow })
+          ? parseNumberForFormat(second, { parseNumbers: shouldParseNumbers, bigIntOnOverflow })
           : Number.NaN;
         let firstValue = Number.isNaN(firstNum) ? first : firstNum;
         let secondValue = Number.isNaN(secondNum) ? second : secondNum;

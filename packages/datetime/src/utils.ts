@@ -178,7 +178,7 @@ export const materializeForExport = (
   if (!asDate) return { operator, value: prepared };
 
   const toDateVal = (v: unknown) => {
-    const d = apiFns.toDate(v as string | Date);
+    const d = apiFns.toDate(trimIfString(v) as string | Date);
     return apiFns.isValid(d) ? d : v;
   };
   return {

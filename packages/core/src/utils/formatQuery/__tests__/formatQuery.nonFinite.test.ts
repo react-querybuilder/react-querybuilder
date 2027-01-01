@@ -670,3 +670,37 @@ describe('diagnostics', () => {
     expect(check(range, { diagnosticsTargetFormat: 'qdrant' })).toEqual([[0, 0]]);
   });
 });
+
+describe('objects w/ `toJSON`', () => {
+  class Node {
+    self: Node = this;
+    constructor(private json: unknown) {}
+    toJSON() {
+      return this.json;
+    }
+  }
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+
+  it.each<ExportFormat>(['elasticsearch', 'diagnostics'])('%s handles cycles', format => {
+    for (const value of [new Node('a'), cycle]) {
+      expect(() =>
+        fq(format, '=', value, { diagnosticsTargetFormat: 'elasticsearch' })
+      ).not.toThrow();
+    }
+  });
+
+  it('keeps values that serialize as finite', () => {
+    const value = new Node('a');
+    expect(fq('elasticsearch', '=', value)).toStrictEqual({
+      bool: { must: [{ term: { f: value } }] },
+    });
+    expect(fq('elasticsearch', '=', cycle)).toStrictEqual({
+      bool: { must: [{ term: { f: cycle } }] },
+    });
+  });
+
+  it('omits values that serialize as non-finite', () => {
+    expect(fq('elasticsearch', '=', { toJSON: () => Number.NaN })).toStrictEqual({});
+  });
+});

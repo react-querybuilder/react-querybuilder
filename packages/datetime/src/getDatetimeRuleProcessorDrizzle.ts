@@ -1,7 +1,8 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
-import { defaultRuleProcessorDrizzle } from '@react-querybuilder/core';
+import { defaultRuleProcessorDrizzle, trimIfString } from '@react-querybuilder/core';
 import type { RQBDateTimeLibraryAPI } from './types';
 import {
+  getCalendarDate,
   isDateOnlyDatatype,
   isNonDateValueSource,
   materializeForExport,
@@ -17,9 +18,10 @@ const hasTime = /-\d{1,2}(?:t|\s*z|\s+\d|\+)/i;
  * Generates a rule processor with date/time features for use by
  * {@link @react-querybuilder/core!formatQuery formatQuery} with the "drizzle" format.
  * Relative values are materialized and all date/time values are converted to `Date`
- * objects (Drizzle column operators compare against native `Date` values), except in subqueries,
- * where they are strings: date-only strings as is, date/times as
- * ISO 8601 in UTC.
+ * objects (Drizzle column operators compare against native `Date` values), except for string-mode
+ * columns and in subqueries, where they are strings: date-only strings as is (local midnight in UTC
+ * for timestamp/datetime columns), date/times as ISO 8601 in UTC. MySQL and SingleStore
+ * datetime/timestamp columns get `YYYY-MM-DD HH:mm:ss.SSS` in UTC, like their date-mode columns.
  */
 export const getDatetimeRuleProcessorDrizzle =
   (apiFns: RQBDateTimeLibraryAPI): RuleProcessor =>
@@ -34,20 +36,34 @@ export const getDatetimeRuleProcessorDrizzle =
       return defaultRuleProcessorDrizzle(rule, opts);
     }
 
-    if (context.useRawFields) {
-      // Values compared w/ raw SQL (e.g. array elements) aren't encoded per the column type, and
-      // some drivers reject `Date`s
+    const column = (
+      context.columns as Record<string, { dataType?: string; columnType?: string }> | undefined
+    )?.[rule.field];
+    // "string" (drizzle-orm <1), "string date", "string timestamp", etc.
+    const dataType = column?.dataType;
+
+    if (context.useRawFields || /^string\b/.test(`${dataType}`)) {
+      // String-mode columns don't encode `Date`s. Neither do values compared w/ raw SQL (e.g. array
+      // elements), and some drivers reject them.
       const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), {
         ...opts,
         preserveValueOrder: true,
       });
-      const dateOnly = isDateOnlyDatatype(opts.fieldData?.datatype);
-      const toDriverValue = (v: unknown) =>
-        dateOnly
-          ? toCalendarDate(apiFns, v)
-          : v instanceof Date || (typeof v === 'string' && hasTime.test(v) && apiFns.isValid(v))
-            ? apiFns.toISOString(v)
-            : v;
+      // Date-only strings would be midnight in the database's time zone, not local
+      const isTimestamp =
+        !context.useRawFields &&
+        /timestamp|datetime/i.test(`${column?.columnType} ${column?.dataType}`);
+      const dateOnly = !isTimestamp && isDateOnlyDatatype(opts.fieldData?.datatype);
+      const toDriverValue = (v: unknown) => {
+        // Some date libraries reject padded strings
+        const t: unknown = trimIfString(v);
+        if (dateOnly) return toCalendarDate(apiFns, t);
+        const date = isTimestamp && !/contain|with/i.test(operator) && getCalendarDate(t);
+        if (date) return apiFns.toISOString(apiFns.toDate(date));
+        return t instanceof Date || (typeof t === 'string' && hasTime.test(t) && apiFns.isValid(t))
+          ? apiFns.toISOString(t)
+          : v;
+      };
       const driverValue = Array.isArray(value) ? value.map(toDriverValue) : toDriverValue(value);
       // Order bounds as the database compares them (date-only = midnight UTC, not local)
       if (!opts.preserveValueOrder && /^(?:not)?between$/i.test(operator)) {
@@ -60,9 +76,22 @@ export const getDatetimeRuleProcessorDrizzle =
           (driverValue as unknown[]).splice(0, 2, second, first);
         }
       }
-      return defaultRuleProcessorDrizzle({ ...rule, operator, value: driverValue }, opts);
+      // MySQL doesn't accept `Z`
+      const isMySQL = /^(?:mysql|singlestore)(?:datetime|timestamp)/i.test(`${column?.columnType}`);
+      const format = (v: unknown) =>
+        isMySQL && typeof v === 'string'
+          ? v.replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d\.\d{3})Z$/, '$1 $2')
+          : v;
+      return defaultRuleProcessorDrizzle(
+        {
+          ...rule,
+          operator,
+          value: Array.isArray(driverValue) ? driverValue.map(format) : format(driverValue),
+        },
+        opts
+      );
     }
 
-    const { operator, value } = materializeForExport(apiFns, rule, opts, true);
+    const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), opts, true);
     return defaultRuleProcessorDrizzle({ ...rule, operator, value }, opts);
   };

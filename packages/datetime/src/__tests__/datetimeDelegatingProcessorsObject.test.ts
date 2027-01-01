@@ -5,6 +5,7 @@ import type { FullField } from '@react-querybuilder/core';
 import { formatQuery } from '@react-querybuilder/core';
 import { dateLibraryFunctions, fields } from '../dbqueryTestUtils';
 import { getDatetimeRuleProcessorDrizzle } from '../getDatetimeRuleProcessorDrizzle';
+import { getDatetimeRuleProcessorPrisma } from '../getDatetimeRuleProcessorPrisma';
 import { getDatetimeRuleProcessorSequelize } from '../getDatetimeRuleProcessorSequelize';
 import { getDatetimeRuleProcessorTanStackDB } from '../getDatetimeRuleProcessorTanStackDB';
 
@@ -76,6 +77,162 @@ describe('drizzle', () => {
     expect(where(columns as never, drizzleOperators)).toEqual([
       [{ name: 'birthdate' }, expectedDate('1957-01-01'), expectedDate('1969-01-01')],
     ]);
+  });
+
+  // drizzle-orm <1 and >=1, respectively
+  test.each(['string', 'string date'])('passes strings to "%s" columns', dataType => {
+    const stringContext = { columns: { birthdate: { dataType } }, drizzleOperators };
+    const fieldData = fieldOf('birthdate');
+    expect(ruleProcessor(comparisonRule, { context: stringContext, fieldData })).toEqual([
+      { dataType },
+      '1957-01-01',
+    ]);
+    expect(ruleProcessor(betweenRule, { context: stringContext, fieldData })).toEqual([
+      { dataType },
+      '1957-01-01',
+      '1969-01-01',
+    ]);
+  });
+
+  test('uses UTC ISO strings for string-mode timestamps', () => {
+    const stringContext = { columns: { at: { dataType: 'string' } }, drizzleOperators };
+    expect(
+      ruleProcessor(
+        { field: 'at', operator: '=', value: '2024-01-02T03:04:05+01:00' },
+        {
+          context: stringContext,
+          fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' },
+        }
+      )
+    ).toEqual([{ dataType: 'string' }, '2024-01-02T02:04:05.000Z']);
+  });
+
+  test.each([
+    { dataType: 'string', columnType: 'PgTimestampString' },
+    { dataType: 'string timestamp' },
+  ])('converts date-only values for timestamp columns: %o', column => {
+    const columnContext = { columns: { at: column }, drizzleOperators };
+    for (const datatype of ['date', 'timestamp']) {
+      expect(
+        ruleProcessor(
+          { field: 'at', operator: 'between', value: '2024-01-03,2024-01-02' },
+          { context: columnContext, fieldData: { name: 'at', value: 'at', label: 'at', datatype } }
+        )
+      ).toEqual([column, new Date(2024, 0, 2).toISOString(), new Date(2024, 0, 3).toISOString()]);
+    }
+  });
+
+  test.each([
+    'MySqlDateTimeString',
+    'MySqlTimestampString',
+    'SingleStoreDateTimeString',
+    'SingleStoreTimestampString',
+  ])('omits "T" and "Z" for %s columns', columnType => {
+    const column = { dataType: 'string', columnType };
+    const opts = {
+      context: { columns: { at: column }, drizzleOperators },
+      fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' },
+    };
+    const utc = (d: Date) => d.toISOString().replace('T', ' ').replace('Z', '');
+    expect(
+      ruleProcessor(
+        { field: 'at', operator: 'between', value: '2024-01-03T04:05:06+02:00,2024-01-02' },
+        opts
+      )
+    ).toEqual([column, utc(new Date(2024, 0, 2)), '2024-01-03 02:05:06.000']);
+    expect(
+      ruleProcessor({ field: 'at', operator: '=', value: '2024-01-02T03:04:05Z' }, opts)
+    ).toEqual([column, '2024-01-02 03:04:05.000']);
+  });
+
+  test.each([
+    ['2024-01-02 ', new Date(2024, 0, 2)],
+    [' 2024-01-02', new Date(2024, 0, 2)],
+    [' 2024-01-02T03:04:00', new Date(2024, 0, 2, 3, 4)],
+    ['2024-01-02T03:04:00 ', new Date(2024, 0, 2, 3, 4)],
+  ])('converts padded value %j', (value, expected) => {
+    const column = { dataType: 'string', columnType: 'PgTimestampString' };
+    const rule = { field: 'at', operator: '=', value };
+    const fieldData = { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' };
+    expect(
+      ruleProcessor(rule, { context: { columns: { at: column }, drizzleOperators }, fieldData })
+    ).toEqual([column, expected.toISOString()]);
+    const dateColumn = { dataType: 'date' };
+    expect(
+      ruleProcessor(rule, { context: { columns: { at: dateColumn }, drizzleOperators }, fieldData })
+    ).toEqual([dateColumn, expected]);
+  });
+
+  test.each(['2024-01-02 ', '\t2024-01-02', ' 2024-01-02T03:04:00 '])(
+    'converts padded value %j for date-only string columns',
+    value => {
+      const column = { dataType: 'string', columnType: 'PgDateString' };
+      expect(
+        ruleProcessor(
+          { field: 'at', operator: '=', value },
+          {
+            context: { columns: { at: column }, drizzleOperators },
+            fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'date' },
+          }
+        )
+      ).toEqual([column, '2024-01-02']);
+    }
+  );
+
+  test('does not rewrite unconverted values for MySQL columns', () => {
+    const column = { dataType: 'string', columnType: 'MySqlDateTimeString' };
+    expect(
+      ruleProcessor(
+        { field: 'at', operator: '=', value: '2024-01-02T03Z' },
+        {
+          context: { columns: { at: column }, drizzleOperators },
+          fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'datetime' },
+        }
+      )
+    ).toEqual([column, '2024-01-02T03Z']);
+  });
+
+  test.each([
+    ['beginsWith', '2024-01-02%'],
+    ['doesNotContain', '%2024-01-02%'],
+  ])('keeps date-only values for "%s" on timestamp columns', (operator, pattern) => {
+    const column = { dataType: 'string', columnType: 'PgTimestampString' };
+    expect(
+      getDatetimeRuleProcessorDrizzle(apiFns)(
+        { field: 'at', operator, value: '2024-01-02' },
+        {
+          context: {
+            columns: { at: column },
+            drizzleOperators: { ...drizzleOperators, like: operatorStub, notLike: operatorStub },
+            isDateField: true,
+          },
+          fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' },
+        }
+      )
+    ).toEqual([column, pattern]);
+  });
+
+  test('keeps date-only values for timestamp-named columns in subqueries', () => {
+    const column = { dataType: 'string', columnType: 'PgTimestampString' };
+    expect(
+      ruleProcessor(
+        { field: 'at', operator: '=', value: '2024-01-02' },
+        {
+          context: { columns: { at: column }, drizzleOperators, useRawFields: true },
+          fieldData: { name: 'at', value: 'at', label: 'at', datatype: 'timestamp' },
+        }
+      )
+    ).toEqual(['at', '2024-01-02']);
+  });
+
+  test.each(['date', 'object date'])('splits lists for "%s" columns', dataType => {
+    const dateContext = { columns: { birthdate: { dataType } }, drizzleOperators };
+    expect(
+      ruleProcessor(
+        { field: 'birthdate', operator: 'between', value: '1969-01-01,1957-01-01' },
+        { context: dateContext, fieldData: fieldOf('birthdate') }
+      )
+    ).toEqual([{ dataType }, expectedDate('1957-01-01'), expectedDate('1969-01-01')]);
   });
 
   test('falls back to the default processor for non-date fields', () => {
@@ -179,6 +336,49 @@ describe('tanstack_db', () => {
     expect(ruleProcessor(fallbackRule, { context, fieldData: firstField })).toEqual([
       { col: 'firstName' },
       'Steve',
+    ]);
+  });
+});
+
+describe('comma-separated date lists', () => {
+  const rule: RuleType = {
+    field: 'birthdate',
+    operator: 'between',
+    value: '1969-01-01,1957-01-01',
+  };
+  const dates = [expectedDate('1957-01-01'), expectedDate('1969-01-01')];
+  const options = { context: { isDateField: true }, fieldData: fieldOf('birthdate') };
+
+  test('prisma', () => {
+    expect(getDatetimeRuleProcessorPrisma(apiFns)(rule, options)).toEqual({
+      birthdate: { gte: dates[0], lte: dates[1] },
+    });
+  });
+
+  test('sequelize', () => {
+    const between = Symbol('between');
+    const out = getDatetimeRuleProcessorSequelize(apiFns)(rule, {
+      ...options,
+      context: { isDateField: true, sequelizeOperators: { between } },
+    }) as { birthdate: Record<symbol, unknown> };
+    expect(out.birthdate[between]).toEqual(dates);
+  });
+
+  test('tanstack_db', () => {
+    const op = (...args: unknown[]) => args;
+    expect(
+      getDatetimeRuleProcessorTanStackDB(apiFns)(rule, {
+        ...options,
+        context: {
+          isDateField: true,
+          tanStackDbOperators: { and: op, gte: op, lte: op },
+          _tanstackDbRefs: { t: { birthdate: 'ref' } },
+          _tanstackDbPrimaryRef: 't',
+        },
+      })
+    ).toEqual([
+      ['ref', dates[0]],
+      ['ref', dates[1]],
     ]);
   });
 });

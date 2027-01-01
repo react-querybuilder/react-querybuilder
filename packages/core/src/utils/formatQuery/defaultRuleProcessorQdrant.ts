@@ -12,10 +12,11 @@ import {
   coerceNumberOrString,
   isDateInputType,
   toRFC3339,
+  toTextOperand,
 } from './vectorValueUtils';
 
 type QdrantCondition = Record<string, unknown>;
-type QdrantScalar = string | number | boolean;
+type QdrantScalar = string | number | bigint | boolean;
 
 const rangeOps = { '<': 'lt', '<=': 'lte', '>': 'gt', '>=': 'gte' } as const;
 
@@ -45,7 +46,7 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
   if (getUnsupportedRuleFeature(rule, formatCapabilities.qdrant!)) return false;
 
   const { field: key, operator, value } = regexFallbackRule(rule);
-  const { parseNumbers, preserveValueOrder, fieldData } = options;
+  const { bigIntOnOverflow, parseNumbers, preserveValueOrder, fieldData } = options;
   const op = lc(operator);
 
   const matchEval = processMatchMode(rule);
@@ -74,7 +75,9 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
       ? coerceBoolean(v)
       : typeof v === 'boolean'
         ? v
-        : coerceNumberOrString(v, !!parseNumbers);
+        : coerceNumberOrString(v, !!parseNumbers, bigIntOnOverflow);
+
+  const toNumber = (v: unknown) => coerceNumber(v, true, bigIntOnOverflow);
 
   const eq = (v: unknown): QdrantCondition | false => {
     if (isDate) {
@@ -101,7 +104,7 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
     case '<=':
     case '>':
     case '>=': {
-      const v = isDate ? toRFC3339(value) : coerceNumber(value);
+      const v = isDate ? toRFC3339(value) : toNumber(value);
       return v === undefined ? false : { key, range: { [rangeOps[op]]: v } };
     }
 
@@ -113,7 +116,7 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
       const anyable =
         scalars.length > 0 &&
         (scalars.every(s => typeof s === 'string') ||
-          scalars.every(s => typeof s === 'number' && Number.isInteger(s)));
+          scalars.every(s => typeof s === 'bigint' || Number.isInteger(s)));
       if (anyable) {
         return { key, match: { [op === 'in' ? 'any' : 'except']: scalars } };
       }
@@ -128,7 +131,7 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
       if (list.length < 2) return false;
       let [a, b] = isDate
         ? [toRFC3339(list[0]), toRFC3339(list[1])]
-        : [coerceNumber(list[0]), coerceNumber(list[1])];
+        : [toNumber(list[0]), toNumber(list[1])];
       if (a === undefined || b === undefined) return false;
       if (!preserveValueOrder && (isDate ? Date.parse(`${b}`) < Date.parse(`${a}`) : b < a)) {
         [a, b] = [b, a];
@@ -151,15 +154,17 @@ export const defaultRuleProcessorQdrant: RuleProcessor = (
 
     case 'contains':
     case 'doesnotcontain': {
-      if (typeof value !== 'string' || !value) return false;
-      const c = { key, match: { text: value } };
+      const text = toTextOperand(value);
+      if (typeof text !== 'string' || !text) return false;
+      const c = { key, match: { text } };
       return op === 'contains' ? c : { must_not: [c] };
     }
 
     case 'beginswith':
     case 'doesnotbeginwith': {
-      if (typeof value !== 'string' || !value) return false;
-      const c = { key, match: { prefix: value } };
+      const prefix = toTextOperand(value);
+      if (typeof prefix !== 'string' || !prefix) return false;
+      const c = { key, match: { prefix } };
       return op === 'beginswith' ? c : { must_not: [c] };
     }
   }

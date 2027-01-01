@@ -3,6 +3,7 @@ import type {
   DefaultCombinatorName,
   FormatQueryOptions,
   FullField,
+  FullOptionList,
   GroupVariantCondition,
   MatchMode,
   NLTranslationKey,
@@ -22,6 +23,7 @@ import { isPojo, lc, numericRegex } from '../misc';
 import { getOption } from '../optGroupUtils';
 import type { ParseNumberOptions } from '../parseNumber';
 import { parseNumber } from '../parseNumber';
+import { createSubfieldGetter, type SubfieldGetter } from './internalUtils';
 
 /**
  * Maps a {@link DefaultOperatorName} to a SQL operator.
@@ -195,6 +197,14 @@ export const jsonLogicAdditionalOperators: Record<
 export const numerifyValues = (
   rg: RuleGroupTypeAny,
   options: SetRequired<FormatQueryOptions, 'fields'>
+): RuleGroupTypeAny =>
+  numerifyGroup(rg, options, name => getOption(options.fields as OptionList<FullField>, name));
+
+const numerifyGroup = (
+  rg: RuleGroupTypeAny,
+  options: SetRequired<FormatQueryOptions, 'fields'>,
+  getFieldData: SubfieldGetter,
+  parentName?: string
 ): RuleGroupTypeAny => ({
   ...rg,
   // @ts-expect-error TS doesn't keep track of odd/even indexes here
@@ -204,10 +214,22 @@ export const numerifyValues = (
     }
 
     if (isRuleGroup(r)) {
-      return numerifyValues(r, options);
+      return numerifyGroup(r, options, getFieldData, parentName);
     }
 
-    const fieldData = getOption(options.fields as OptionList<FullField>, r.field);
+    // Same field resolution as `scopeSubquery`
+    const fullName =
+      parentName === undefined ? r.field : r.field ? `${parentName}.${r.field}` : parentName;
+    const fieldData = getFieldData(r.field, fullName);
+
+    if (processMatchMode(r)) {
+      const getSubfieldData = createSubfieldGetter(
+        fieldData,
+        options.fields as FullOptionList<FullField>
+      );
+      return { ...r, value: numerifyGroup(r.value, options, getSubfieldData, fullName) };
+    }
+
     const parseNumbers = getParseNumberMethod({
       parseNumbers: options.parseNumbers,
       inputType: fieldData?.inputType,

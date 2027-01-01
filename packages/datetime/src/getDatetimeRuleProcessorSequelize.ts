@@ -1,7 +1,12 @@
 import type { RuleProcessor } from '@react-querybuilder/core';
 import { defaultRuleProcessorSequelize } from '@react-querybuilder/core';
 import type { RQBDateTimeLibraryAPI } from './types';
-import { isNonDateValueSource, materializeForExport, processIsDateField } from './utils';
+import {
+  isNonDateValueSource,
+  materializeForExport,
+  processIsDateField,
+  splitDateList,
+} from './utils';
 
 /**
  * Generates a rule processor with date/time features for use by
@@ -22,6 +27,6 @@ export const getDatetimeRuleProcessorSequelize =
       return defaultRuleProcessorSequelize(rule, opts);
     }
 
-    const { operator, value } = materializeForExport(apiFns, rule, opts, true);
+    const { operator, value } = materializeForExport(apiFns, splitDateList(rule, opts), opts, true);
     return defaultRuleProcessorSequelize({ ...rule, operator, value }, opts);
   };

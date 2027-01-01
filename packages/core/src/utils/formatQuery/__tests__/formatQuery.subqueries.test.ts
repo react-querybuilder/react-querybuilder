@@ -642,3 +642,42 @@ describe('direct rule processor calls', () => {
     );
   });
 });
+
+describe.each(['json', 'json_without_ids'] as const)('"%s" subquery parseNumbers', fmt => {
+  const query: RuleGroupType = group(
+    some('f', { field: 'x', operator: '=', value: '1' }, some('y', x, z), {
+      field: '',
+      operator: 'in',
+      value: '2,3',
+    })
+  );
+  const values = (parseNumbers: FormatQueryOptions['parseNumbers']) => {
+    const rg = JSON.parse(
+      formatQuery(query, {
+        format: fmt,
+        parseNumbers,
+        fields: [
+          {
+            name: 'f',
+            label: 'f',
+            inputType: 'number',
+            subproperties: [
+              { name: 'x', label: 'x', inputType: 'number' },
+              { name: 'y', label: 'y', subproperties: [{ name: 'z', label: 'z' }] },
+            ],
+          },
+        ],
+      })
+    );
+    const [a, b, c] = rg.rules[0].value.rules;
+    return [a.value, b.value.rules[1].value, c.value];
+  };
+
+  it('parses subquery values', () => {
+    expect(values(true)).toStrictEqual([1, 5, [2, 3]]);
+  });
+
+  it('resolves subfields for limited methods', () => {
+    expect(values('strict-limited')).toStrictEqual([1, '5', [2, 3]]);
+  });
+});

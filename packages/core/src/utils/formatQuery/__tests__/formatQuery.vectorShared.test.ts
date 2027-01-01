@@ -405,3 +405,101 @@ describe('diagnostics format-check', () => {
     });
   });
 });
+
+const one = (format: ExportFormat, rule: RuleType, options?: FormatQueryOptions): unknown =>
+  formatQuery({ combinator: 'and', rules: [rule] }, { ...options, format } as FormatQueryOptions);
+
+describe('string operators w/ non-string operands', () => {
+  it.each<[unknown, string]>([
+    [['a', 'b'], 'a,b'],
+    [1, '1'],
+    [true, 'true'],
+    [5n, '5'],
+  ])('%s', (value, text) => {
+    const rule = { field: 'f', operator: 'beginsWith', value };
+    expect(one('qdrant', rule)).toStrictEqual({ must: [{ key: 'f', match: { prefix: text } }] });
+    expect(one('weaviate', rule)).toStrictEqual({
+      operator: 'Like',
+      path: ['f'],
+      valueText: `${text}*`,
+    });
+    expect(one('milvus', rule)).toBe(`f like "${text}%"`);
+    expect(one('qdrant', { ...rule, operator: 'contains' })).toStrictEqual({
+      must: [{ key: 'f', match: { text } }],
+    });
+  });
+
+  it.each([[Number.NaN], [Number.POSITIVE_INFINITY], [['a', Number.NaN]]])('omits %s', value => {
+    const rule = { field: 'f', operator: 'contains', value };
+    expect(one('qdrant', rule)).toStrictEqual({});
+    expect(one('weaviate', rule)).toStrictEqual({});
+    expect(one('milvus', rule)).toBe('');
+  });
+
+  it('omits empty arrays', () => {
+    const rule = { field: 'f', operator: 'contains', value: [] };
+    expect(one('qdrant', rule)).toStrictEqual({});
+    expect(one('weaviate', rule)).toStrictEqual({});
+    expect(one('milvus', rule)).toBe('');
+  });
+});
+
+describe('big integers', () => {
+  const s = '9007199254740993';
+  const n = 9007199254740993n;
+  const rounded = 9007199254740992;
+  const opts: FormatQueryOptions = { parseNumbers: true, bigIntOnOverflow: true };
+  const rule = (operator: string, value: unknown) => ({ field: 'f', operator, value });
+
+  describe.each([s, n])('%s', value => {
+    it.each<[ExportFormat, unknown, unknown]>([
+      [
+        'qdrant',
+        { must: [{ key: 'f', match: { value: n } }] },
+        { must: [{ key: 'f', range: { gt: n } }] },
+      ],
+      [
+        'weaviate',
+        { operator: 'Equal', path: ['f'], valueInt: n },
+        { operator: 'GreaterThan', path: ['f'], valueInt: n },
+      ],
+      ['pinecone', { f: { $eq: n } }, { f: { $gt: n } }],
+      ['chroma', { f: { $eq: n } }, { f: { $gt: n } }],
+    ])('%s w/ bigIntOnOverflow', (format, eq, gt) => {
+      expect(one(format, rule('=', value), opts)).toStrictEqual(eq);
+      expect(one(format, rule('>', value), opts)).toStrictEqual(gt);
+    });
+
+    it('milvus is always exact', () => {
+      expect(one('milvus', rule('>', value))).toBe(`f > ${s}`);
+      expect(one('milvus', rule('=', value), { parseNumbers: true })).toBe(`f == ${s}`);
+      expect(one('milvus', rule('in', [value]), { parseNumbers: true })).toBe(`f in [${s}]`);
+    });
+  });
+
+  it('are rounded w/o bigIntOnOverflow', () => {
+    expect(one('pinecone', rule('>', n))).toStrictEqual({ f: { $gt: rounded } });
+    expect(one('pinecone', rule('>', s))).toStrictEqual({ f: { $gt: rounded } });
+  });
+
+  it('orders bounds exactly', () => {
+    const between = rule('between', ['9007199254740993', '9007199254740992']);
+    expect(one('milvus', between)).toBe('(f >= 9007199254740992 and f <= 9007199254740993)');
+    expect(one('pinecone', between, opts)).toStrictEqual({
+      f: { $gte: 9007199254740992n, $lte: n },
+    });
+  });
+
+  it('are integers in lists', () => {
+    const list = rule('in', [s, '1']);
+    expect(one('qdrant', list, opts)).toStrictEqual({
+      must: [{ key: 'f', match: { any: [n, 1] } }],
+    });
+    expect(one('weaviate', list, opts)).toStrictEqual({
+      operator: 'ContainsAny',
+      path: ['f'],
+      valueInt: [n, 1],
+    });
+    expect(one('chroma', list, opts)).toStrictEqual({ f: { $in: [n, 1] } });
+  });
+});
