@@ -21,6 +21,7 @@ import {
   emptyGroup,
   fieldIsValidUtil,
   getFieldsArray,
+  isMergeableRange,
   negateGroup,
   shouldParseRegex,
 } from '../parserUtils';
@@ -33,17 +34,26 @@ import type {
 } from './types';
 import {
   flipMongoDbOperator,
+  getComparisonBound,
   getRegExStr,
   isMongoDBExpressionOperand,
   isMongoDbComparable,
   isMongoDbFieldPath,
   isPrimitive,
+  isSingleKeyPair,
   mongoDbExprComparisonMap,
   mongoDbFieldPair,
   mongoDbFieldRef,
+  mergeExprClauses,
   mongoDbToRqbOperatorMap,
   parseJsonWithBigInts,
 } from './utils';
+
+interface RangeBound {
+  field: string;
+  op: '$gte' | '$lte';
+  status: 'valid' | 'rejected' | 'custom';
+}
 
 /**
  * Options object for {@link parseMongoDB}.
@@ -83,8 +93,9 @@ export interface ParseMongoDbOptions extends ParserCommonOptions {
   preventOperatorNegation?: boolean;
   /**
    * Map of additional operators to their respective processing functions. Operators
-   * must begin with `"$"`. Processing functions should return either a {@link index!RuleType RuleType}
-   * or {@link index!RuleGroupType RuleGroupType}.
+   * must begin with `"$"`, and are only recognized under a field name. Processing functions
+   * should return either a {@link index!RuleType RuleType} or
+   * {@link index!RuleGroupType RuleGroupType}.
    *
    * (The functions should _not_ return {@link index!RuleGroupTypeIC RuleGroupTypeIC}, even if using independent
    * combinators. If the `independentCombinators` option is `true`, `parseMongoDB`
@@ -338,33 +349,111 @@ function parseMongoDB(
     return { field, operator, value, valueSource: 'field' };
   }
 
-  /** Whether either bound of a range is disallowed. Custom bound handlers do their own validation. */
-  function hasRejectedBound(field: string, ...bounds: ('$gte' | '$lte' | '$gt' | '$lt')[]) {
-    return (
-      !bounds.some(op => typeof additionalOperators[op] === 'function') &&
-      !bounds.every(op => fieldIsValid(field, mongoDbToRqbOperatorMap[op]!))
-    );
+  const hasCustomHandler = (...ops: string[]) =>
+    ops.some(op => typeof additionalOperators[op as `$${string}`] === 'function');
+
+  /** Whether literal bounds of a field can be imported as "between"/"notBetween" */
+  const canMergeBounds = (
+    field: string,
+    operator: 'between' | 'notBetween',
+    lower: unknown,
+    upper: unknown
+  ) =>
+    isListItem(lower) &&
+    isListItem(upper) &&
+    isMergeableRange(lower, upper) &&
+    fieldIsValid(field, operator) &&
+    !hasCustomHandler(...(operator === 'between' ? ['$gte', '$lte'] : ['$lt', '$gt']));
+
+  /** Merges two `$and`/`$or` clauses that are each one bound of the same field */
+  function mergeClauses(
+    operator: 'between' | 'notBetween',
+    clauses: Record<string, unknown>[]
+  ): DefaultRuleType | undefined {
+    const [lowerOp, upperOp] = operator === 'between' ? ['$gte', '$lte'] : ['$lt', '$gt'];
+    const [[field, a], [otherField, b]] = clauses.map(c => Object.entries(c)[0]);
+    if (field !== otherField || field.startsWith('$') || !isPojo(a) || !isPojo(b)) return undefined;
+    if (objectKeys(a).length !== 1 || objectKeys(b).length !== 1) return undefined;
+    const ops: Record<string, unknown> = { ...a, ...b };
+    if (!(lowerOp in ops && upperOp in ops)) return undefined;
+    const bounds = [ops[lowerOp], ops[upperOp]];
+    return canMergeBounds(field, operator, bounds[0], bounds[1])
+      ? { field, operator, value: listsAsArrays ? bounds : joinWith(bounds, ',') }
+      : undefined;
+  }
+
+  const isBetweenFieldRange = (lower: unknown, upper: unknown) => {
+    const range = processFieldRange('between', lower, upper);
+    return !!range && !isRuleGroupType(range);
+  };
+
+  /** Lists the bounds of a conjunction that won't be imported as part of a "between" rule */
+  function getLooseBounds(query: Record<string, unknown>, bounds: RangeBound[] = []) {
+    const addComparison = (op: string, operands: unknown) => {
+      const bound = getComparisonBound(op, operands);
+      if (!bound) return;
+      const { field, other } = bound;
+      const valid = fieldIsValid(
+        field,
+        mongoDbToRqbOperatorMap[bound.op]!,
+        isMongoDbFieldPath(other) ? other.slice(1) : undefined
+      );
+      bounds.push({ field, op: bound.op, status: valid ? 'valid' : 'rejected' });
+    };
+    const isFieldBetween = isBetweenFieldRange(query.$gte, query.$lte);
+
+    for (const [key, v] of Object.entries(query)) {
+      if (key === '$and') {
+        if (
+          Array.isArray(v) &&
+          v.every(c => isPojo(c)) &&
+          !(
+            isSingleKeyPair(v) &&
+            (isBetweenFieldRange(mergeExprClauses(v).$gte, mergeExprClauses(v).$lte) ||
+              mergeClauses('between', v))
+          )
+        ) {
+          for (const clause of v) getLooseBounds(clause, bounds);
+        }
+      } else if (key === '$expr') {
+        if (isPojo(v)) {
+          const op = objectKeys(v)[0];
+          addComparison(op, v[op]);
+        }
+      } else if (key.startsWith('$')) {
+        if (!isFieldBetween) addComparison(key, v);
+      } else if (isPojo(v) && !canMergeBounds(key, 'between', v.$gte, v.$lte)) {
+        for (const op of ['$gte', '$lte'] as const) {
+          if (!(op in v)) continue;
+          const status = hasCustomHandler(op)
+            ? 'custom'
+            : fieldIsValid(key, mongoDbToRqbOperatorMap[op]!)
+              ? 'valid'
+              : 'rejected';
+          bounds.push({ field: key, op, status });
+        }
+      }
+    }
+
+    return bounds;
   }
 
   /**
-   * Whether two `$and`/`$or` clauses are a range of one field with an invalid bound. If not importable
-   * as "between"/"notBetween", the whole range is dropped, since keeping half of it could change the
-   * query's meaning.
+   * Fields w/ a range where either bound is disallowed. Both bounds are dropped, since keeping half
+   * of a range could change the query's meaning. Custom bound handlers do their own validation.
    */
-  function isInvalidRange(
-    clauses: Record<string, unknown>[],
-    lowerOp: '$gte' | '$lt',
-    upperOp: '$lte' | '$gt'
-  ) {
-    const [[field, a], [otherField, b]] = clauses.map(c => Object.entries(c)[0]);
-    if (field !== otherField || field.startsWith('$') || !isPojo(a) || !isPojo(b)) return false;
-    const ops = [...objectKeys(a), ...objectKeys(b)];
-    const bounds = [lowerOp, upperOp];
-    return (
-      ops.length === 2 &&
-      bounds.every(op => ops.includes(op)) &&
-      hasRejectedBound(field, lowerOp, upperOp)
-    );
+  function getDroppedRanges(query: Record<string, unknown>) {
+    const traits = new Map<string, Set<RangeBound['op'] | RangeBound['status']>>();
+    for (const { field, op, status } of getLooseBounds(query)) {
+      traits.set(field, (traits.get(field) ?? new Set()).add(op).add(status));
+    }
+    const dropped = new Set<string>();
+    for (const [field, t] of traits) {
+      if (t.has('$gte') && t.has('$lte') && t.has('rejected') && !t.has('custom')) {
+        dropped.add(field);
+      }
+    }
+    return dropped;
   }
 
   function processMongoDbQueryBooleanOperator(
@@ -459,8 +548,14 @@ function parseMongoDB(
   function processMongoDbQueryObjectKey(
     key: string,
     // oxlint-disable-next-line typescript/no-explicit-any
-    keyValue: any
+    keyValue: any,
+    droppedRanges: Set<string>
   ): DefaultRuleType | DefaultRuleGroupType | false {
+    const isDroppedBound = (op: string, operands: unknown) => {
+      const bound = getComparisonBound(op, operands);
+      return !!bound && droppedRanges.has(bound.field);
+    };
+
     let field = '';
 
     // v8 ignore else
@@ -470,48 +565,18 @@ function parseMongoDB(
       }
 
       // Check if this should result in a "between" clause
-      if (keyValue.length === 2 && keyValue.every(kv => objectKeys(kv).length === 1)) {
-        const [rule1, rule2] = keyValue;
-        const [ruleKey1, ruleKey2] = keyValue.map(kv => objectKeys(kv)[0]);
-        const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
-        const fieldRange = processFieldRange('between', clauses.$gte, clauses.$lte);
-        if (fieldRange !== undefined) return fieldRange;
-        if (
-          ruleKey1 === ruleKey2 &&
-          !ruleKey1.startsWith('$') &&
-          fieldIsValid(ruleKey1, 'between') &&
-          isPojo(rule1[ruleKey1]) &&
-          objectKeys(rule1[ruleKey1]).length === 1 &&
-          isPojo(rule2[ruleKey2]) &&
-          objectKeys(rule2[ruleKey2]).length === 1 &&
-          [...Object.values(rule1[ruleKey1]), ...Object.values(rule2[ruleKey2])].every(
-            isListItem
-          ) &&
-          (('$gte' in rule1[ruleKey1] &&
-            '$lte' in rule2[ruleKey2] &&
-            rule2[ruleKey2].$lte >= rule1[ruleKey1].$gte) ||
-            ('$lte' in rule1[ruleKey1] &&
-              '$gte' in rule2[ruleKey2] &&
-              rule1[ruleKey1].$lte >= rule2[ruleKey2].$gte))
-        ) {
-          // `??` would discard `null` bounds
-          const [val1, val2] = [
-            '$gte' in rule1[ruleKey1] ? rule1[ruleKey1].$gte : rule1[ruleKey1].$lte,
-            '$lte' in rule2[ruleKey2] ? rule2[ruleKey2].$lte : rule2[ruleKey2].$gte,
-          ];
-          let value = listsAsArrays ? [val1, val2] : joinWith([val1, val2], ',');
-          if (val1 > val2) {
-            value = listsAsArrays ? [val2, val1] : joinWith([val2, val1], ',');
-          }
-          return { field: ruleKey1, operator: 'between', value };
-        }
-        if (isInvalidRange(keyValue, '$gte', '$lte')) return false;
+      if (isSingleKeyPair(keyValue)) {
+        const clauses = mergeExprClauses(keyValue);
+        const range =
+          processFieldRange('between', clauses.$gte, clauses.$lte) ??
+          mergeClauses('between', keyValue);
+        if (range !== undefined) return range;
       }
 
       const rules = members(
         'and',
         keyValue.filter(l => !isMatchAll(l)),
-        processMongoDbQueryObject
+        l => processMongoDbQueryObject(l, droppedRanges)
       );
 
       return rules.length > 0 ? { combinator: 'and', rules } : false;
@@ -521,42 +586,12 @@ function parseMongoDB(
       }
 
       // Check if this should result in "notBetween"
-      if (keyValue.length === 2 && keyValue.every(kv => objectKeys(kv).length === 1)) {
-        const [rule1, rule2] = keyValue;
-        const [ruleKey1, ruleKey2] = keyValue.map(kv => objectKeys(kv)[0]);
-        const clauses = { ...(rule1.$expr ?? rule1), ...(rule2.$expr ?? rule2) };
-        const fieldRange = processFieldRange('notBetween', clauses.$lt, clauses.$gt);
-        if (fieldRange !== undefined) return fieldRange;
-        if (
-          ruleKey1 === ruleKey2 &&
-          !ruleKey1.startsWith('$') &&
-          fieldIsValid(ruleKey1, 'notBetween') &&
-          isPojo(rule1[ruleKey1]) &&
-          objectKeys(rule1[ruleKey1]).length === 1 &&
-          isPojo(rule2[ruleKey2]) &&
-          objectKeys(rule2[ruleKey2]).length === 1 &&
-          [...Object.values(rule1[ruleKey1]), ...Object.values(rule2[ruleKey2])].every(
-            isListItem
-          ) &&
-          (('$gt' in rule1[ruleKey1] &&
-            '$lt' in rule2[ruleKey2] &&
-            rule1[ruleKey1].$gt >= rule2[ruleKey2].$lt) ||
-            ('$lt' in rule1[ruleKey1] &&
-              '$gt' in rule2[ruleKey2] &&
-              rule2[ruleKey2].$gt >= rule1[ruleKey1].$lt))
-        ) {
-          // `??` would discard `null` bounds
-          const [val1, val2] = [
-            '$gt' in rule1[ruleKey1] ? rule1[ruleKey1].$gt : rule1[ruleKey1].$lt,
-            '$lt' in rule2[ruleKey2] ? rule2[ruleKey2].$lt : rule2[ruleKey2].$gt,
-          ];
-          let value = listsAsArrays ? [val1, val2] : joinWith([val1, val2], ',');
-          if (val1 > val2) {
-            value = listsAsArrays ? [val2, val1] : joinWith([val2, val1], ',');
-          }
-          return { field: ruleKey1, operator: 'notBetween', value };
-        }
-        if (isInvalidRange(keyValue, '$lt', '$gt')) return false;
+      if (isSingleKeyPair(keyValue)) {
+        const clauses = mergeExprClauses(keyValue);
+        const range =
+          processFieldRange('notBetween', clauses.$lt, clauses.$gt) ??
+          mergeClauses('notBetween', keyValue);
+        if (range !== undefined) return range;
       }
 
       // Match-all clauses are kept as empty groups since omitting them would narrow the `$or`
@@ -594,6 +629,7 @@ function parseMongoDB(
     } else if (key === '$expr') {
       if (!isPojo(keyValue)) return false;
       const op = objectKeys(keyValue)[0] as MongoDbSupportedOperators;
+      if (isDroppedBound(op, keyValue[op])) return false;
       if (getExpression) {
         const exprRule = processMongoDbExprExpression(op, keyValue[op]);
         if (exprRule !== undefined) return exprRule;
@@ -642,6 +678,7 @@ function parseMongoDB(
       return false;
     } else if (key.startsWith('$')) {
       // `formatQuery` omits `$expr` from comparisons between fields
+      if (isDroppedBound(key, keyValue)) return false;
       return processFieldComparison(key, keyValue) ?? false;
     } else if (key) {
       field = key;
@@ -690,12 +727,11 @@ function parseMongoDB(
           }
         }
 
-        // If only "between" is disallowed, the bounds are imported separately
+        // If the bounds can't be merged, they are imported separately
         if (
           '$gte' in keyValue &&
           '$lte' in keyValue &&
-          [keyValue.$gte, keyValue.$lte].every(isListItem) &&
-          fieldIsValid(field, 'between')
+          canMergeBounds(field, 'between', keyValue.$gte, keyValue.$lte)
         ) {
           // This is (at least) a compact "between" clause
           betweenRule = {
@@ -706,10 +742,6 @@ function parseMongoDB(
               : joinWith([keyValue.$gte, keyValue.$lte], ','),
           };
         }
-
-        // As in `isInvalidRange`
-        const dropBounds =
-          '$gte' in keyValue && '$lte' in keyValue && hasRejectedBound(field, '$gte', '$lte');
 
         const rules = members(
           'and',
@@ -725,7 +757,7 @@ function parseMongoDB(
                 | DefaultRuleGroupType
                 | DefaultRuleType;
             }
-            if (dropBounds && (op === '$gte' || op === '$lte')) return false;
+            if ((op === '$gte' || op === '$lte') && droppedRanges.has(field)) return false;
             return processMongoDbQueryBooleanOperator(field, op, keyValue[op], keyValue.$options);
           }
         );
@@ -755,7 +787,9 @@ function parseMongoDB(
 
   function processMongoDbQueryObject(
     // oxlint-disable-next-line typescript/no-explicit-any
-    mongoDbQueryObject: Record<string, any>
+    mongoDbQueryObject: Record<string, any>,
+    // Passed down through `$and`s, which are part of the same conjunction
+    droppedRanges: Set<string> = getDroppedRanges(mongoDbQueryObject)
   ): DefaultRuleGroupType | DefaultRuleType | false {
     const { $gte, $lte } = mongoDbQueryObject;
     const fieldRange = processFieldRange('between', $gte, $lte);
@@ -767,7 +801,7 @@ function parseMongoDB(
       k =>
         fieldRange !== undefined && k === '$gte'
           ? fieldRange
-          : processMongoDbQueryObjectKey(k, mongoDbQueryObject[k])
+          : processMongoDbQueryObjectKey(k, mongoDbQueryObject[k], droppedRanges)
     );
     return rules.length === 1 ? rules[0] : rules.length > 1 ? { combinator: 'and', rules } : false;
   }

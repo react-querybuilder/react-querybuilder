@@ -86,7 +86,13 @@ describe('valueSource: "value"', () => {
         },
         { field: 'f1', operator: 'between', value: 'Test,Test2' },
         { field: 'f1', operator: 'between', value: '12,14' },
-        { field: 'f1', operator: 'between', value: 'true,false' },
+        {
+          combinator: 'and',
+          rules: [
+            { field: 'f1', operator: '>=', value: true },
+            { field: 'f1', operator: '<=', value: false },
+          ],
+        },
         {
           combinator: 'and',
           rules: [
@@ -1240,13 +1246,31 @@ describe('literal bounds beside expression bounds (#1254)', () => {
 });
 
 describe('null bounds (#1254)', () => {
-  it.each<[string, Record<string, unknown>, string, unknown[]]>([
-    ['$and', { $and: [{ f: { $gte: null } }, { f: { $lte: 5 } }] }, 'between', [null, 5]],
-    ['$or', { $or: [{ f: { $gt: null } }, { f: { $lt: -5 } }] }, 'notBetween', [-5, null]],
-  ])('keeps them in %s ranges', (_, query, operator, value) => {
-    const result = parseMongoDB(query, { listsAsArrays: true });
-    expect(JSON.stringify(result)).not.toContain('undefined');
-    expect(result.rules).toEqual([{ field: 'f', operator, value }]);
+  it.each<[string, Record<string, unknown>, DefaultRuleGroupType]>([
+    [
+      '$and',
+      { $and: [{ f: { $gte: null } }, { f: { $lte: 5 } }] },
+      {
+        combinator: 'and',
+        rules: [
+          { field: 'f', operator: '>=', value: null },
+          { field: 'f', operator: '<=', value: 5 },
+        ],
+      },
+    ],
+    [
+      '$or',
+      { $or: [{ f: { $gt: null } }, { f: { $lt: -5 } }] },
+      {
+        combinator: 'or',
+        rules: [
+          { field: 'f', operator: '>', value: null },
+          { field: 'f', operator: '<', value: -5 },
+        ],
+      },
+    ],
+  ])('keeps them in %s ranges', (_, query, expected) => {
+    expect(parseMongoDB(query, { listsAsArrays: true })).toEqual(expected);
   });
 });
 

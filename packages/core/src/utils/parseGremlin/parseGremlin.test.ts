@@ -226,7 +226,7 @@ describe('quote/escape-aware parsing (#1135)', () => {
 
   it('round-trips values w/ special chars', () => {
     for (const operator of ['in', 'notIn', 'between']) {
-      const value = operator === 'between' ? tricky.slice(0, 2) : tricky;
+      const value = operator === 'between' ? ['a)', 'a,b'] : tricky;
       const query = { combinator: 'and', rules: [{ field: 's', operator, value }] };
       expect(parseGremlin(formatQuery(query, 'gremlin'))).toEqual(query);
     }

@@ -23,6 +23,7 @@ import { objectKeys } from '../objectUtils';
 import {
   combineConstants,
   createOmissionTracker,
+  isMergeableRange,
   fieldIsValidUtil,
   getFieldsArray,
   negateConstant,
@@ -167,6 +168,17 @@ function parseJsonLogic(
       ? getConstant(unwrapOperand(logic['!!']))
       : undefined;
   };
+
+  /**
+   * Imports the bounds of a three-argument comparison separately. Drops both if either is rejected;
+   * a partial range could change the query's meaning. Custom `and` results are kept as is.
+   */
+  function processBounds(logic: { and: RQBJsonLogic[] }, inSubquery?: boolean) {
+    const range = processLogic(logic, false, inSubquery);
+    return range && isRuleGroup(range) && !isCustomOperation('and') && range.rules.length < 2
+      ? false
+      : range;
+  }
 
   function processLogic(
     logic: RQBJsonLogic,
@@ -382,16 +394,10 @@ function parseJsonLogic(
       const values = [logic['<'][0], logic['<'][2]];
       // v8 ignore else
       if (values.every(v => isRQBJsonLogicVar(v)) || areJsonLogicLiteralBounds(values)) {
-        const range = processLogic(
+        return processBounds(
           { and: [{ '>': [{ var: field }, values[0]] }, { '<': [{ var: field }, values[1]] }] },
-          false,
           inSubquery
         );
-        // Drop if either bound was rejected; a partial range could change the query's meaning.
-        // Custom `and` results are kept as is.
-        return range && isRuleGroup(range) && !isCustomOperation('and') && range.rules.length < 2
-          ? false
-          : range;
       }
     } else if (isJsonLogicBetweenInclusive(logic) && isRQBJsonLogicVar(logic['<='][1])) {
       field = logic['<='][1].var;
@@ -410,6 +416,12 @@ function parseJsonLogic(
         }
         return rule ? (outermost ? { combinator: 'and', rules: [rule] } : rule) : false;
       }
+      if (values.every(isJsonLogicListLiteral) && !isMergeableRange(values[0], values[1])) {
+        return processBounds(
+          { and: [{ '>=': [{ var: field }, values[0]] }, { '<=': [{ var: field }, values[1]] }] },
+          inSubquery
+        );
+      }
       if (logic['<='].every(v => isRQBJsonLogicVar(v))) {
         const fieldList = (values as RQBJsonLogicVar[]).map(el => el.var);
         valueSource = 'field';
@@ -418,8 +430,7 @@ function parseJsonLogic(
           value = listsAsArrays ? fieldList : joinWith(fieldList, ',');
         }
       } else {
-        // Without arrays, drop empty bounds: `formatQuery` can't export them
-        if (areJsonLogicLiteralBounds(values) && (listsAsArrays || !values.includes(''))) {
+        if (areJsonLogicLiteralBounds(values)) {
           value =
             listsAsArrays || values.some(v => isLossy(v))
               ? values
