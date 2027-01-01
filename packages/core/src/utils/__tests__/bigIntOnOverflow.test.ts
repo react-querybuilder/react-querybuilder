@@ -115,7 +115,7 @@ describe.each(Object.entries(cases))(
 it('keeps all digits in comma-separated values', () => {
   const options = { bigIntOnOverflow: true };
   expect(parseCEL(`f in [1, ${big}]`, options).rules[0]).toHaveProperty('value', `1,${big}`);
-  expect(parseSpEL(`f between {${big}, 1}`, options).rules[0]).toHaveProperty('value', `1,${big}`);
+  expect(parseSpEL(`f between {1, ${big}}`, options).rules[0]).toHaveProperty('value', `1,${big}`);
 });
 
 it('handles literals on the left', () => {

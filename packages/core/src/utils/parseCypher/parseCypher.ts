@@ -12,6 +12,7 @@ import {
   applyBigIntOnOverflow,
   decodeStringEscapes,
   filterRulesByFields,
+  isMergeableRange,
   omitRules,
   shouldParseRegex,
   emptyGroup,
@@ -495,7 +496,9 @@ const mergeBetween = (prev: RuleOrGroup | undefined, next: RuleOrGroup): Default
       ? { ...next, operator: 'between', value: [prev.field, next.value] }
       : null;
   }
-  return reversedLTE.has(prev) && prev.field === next.field
+  return reversedLTE.has(prev) &&
+    prev.field === next.field &&
+    isMergeableRange(prev.value, next.value)
     ? { ...prev, operator: 'between', value: [prev.value, next.value] }
     : null;
 };

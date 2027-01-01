@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1267] Import parsers no longer change the meaning of ranges with reversed bounds. Bounds are only combined into "between" or "notBetween" rules if both are non-`null`, non-empty, of the same type, and in order (numeric strings both as text and as numbers). Otherwise they're imported as two rules, or ignored if they come from a native range (like SQL's `BETWEEN`) and either operator is disallowed. This affects `parseMongoDB`, `parseSQL`, `parseSpEL` (which used to swap them), `parseJSONata`, `parseJsonLogic`, `parseCypher`/`parseGQL`, and `parseGremlin`.
+- [#1271] The custom operators example for `parseMongoDB` uses the correct form. Custom `$gte`, `$lte`, `$lt`, and `$gt` handlers are no longer bypassed when both bounds of a range are present.
+- [#1295] `parseMongoDB` no longer keeps half of a `$gte`/`$lte` range when either operator is disallowed.
 - [#1269] `formatQuery` with the "json" and "json_without_ids" formats applies `parseNumbers` to the subqueries of rules with a match mode.
 - [#1276] `@react-querybuilder/datetime`'s "drizzle" rule processor passes strings instead of `Date` objects to string-mode columns (the default for `date` in PostgreSQL): date-only strings for date fields, otherwise ISO 8601 in UTC. Outside subqueries, date-only values compared with timestamp and datetime columns are local midnight. Columns without a time zone are compared in UTC, as Drizzle's date-mode columns are, and MySQL and SingleStore columns get `YYYY-MM-DD HH:mm:ss.SSS`.
   - Comma-separated lists for "between" and "in" rules no longer throw an error with date-mode columns, nor are they passed on unconverted by the "prisma", "sequelize", and "tanstack_db" rule processors.

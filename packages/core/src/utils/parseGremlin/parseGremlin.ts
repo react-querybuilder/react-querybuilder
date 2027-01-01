@@ -10,6 +10,8 @@ import {
   applyBigIntOnOverflow,
   decodeStringEscapes,
   filterRulesByFields,
+  isMergeableRange,
+  splitRange,
   shouldParseRegex,
 } from '../parserUtils';
 
@@ -258,7 +260,7 @@ const parseGremlinPredicate = (
   prop: string,
   rawValue: string,
   options: ParseGremlinOptions
-): DefaultRuleType | null => {
+): DefaultRuleType | DefaultRuleGroupType | null => {
   // TextP.regex()/notRegex() (`TextP.` optional); find semantics w/ optional inline flags
   const regexMatch = rawValue.match(/^(?:TextP\.)?(regex|notRegex)\('((?:[^'\\]|\\[\s\S])*)'\)$/);
   if (regexMatch) {
@@ -297,6 +299,14 @@ const parseGremlinPredicate = (
     // Composed predicates, traversals, function calls, etc. can't be represented
     if (!rawArgs.every(isGremlinLiteral)) return null;
     const values = rawArgs.map(arg => parseGremlinLiteral(arg, options.bigIntOnOverflow));
+    if (isRange && !isMergeableRange(values[0], values[1])) {
+      return splitRange(
+        operator,
+        prop,
+        values,
+        op => filterRulesByFields([{ field: prop, operator: op, value: '' }], options).length > 0
+      );
+    }
     return { field: prop, operator, value: multi ? values : values[0] };
   }
 

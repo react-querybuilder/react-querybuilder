@@ -12,11 +12,14 @@ import type {
 import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
+import { convertToIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import {
   canonicalNumber,
   combineConstants,
   createOmissionTracker,
+  isMergeableRange,
+  splitRange,
   emptyGroup,
   evalNumberComparison,
   fieldIsValidUtil,
@@ -592,6 +595,10 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
           const value = options?.listsAsArrays ? valueArray : joinWith(valueArray, ', ');
           const operator = expr.hasNot ? 'notBetween' : 'between';
           const f = getFieldName(expr.left);
+          if (!isMergeableRange(valueArray[0], valueArray[1])) {
+            const group = splitRange(operator, f, valueArray, op => fieldIsValid(f, op));
+            return group && ic ? convertToIC(group) : group;
+          }
           if (fieldIsValid(f, operator)) return { field: f, operator, value };
         } else if (
           isSQLIdentifier(expr.left) &&

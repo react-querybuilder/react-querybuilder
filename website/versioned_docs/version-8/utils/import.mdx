@@ -173,21 +173,21 @@ Output (`RuleGroupType`):
 
 ### Custom operators
 
-`parseMongoDB` identifies and processes custom operators with the `additionalOperators` option. This option maps operators to their processing functions. Functions receive the operator, associated value, and other options, then should return `RuleType` or `RuleGroupType`. (Don't return `RuleGroupTypeIC`, even with [independent combinators](../components/querybuilder#independent-combinators). If `independentCombinators` is `true`, `parseMongoDB` converts the final query to `RuleGroupTypeIC` before returning.)
+`parseMongoDB` identifies and processes custom operators with the `additionalOperators` option. This option maps operators to their processing functions. Only operators nested under a field name are processed (top-level custom operators aren't supported). Functions receive the field name, operator, associated value, and other options, then should return `RuleType` or `RuleGroupType`. (Don't return `RuleGroupTypeIC`, even with [independent combinators](../components/querybuilder#independent-combinators). If `independentCombinators` is `true`, `parseMongoDB` converts the final query to `RuleGroupTypeIC` before returning.)
 
 Example:
 
 ```ts
 parseMongoDB(
   {
-    $myCustomOp: ['Vai', 'Vaughan'],
+    lastName: { $myCustomOp: ['Vai', 'Vaughan'] },
   },
   {
     additionalOperators: {
-      $myCustomOp: (_op, val) => ({
-        field: 'lastName',
+      $myCustomOp: (field, _operator, value) => ({
+        field,
         operator: 'in',
-        value: val,
+        value,
       }),
     },
   }
@@ -684,6 +684,20 @@ Output:
   ]
 }
 ```
+
+### Ranges
+
+Some parsers combine a pair of bounds (like MongoDB's `$gte` and `$lte`) or a native range (like SQL's `BETWEEN`) into a "between" or "notBetween" rule. This only happens when both bounds are non-`null`, non-empty, of the same type, and in ascending order. Numeric strings must be in order both as text and as numbers, so `'9'` and `'10'` aren't combined. Otherwise, the bounds are imported as two separate rules, since `formatQuery` could change the meaning of the range. (Ranges with field name, parameter, or expression bounds are not checked.)
+
+```ts
+parseSQL(`SELECT * FROM t WHERE age NOT BETWEEN 5 AND 1`);
+// { combinator: 'or', rules: [
+//   { field: 'age', operator: '<', value: 5 },
+//   { field: 'age', operator: '>', value: 1 },
+// ] }
+```
+
+`parseMongoDB` never keeps half of a `$gte`/`$lte` range: if either operator is disallowed for the field and the range can't be imported as "between", both bounds are ignored (unless a [custom operator](#custom-operators) handles either one). Likewise, other parsers ignore both bounds of a native range (SQL and SpEL `between`, Gremlin `between` and `outside`, and three-argument JsonLogic `<` and `<=`) if it has to be split and either operator is disallowed. Bounds written as separate conditions, like `age >= 5 AND age <= 1`, are validated individually.
 
 ### Empty groups
 
