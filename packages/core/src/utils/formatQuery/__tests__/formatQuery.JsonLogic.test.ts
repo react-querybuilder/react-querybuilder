@@ -310,6 +310,28 @@ it('parseNumbers', () => {
   }
 });
 
+it('does not parse string operator values as numbers', () => {
+  const q: RuleGroupType = {
+    combinator: 'and',
+    rules: [
+      { field: 'f', operator: 'beginsWith', value: '007' },
+      { field: 'f', operator: 'endsWith', value: '1.50' },
+      { field: 'f', operator: 'beginsWith', value: '1,234' },
+      { field: 'f', operator: 'contains', value: '12' },
+      { field: 'f', operator: 'doesNotContain', value: 12 },
+    ],
+  };
+  expect(formatQuery(q, { format: 'jsonlogic', parseNumbers: true })).toEqual({
+    and: [
+      { startsWith: [{ var: 'f' }, '007'] },
+      { endsWith: [{ var: 'f' }, '1.50'] },
+      { startsWith: [{ var: 'f' }, '1,234'] },
+      { in: ['12', { var: 'f' }] },
+      { '!': { in: [12, { var: 'f' }] } },
+    ],
+  });
+});
+
 it('preserveValueOrder', () => {
   expect(
     formatQuery(queryForPreserveValueOrder, { format: 'jsonlogic', parseNumbers: true })

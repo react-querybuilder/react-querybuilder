@@ -126,12 +126,11 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
   }
 
   const operatorLC = lc(operator);
-  // Operand of string operators. Numbers are kept since "contains" also checks array membership.
+  // Operand of string operators. Numbers are kept since "contains" also checks array membership,
+  // but strings are not parsed: `beginsWith '007'` must not become `7`.
   const stringOperand = () => {
-    if (!Array.isArray(value)) return fieldOrNumberRenderer(value);
-    const joined = toStringOperand(value);
-    // Don't parse joined items as one number, e.g. `['1', '234']` as `1,234`
-    return value.length > 1 && !valueIsField ? joined : fieldOrNumberRenderer(joined);
+    const operand = Array.isArray(value) ? toStringOperand(value) : value;
+    return typeof operand === 'string' && !valueIsField ? operand : fieldOrNumberRenderer(operand);
   };
 
   if (operatorLC === 'matches' || operatorLC === 'doesnotmatch') {
