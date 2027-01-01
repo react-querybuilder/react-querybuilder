@@ -8,7 +8,6 @@ import type {
   RuleType,
 } from '../../types';
 import { formatQuery } from '../formatQuery';
-import { isRuleGroup } from '../isRuleGroup';
 import { toFullOption } from '../optGroupUtils';
 import { parseMongoDB } from './parseMongoDB';
 
@@ -1247,28 +1246,31 @@ describe('literal bounds beside expression bounds (#1254)', () => {
 });
 
 describe('null bounds (#1254)', () => {
-  it.each<[string, Record<string, unknown>, [string, number | null][]]>([
+  it.each<[string, Record<string, unknown>, DefaultRuleGroupType]>([
     [
       '$and',
       { $and: [{ f: { $gte: null } }, { f: { $lte: 5 } }] },
-      [
-        ['>=', null],
-        ['<=', 5],
-      ],
+      {
+        combinator: 'and',
+        rules: [
+          { field: 'f', operator: '>=', value: null },
+          { field: 'f', operator: '<=', value: 5 },
+        ],
+      },
     ],
     [
       '$or',
       { $or: [{ f: { $gt: null } }, { f: { $lt: -5 } }] },
-      [
-        ['>', null],
-        ['<', -5],
-      ],
+      {
+        combinator: 'or',
+        rules: [
+          { field: 'f', operator: '>', value: null },
+          { field: 'f', operator: '<', value: -5 },
+        ],
+      },
     ],
-  ])('keeps them in %s ranges', (_, query, rules) => {
-    const result = parseMongoDB(query, { listsAsArrays: true });
-    expect(JSON.stringify(result)).not.toContain('undefined');
-    const expected = rules.map(([operator, value]) => ({ field: 'f', operator, value }));
-    expect(isRuleGroup(result.rules[0]) ? result.rules[0].rules : result.rules).toEqual(expected);
+  ])('keeps them in %s ranges', (_, query, expected) => {
+    expect(parseMongoDB(query, { listsAsArrays: true })).toEqual(expected);
   });
 });
 

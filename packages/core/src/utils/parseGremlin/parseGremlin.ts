@@ -304,7 +304,9 @@ const parseGremlinPredicate = (
         operator,
         prop,
         values,
-        op => filterRulesByFields([{ field: prop, operator: op, value: '' }], options).length > 0
+        op => filterRulesByFields([{ field: prop, operator: op, value: '' }], options).length > 0,
+        // `between` excludes its upper bound
+        '<'
       );
     }
     return { field: prop, operator, value: multi ? values : values[0] };

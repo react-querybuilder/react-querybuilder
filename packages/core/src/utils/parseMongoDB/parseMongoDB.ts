@@ -443,20 +443,17 @@ function parseMongoDB(
    * of a range could change the query's meaning. Custom bound handlers do their own validation.
    */
   function getDroppedRanges(query: Record<string, unknown>) {
-    const bounds = getLooseBounds(query);
-    return new Set(
-      bounds
-        .filter(b => b.status === 'rejected')
-        .map(b => b.field)
-        .filter(field => {
-          const own = bounds.filter(b => b.field === field);
-          return (
-            own.some(b => b.op === '$gte') &&
-            own.some(b => b.op === '$lte') &&
-            own.every(b => b.status !== 'custom')
-          );
-        })
-    );
+    const traits = new Map<string, Set<RangeBound['op'] | RangeBound['status']>>();
+    for (const { field, op, status } of getLooseBounds(query)) {
+      traits.set(field, (traits.get(field) ?? new Set()).add(op).add(status));
+    }
+    const dropped = new Set<string>();
+    for (const [field, t] of traits) {
+      if (t.has('$gte') && t.has('$lte') && t.has('rejected') && !t.has('custom')) {
+        dropped.add(field);
+      }
+    }
+    return dropped;
   }
 
   function processMongoDbQueryBooleanOperator(

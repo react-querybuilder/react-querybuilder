@@ -177,16 +177,18 @@ export const isMergeableRange = (lower: unknown, upper: unknown): boolean => {
 
 /**
  * Imports a native range that fails {@link isMergeableRange} as two comparisons. Returns `null` if
- * either is invalid, since keeping half of a range could change the query's meaning.
+ * either is invalid, since keeping half of a range could change the query's meaning. Pass "<" as
+ * `betweenUpperOp` if the native "between" excludes its upper bound.
  */
 export const splitRange = (
   operator: 'between' | 'notBetween',
   field: string,
   [lower, upper]: readonly unknown[],
-  isValid: (operator: DefaultOperatorName) => boolean
+  isValid: (operator: DefaultOperatorName) => boolean,
+  betweenUpperOp: '<=' | '<' = '<='
 ): DefaultRuleGroupType | null => {
   const between = operator === 'between';
-  const [lowerOp, upperOp] = between ? (['>=', '<='] as const) : (['<', '>'] as const);
+  const [lowerOp, upperOp] = between ? (['>=', betweenUpperOp] as const) : (['<', '>'] as const);
   if (!isValid(lowerOp) || !isValid(upperOp)) return null;
   return {
     combinator: between ? 'and' : 'or',

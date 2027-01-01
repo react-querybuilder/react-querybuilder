@@ -111,6 +111,14 @@ describe('parseMongoDB drops whole ranges (#1295)', () => {
     }
   });
 
+  it('only drops fields w/ both bounds', () => {
+    const query = { $and: [{ f: { $gte: 1 } }, { f: { $lte: 5 } }, { a: { $lte: 5 } }] };
+    expect(parseMongoDB(query, disallow('>=')).rules).toEqual([lte(5, 'a')]);
+    expect(
+      parseMongoDB({ $and: [{ a: { $gte: 1 } }, ...query.$and] }, disallow('<=')).rules
+    ).toEqual([]);
+  });
+
   it('keeps a "between" alongside a lone disallowed bound', () => {
     expect(
       parseMongoDB({ $and: [{ f: { $gte: 1, $lte: 5 } }, { f: { $gte: 2 } }] }, disallow('>='))
@@ -183,15 +191,18 @@ describe('reversed ranges in other parsers (#1267)', () => {
   });
 
   it('parseGremlin', () => {
-    expect(parseGremlin("has('f', between(5, 1))")).toEqual(and(gte(5), lte(1)));
+    // `between` excludes its upper bound
+    expect(parseGremlin("has('f', between(5, 1))")).toEqual(and(gte(5), lt(1)));
+    expect(parseGremlin("has('f', between('9', '10'))")).toEqual(and(gte('9'), lt('10')));
+    expect(parseGremlin("not(__.has('f', between(5, 1)))")).toEqual(not(gte(5), lt(1)));
     expect(parseGremlin("has('f', outside(5, 1))")).toEqual(or(lt(5), gt(1)));
-    for (const op of ['>=', '<=']) {
+    for (const op of ['>=', '<']) {
       expect(parseGremlin("has('f', between(5, 1))", disallow(op))).toEqual(and());
     }
     for (const op of ['<', '>']) {
       expect(parseGremlin("has('f', outside(5, 1))", disallow(op))).toEqual(and());
     }
-    expect(parseGremlin("has('f', between(5, 1))", disallow('='))).toEqual(and(gte(5), lte(1)));
+    expect(parseGremlin("has('f', between(5, 1))", disallow('<='))).toEqual(and(gte(5), lt(1)));
   });
 
   it('parseJsonLogic', () => {
