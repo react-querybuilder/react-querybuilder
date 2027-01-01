@@ -106,8 +106,14 @@ const parseGremlinTraversal = (
         continue;
       }
 
+      // Matches nothing
+      if (stepName === 'not' && /^(?:__\s*\.\s*)?identity\(\s*\)$/.test(rawArgs[0].trim())) {
+        rules.push({ combinator: 'and', not: true, rules: [] });
+        continue;
+      }
+
       const parsedArgs = rawArgs.map(arg => parseGremlinTraversal(arg, options, true));
-      const groups = parsedArgs.map(p => p.group).filter(g => g.rules.length > 0);
+      const groups = parsedArgs.map(p => p.group).filter(g => g.not || g.rules.length > 0);
       if (groups.length < parsedArgs.length || parsedArgs.some(p => !p.complete)) {
         complete = false;
         // Omitting part of an or() or not() would exclude valid results

@@ -3,7 +3,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup, isRuleGroupType, isRuleGroupTypeIC } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
-import { getFieldData, trackOmissions } from './internalUtils';
+import { getFieldData, isEmptyGroup, mergeCombinators } from './internalUtils';
 import { getNLTranslataion } from './utils';
 
 /**
@@ -26,7 +26,8 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
     validationMap,
   } = options;
 
-  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
+  const translateCombinator = (combinator: string) =>
+    `${translations.ruleSeparator ?? ', '}${translations[combinator as NLTranslationKey] ?? combinator} `;
 
   const processRuleGroup = (rg: RuleGroupTypeAny, outermostOrLonelyInGroup?: boolean): string => {
     if (
@@ -37,7 +38,7 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
         ]
       )
     ) {
-      return outermostOrLonelyInGroup ? fallbackExpression : '';
+      return rg === ruleGroup && !options.subqueryDepth ? fallbackExpression : '';
     }
 
     const rg2 =
@@ -52,8 +53,7 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
     for (const rule of rg2.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        const sep = translations.ruleSeparator ?? ', ';
-        precedingCombinator = `${sep}${translations[rule as NLTranslationKey] ?? rule} `;
+        precedingCombinator = mergeCombinators(precedingCombinator, rule);
         continue;
       }
 
@@ -73,9 +73,9 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
         // v8 ignore else
         if (processedGroup) {
           if (!firstRule && precedingCombinator) {
-            processedRules.push(precedingCombinator);
-            precedingCombinator = '';
+            processedRules.push(translateCombinator(precedingCombinator));
           }
+          precedingCombinator = '';
           firstRule = false;
           processedRules.push(processedGroup);
         }
@@ -106,23 +106,24 @@ export const defaultRuleGroupProcessorNL: RuleGroupProcessor<string> = (ruleGrou
         fieldData,
       });
 
-      omissions.rule(rule, processedRule);
-
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
-          processedRules.push(precedingCombinator);
-          precedingCombinator = '';
+          processedRules.push(translateCombinator(precedingCombinator));
         }
+        precedingCombinator = '';
         firstRule = false;
         processedRules.push(processedRule);
       }
     }
 
     if (processedRules.length === 0) {
-      return omissions.group(rg, rg2.rules) ? '' : fallbackExpression;
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== ruleGroup || options.subqueryDepth)) return '';
+      if (!rg.not || !isEmptyGroup(rg)) return fallbackExpression;
+      processedRules.push('1 is 1');
     }
 
-    const isXOR = lc(rg2.combinator ?? '') === 'xor';
+    const isXOR = !isEmptyGroup(rg) && lc(rg2.combinator ?? '') === 'xor';
     const combinator = isXOR ? rg2.combinator!.slice(1) : rg2.combinator;
     const mustWrap = rg2.not || !outermostOrLonelyInGroup || (isXOR && processedRules.length > 1);
 

@@ -1,4 +1,5 @@
 import { createSchema, dropSchema, getSharedPrismaAdapter, reserveSchema } from '@rqb-dbpool';
+import type { RuleGroupType } from '../../../types';
 import type { TestSQLParams } from '../dbqueryTestUtils';
 import { CREATE_INDEX, CREATE_TABLE, dbTests, fields, superUsers } from '../dbqueryTestUtils';
 import { formatQuery } from '../formatQuery';
@@ -36,6 +37,48 @@ const testPrisma = ({ query, expectedResult, fqOptions }: TestSQLParams) => {
 };
 
 describe('Prisma', () => {
+  test('negated empty groups match nothing', async () => {
+    const empty = { combinator: 'and', not: true, rules: [] };
+    const rule = { field: 'firstName', operator: '=', value: 'Clark' };
+    const names = async (query: RuleGroupType) =>
+      (await prisma.superusers.findMany({ where: formatQuery(query, 'prisma') })).map(
+        (u: { madeUpName: string }) => u.madeUpName
+      );
+    expect(await names(empty)).toEqual([]);
+    expect(await names({ combinator: 'and', rules: [rule, empty] })).toEqual([]);
+    expect(await names({ combinator: 'or', rules: [rule, empty] })).toEqual(['Superman']);
+    const matchAll = { combinator: 'and', rules: [] };
+    const all = await names(matchAll);
+    expect(all).toHaveLength(superUsersPostgres.length);
+    expect(await names({ combinator: 'or', rules: [rule, matchAll] })).toEqual(all);
+    expect(await names({ combinator: 'and', not: true, rules: [matchAll] })).toEqual([]);
+    expect(await names({ combinator: 'and', rules: [rule, matchAll] })).toEqual(['Superman']);
+  });
+
+  test('negated nested groups', async () => {
+    const query: RuleGroupType = {
+      combinator: 'and',
+      rules: [
+        { field: 'madeUpName', operator: 'endsWith', value: 'man' },
+        {
+          combinator: 'and',
+          not: true,
+          rules: [{ field: 'firstName', operator: '=', value: 'Clark' }],
+        },
+      ],
+    };
+    const result = await prisma.superusers.findMany({
+      where: formatQuery(query, 'prisma'),
+      orderBy: { madeUpName: 'asc' },
+    });
+    expect(result.map((u: { madeUpName: string }) => u.madeUpName)).toEqual(
+      superUsersPostgres
+        .filter(u => u.madeUpName.endsWith('man') && u.firstName !== 'Clark')
+        .map(u => u.madeUpName)
+        .toSorted()
+    );
+  });
+
   test('passes field references through to string operators', async () => {
     const value = prisma.superusers.fields.firstName;
     const where = formatQuery(

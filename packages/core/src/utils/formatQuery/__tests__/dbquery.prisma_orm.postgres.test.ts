@@ -146,15 +146,22 @@ describe('Prisma ORM 8+', () => {
         { field: 'firstName', operator: 'invalid', value: '' },
         { field: 'powerUpAge', operator: 'between', value: [0] },
         { field: 'madeUpName', operator: 'contains', value: 'nickname', valueSource: 'field' },
-        { not: true, combinator: 'or', rules: [] },
+        { not: true, combinator: 'or', rules: [{ field: '~', operator: '=', value: '' }] },
       ],
     };
 
     test('no valid rules matches all rows', async () => {
       expect(await findNames({ combinator: 'and', rules: [] })).toEqual(allNames);
-      expect(await findNames({ not: true, combinator: 'and', rules: [] })).toEqual(allNames);
       expect(await findNames(invalidQuery)).toEqual(allNames);
       expect(await findNames(invalidQuery, { validator: () => false })).toEqual(allNames);
+    });
+
+    test('negated empty groups match nothing', async () => {
+      const empty: RuleGroupType = { not: true, combinator: 'and', rules: [] };
+      const rule = { field: 'firstName', operator: '=', value: 'Clark' };
+      expect(await findNames(empty)).toEqual([]);
+      expect(await findNames({ combinator: 'and', rules: [rule, empty] })).toEqual([]);
+      expect(await findNames({ combinator: 'or', rules: [rule, empty] })).toEqual(['Superman']);
     });
 
     test('no valid rules is refused for bulk writes', async () => {

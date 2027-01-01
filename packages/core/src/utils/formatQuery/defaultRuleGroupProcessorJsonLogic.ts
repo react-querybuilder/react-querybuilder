@@ -7,7 +7,7 @@ import type {
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getFieldData, normalizeCombinator } from './internalUtils';
+import { getFieldData, isEmptyGroup, normalizeCombinator } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "jsonlogic" format.
@@ -29,7 +29,8 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
     validationMap,
   } = options;
 
-  const processRuleGroup = (rg: RuleGroupType, _outermost?: boolean): RQBJsonLogic => {
+  // `undefined` means omitted, since `false` is a negated empty group
+  const processRuleGroup = (rg: RuleGroupType): RQBJsonLogic | undefined => {
     if (
       !isRuleOrGroupValid(
         rg,
@@ -38,7 +39,7 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
         ]
       )
     ) {
-      return false;
+      return undefined;
     }
 
     const processedRules = rg.rules
@@ -54,19 +55,20 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
           /* v8 ignore next -- @preserve */
           (placeholderValueName !== undefined && rule.value === placeholderValueName)
         ) {
-          return false;
+          return undefined;
         }
         const fieldData = getFieldData(rule, fields);
-        return ruleProcessor(rule, {
+        const result = ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),
           fieldData,
         });
+        return result || undefined;
       })
-      .filter(Boolean);
+      .filter(r => r !== undefined);
 
     if (processedRules.length === 0) {
-      return false;
+      return rg.not && isEmptyGroup(rg) ? false : undefined;
     }
 
     const jsonRuleGroup: RQBJsonLogic = {
@@ -78,5 +80,7 @@ export const defaultRuleGroupProcessorJsonLogic: RuleGroupProcessor<RQBJsonLogic
     return rg.not ? { '!': jsonRuleGroup } : jsonRuleGroup;
   };
 
-  return processRuleGroup(convertFromIC(ruleGroup), true);
+  const result = processRuleGroup(convertFromIC(ruleGroup));
+  // Subqueries w/ nothing left return `undefined` so the rule can be omitted
+  return (options.subqueryDepth ? result : (result ?? false)) as RQBJsonLogic;
 };

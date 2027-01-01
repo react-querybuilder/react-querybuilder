@@ -248,3 +248,38 @@ test('integers outside the safe range', async () => {
     await drop();
   }
 });
+
+describe('empty groups', () => {
+  const empty: DefaultRuleGroupType = { combinator: 'and', rules: [] };
+  const notEmpty: DefaultRuleGroupType = { ...empty, not: true };
+  const clark: DefaultRuleGroupType['rules'][number] = {
+    field: 'firstName',
+    operator: '=',
+    value: 'Clark',
+  };
+  const match = (mode: 'all' | 'none' | 'atLeast', value: DefaultRuleGroupType) =>
+    ({
+      combinator: 'and',
+      rules: [{ field: 'nicknames', operator: '=', match: { mode, threshold: 1 }, value }],
+    }) as DefaultRuleGroupType;
+  const everyone = augmentedSuperUsersMongoDB.map(u => u.madeUpName).toSorted();
+
+  test.each<[string, DefaultRuleGroupType, string[]]>([
+    ['negated', notEmpty, []],
+    ['negated (and)', { combinator: 'and', rules: [clark, notEmpty] }, []],
+    ['negated (or)', { combinator: 'or', rules: [clark, notEmpty] }, ['Superman']],
+    ['all', match('all', empty), everyone],
+    ['all (negated)', match('all', notEmpty), []],
+    ['atLeast', match('atLeast', empty), everyone],
+    ['atLeast (negated)', match('atLeast', notEmpty), []],
+    ['none (negated)', match('none', notEmpty), everyone],
+  ])('%s', async (_, query, expected) => {
+    for (const filter of [
+      formatQuery(query, 'mongodb_query'),
+      JSON.parse(formatQuery(query, 'mongodb')),
+    ]) {
+      const results = await AugmentedSuperHero.find(filter);
+      expect(results.map(u => u.madeUpName).toSorted()).toEqual(expected);
+    }
+  });
+});

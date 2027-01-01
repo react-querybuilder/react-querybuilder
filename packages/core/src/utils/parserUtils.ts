@@ -147,7 +147,7 @@ export const isEmptyGroup = (
 
 /**
  * Negates a group. Already-negated groups are wrapped so neither negation is lost, as are empty
- * groups since `formatQuery` ignores `not` on them.
+ * groups, so the match-all condition they were imported from is kept.
  */
 export const negateGroup = <RG extends DefaultRuleGroupTypeAny>(group: RG): RG =>
   (group.not || group.rules.length === 0

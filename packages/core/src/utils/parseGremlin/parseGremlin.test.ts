@@ -318,6 +318,20 @@ describe('compound steps', () => {
     }
   });
 
+  it('imports negated empty groups (#1256)', () => {
+    const none = { combinator: 'and', not: true, rules: [] };
+    const fields = [{ name: 'a', label: 'a' }];
+    for (const query of [
+      none,
+      { combinator: 'or', rules: [a, none] },
+      { combinator: 'and', rules: [a, none] },
+    ]) {
+      const gremlin = formatQuery(query, { format: 'gremlin', parseNumbers: true });
+      expect(parseGremlin(gremlin)).toEqual(query);
+      expect(parseGremlin(gremlin, { fields })).toEqual(query);
+    }
+  });
+
   it('ignores and(), or(), and not() steps with missing or extra arguments (#1200)', () => {
     for (const step of [
       "not(__.has('a', 1), __.has('b', 2))",

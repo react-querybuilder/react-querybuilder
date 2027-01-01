@@ -405,9 +405,7 @@ describe('match mode options', () => {
       )
     ).toBe(expected);
     const partialOptions = { validationMap: { a: false } } as ValueProcessorOptions;
-    expect(defaultRuleProcessorCypher(some({ ...two('x'), id: 'a' }), partialOptions)).toBe(
-      'any(elem_alias IN fs WHERE (1 = 1))'
-    );
+    expect(defaultRuleProcessorCypher(some({ ...two('x'), id: 'a' }), partialOptions)).toBe('');
     expect(defaultRuleProcessorCypher(some(two('x')), { parseNumbers: true })).toBe(
       'any(elem_alias IN fs WHERE elem_alias.x = 2)'
     );
@@ -497,17 +495,15 @@ describe('match modes (gql)', () => {
     const omittedIC = { rules: [matchRule, 'or', matchRule] } satisfies RuleGroupTypeIC;
     const empty = { combinator: 'and', rules: [] };
     const emptyIn = { combinator: 'and', rules: [{ field: 'f', operator: 'in', value: [] }] };
-    for (const group of [omitted, nested]) {
+    for (const group of [omitted, nested, emptyIn]) {
       expect(formatQuery({ combinator: 'or', rules: [before, group] }, 'gql')).toBe(`a = 'b'`);
       expect(formatQuery({ combinator: 'or', rules: [group] }, 'gql')).toBe('(1 = 1)');
     }
     expect(formatQuery({ rules: [before, 'and', omittedIC, 'or', after] }, 'gql')).toBe(
       `a = 'b' OR c = 'd'`
     );
-    for (const group of [empty, emptyIn]) {
-      expect(formatQuery({ combinator: 'or', rules: [before, group] }, 'gql')).toBe(
-        `a = 'b' OR (1 = 1)`
-      );
-    }
+    expect(formatQuery({ combinator: 'or', rules: [before, empty] }, 'gql')).toBe(
+      `a = 'b' OR (1 = 1)`
+    );
   });
 });

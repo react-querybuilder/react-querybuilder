@@ -1,7 +1,7 @@
 import type { DefaultCombinatorName, RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getFieldData, normalizeCombinator, trackOmissions } from './internalUtils';
+import { getFieldData, isEmptyGroup, mergeCombinators, normalizeCombinator } from './internalUtils';
 
 /**
  * Maps a {@link DefaultCombinatorName} to a Cypher combinator keyword.
@@ -34,8 +34,6 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
     validationMap,
   } = options;
 
-  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
-
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
       !isRuleOrGroupValid(
@@ -45,7 +43,7 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
         ]
       )
     ) {
-      return outermost ? fallbackExpression : '';
+      return outermost && !options.subqueryDepth ? fallbackExpression : '';
     }
 
     const processedRules = [];
@@ -55,8 +53,10 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator =
-          cypherCombinatorMap[normalizeCombinator(rule) as DefaultCombinatorName];
+        precedingCombinator = mergeCombinators(
+          precedingCombinator,
+          cypherCombinatorMap[normalizeCombinator(rule) as DefaultCombinatorName]
+        );
         continue;
       }
 
@@ -66,8 +66,8 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
         if (processedGroup) {
           if (!firstRule && precedingCombinator) {
             processedRules.push(precedingCombinator);
-            precedingCombinator = '';
           }
+          precedingCombinator = '';
           firstRule = false;
           processedRules.push(processedGroup);
         }
@@ -95,19 +95,15 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
         fieldData,
       });
 
-      omissions.rule(rule, processedRule);
-
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
-          precedingCombinator = '';
         }
+        precedingCombinator = '';
         firstRule = false;
         processedRules.push(processedRule);
       }
     }
-
-    if (processedRules.length === 0 && omissions.group(rg)) return '';
 
     const expression = processedRules.join(
       isRuleGroupType(rg)
@@ -115,9 +111,15 @@ export const defaultRuleGroupProcessorCypher: RuleGroupProcessor<string> = (rule
         : ' '
     );
 
+    if (!expression) {
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== ruleGroup || options.subqueryDepth)) return '';
+      return rg.not && isEmptyGroup(rg) ? 'NOT (1 = 1)' : fallbackExpression;
+    }
+
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? 'NOT ' : ''}(`, ')'] : ['', ''];
 
-    return expression ? `${prefix}${expression}${suffix}` : fallbackExpression;
+    return `${prefix}${expression}${suffix}`;
   };
 
   return processRuleGroup(ruleGroup, true);

@@ -1,7 +1,7 @@
 import type { RuleGroupProcessor, RuleGroupTypeAny } from '../../types';
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getFieldData, normalizeCombinator, trackOmissions } from './internalUtils';
+import { getFieldData, isEmptyGroup, mergeCombinators, normalizeCombinator } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "jsonata" format.
@@ -24,8 +24,6 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
     validationMap,
   } = options;
 
-  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
-
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
       !isRuleOrGroupValid(
@@ -35,7 +33,7 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
         ]
       )
     ) {
-      return outermost ? fallbackExpression : '';
+      return outermost && !options.subqueryDepth ? fallbackExpression : '';
     }
 
     const processedRules = [];
@@ -45,7 +43,7 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator = normalizeCombinator(rule);
+        precedingCombinator = mergeCombinators(precedingCombinator, normalizeCombinator(rule));
         continue;
       }
 
@@ -55,8 +53,8 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
         if (processedGroup) {
           if (!firstRule && precedingCombinator) {
             processedRules.push(precedingCombinator);
-            precedingCombinator = '';
           }
+          precedingCombinator = '';
           firstRule = false;
           processedRules.push(processedGroup);
         }
@@ -84,13 +82,11 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
         fieldData,
       });
 
-      omissions.rule(rule, processedRule);
-
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
-          precedingCombinator = '';
         }
+        precedingCombinator = '';
         firstRule = false;
         processedRules.push(processedRule);
       }
@@ -100,11 +96,15 @@ export const defaultRuleGroupProcessorJSONata: RuleGroupProcessor<string> = (
       isRuleGroupType(rg) ? ` ${normalizeCombinator(rg.combinator)} ` : ' '
     );
 
-    if (!expression && omissions.group(rg)) return '';
+    if (!expression) {
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== ruleGroup || options.subqueryDepth)) return '';
+      return rg.not && isEmptyGroup(rg) ? '$not(1 = 1)' : fallbackExpression;
+    }
 
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? '$not' : ''}(`, ')'] : ['', ''];
 
-    return expression ? `${prefix}${expression}${suffix}` : fallbackExpression;
+    return `${prefix}${expression}${suffix}`;
   };
 
   return processRuleGroup(ruleGroup, true);

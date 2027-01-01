@@ -705,7 +705,7 @@ describe('muted', () => {
       'should mute sql even if fields are valid': '(1 = 1)',
       'should mute sql rule specified by validationMap': `(field2 = '')`,
       'should mute sql outermost group': '(1 = 1)',
-      'should mute sql inner group': '((1 = 1))',
+      'should mute sql inner group': '(1 = 1)',
       'should mute sql following combinator of first rule': `(field2 = '' or field3 = '')`,
       'should mute sql preceding combinator of non-first rule': `(field = '' or field3 = '')`,
       'should omit invalid sql inner group among valid siblings': `(field = '' and field3 = '')`,
@@ -727,7 +727,7 @@ describe('muted', () => {
         params: [''],
       },
       'should mute parameterized outermost group': { sql: '(1 = 1)', params: [] },
-      'should mute parameterized inner group': { sql: '((1 = 1))', params: [] },
+      'should mute parameterized inner group': { sql: '(1 = 1)', params: [] },
       'should mute parameterized following combinator of first rule': {
         sql: '(field2 = ? or field3 = ?)',
         params: ['', ''],
@@ -758,7 +758,7 @@ describe('muted', () => {
         params: { field2_1: '' },
       },
       'should mute parameterized_named outermost group': { sql: '(1 = 1)', params: {} },
-      'should mute parameterized_named inner group': { sql: '((1 = 1))', params: {} },
+      'should mute parameterized_named inner group': { sql: '(1 = 1)', params: {} },
       'should mute parameterized_named following combinator of first rule': {
         sql: '(field2 = :field2_1 or field3 = :field3_1)',
         params: { field2_1: '', field3_1: '' },
@@ -789,7 +789,7 @@ describe('validation', () => {
       'should invalidate sql rule by validator function': `(field2 = '')`,
       'should invalidate sql rule specified by validationMap': `(field2 = '')`,
       'should invalidate sql outermost group': '(1 = 1)',
-      'should invalidate sql inner group': '((1 = 1))',
+      'should invalidate sql inner group': '(1 = 1)',
       'should convert sql inner group with no rules to fallbackExpression': `(field = '' and (1 = 1))`,
       'should invalidate sql following combinator of first rule': `(field2 = '' or field3 = '')`,
       'should invalidate sql preceding combinator of non-first rule': `(field = '' or field3 = '')`,
@@ -816,7 +816,7 @@ describe('validation', () => {
         params: [''],
       },
       'should invalidate parameterized outermost group': { sql: '(1 = 1)', params: [] },
-      'should invalidate parameterized inner group': { sql: '((1 = 1))', params: [] },
+      'should invalidate parameterized inner group': { sql: '(1 = 1)', params: [] },
       'should convert parameterized inner group with no rules to fallbackExpression': {
         sql: '(field = ? and (1 = 1))',
         params: [''],
@@ -858,7 +858,7 @@ describe('validation', () => {
         params: { field2_1: '' },
       },
       'should invalidate parameterized_named outermost group': { sql: '(1 = 1)', params: {} },
-      'should invalidate parameterized_named inner group': { sql: '((1 = 1))', params: {} },
+      'should invalidate parameterized_named inner group': { sql: '(1 = 1)', params: {} },
       'should convert parameterized_named inner group with no rules to fallbackExpression': {
         sql: '(field = :field_1 and (1 = 1))',
         params: { field_1: '' },
