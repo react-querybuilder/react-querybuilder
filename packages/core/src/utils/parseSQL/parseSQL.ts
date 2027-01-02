@@ -187,14 +187,22 @@ const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefin
 };
 
 // `IN (..., NULL)` may be unknown instead of false, which matters under `NOT` and `XOR`
-const hasNullInList = (node: unknown): boolean => {
-  if (!node || typeof node !== 'object') return false;
-  const { type, right } = node as SQLWhereObjectAny;
-  return (
-    (type === 'InExpressionListPredicate' &&
-      (right.value as SQLWhereObjectAny[]).some(v => v.type === 'Null')) ||
-    Object.values(node).some(v => hasNullInList(v))
-  );
+const hasNullInList = (root: unknown): boolean => {
+  // Iterative since long arithmetic chains nest deeply
+  const stack = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    const { type, right } = node as SQLWhereObjectAny;
+    if (
+      type === 'InExpressionListPredicate' &&
+      (right.value as SQLWhereObjectAny[]).some(v => v.type === 'Null')
+    ) {
+      return true;
+    }
+    for (const child of Object.values(node)) stack.push(child);
+  }
+  return false;
 };
 
 /**

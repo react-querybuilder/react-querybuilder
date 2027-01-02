@@ -158,22 +158,30 @@ export const isJSONataFieldAffix = (
   rhs: Any
 ): { field: string; operator: 'beginsWith' | 'endsWith'; value: string } | null => {
   if (!isJSONataIdentifier(rhs)) return null;
-  const value = getFieldFromPath(rhs);
-  const isFieldPath = (e: Any, f: string) => isJSONataIdentifier(e) && getFieldFromPath(e) === f;
-  const isLengthOf = (e: Any, f: string) =>
-    isJSONataFunction(e, 'length', 1) && isFieldPath(e.arguments[0], f);
+  // Compare steps, not field names: `\`b.c\`` and `b.c` are different paths
+  const isSamePath = (e: Any, path: JSONataIdentifier) =>
+    isJSONataIdentifier(e) &&
+    e.steps.length === path.steps.length &&
+    e.steps.every((step, i) => step.value === path.steps[i].value);
+  const isLengthOf = (e: Any, path: JSONataIdentifier) =>
+    isJSONataFunction(e, 'length', 1) && isSamePath(e.arguments[0], path);
   const begins = isJSONataFunction(lhs, 'substring', 3);
   if (!begins && !isJSONataFunction(lhs, 'substring', 2)) return null;
   const [subject, start, length] = lhs.arguments;
   if (!isJSONataIdentifier(subject)) return null;
-  const field = getFieldFromPath(subject);
   const matches = begins
-    ? isJSONataNumber(start) && start.value === 0 && isLengthOf(length, value)
+    ? isJSONataNumber(start) && start.value === 0 && isLengthOf(length, rhs)
     : isJSONataBinaryNode(start) &&
       (start.value as string) === '-' &&
-      isLengthOf(start.lhs, field) &&
-      isLengthOf(start.rhs, value);
-  return matches ? { field, operator: begins ? 'beginsWith' : 'endsWith', value } : null;
+      isLengthOf(start.lhs, subject) &&
+      isLengthOf(start.rhs, rhs);
+  return matches
+    ? {
+        field: getFieldFromPath(subject),
+        operator: begins ? 'beginsWith' : 'endsWith',
+        value: getFieldFromPath(rhs),
+      }
+    : null;
 };
 
 // Miscellaneous
@@ -313,16 +321,15 @@ export const normalizeOperator = (
 };
 
 export const negatedLikeOperators: Record<
-  Extract<DefaultOperatorName, 'beginsWith' | 'contains' | 'endsWith'>,
+  Extract<DefaultOperatorName, '=' | 'beginsWith' | 'contains' | 'endsWith' | 'matches'>,
   DefaultOperatorName
 > = {
+  '=': '!=',
   contains: 'doesNotContain',
   beginsWith: 'doesNotBeginWith',
   endsWith: 'doesNotEndWith',
-} satisfies Record<
-  Extract<DefaultOperatorName, 'beginsWith' | 'contains' | 'endsWith'>,
-  DefaultOperatorName
->;
+  matches: 'doesNotMatch',
+};
 
 export const generateFlatAndOrList = (
   expr: JSONataExprNode

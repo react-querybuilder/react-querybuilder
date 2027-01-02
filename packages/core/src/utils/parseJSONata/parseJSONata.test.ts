@@ -272,6 +272,62 @@ it('imports field-to-field beginsWith/endsWith', () => {
   }
 });
 
+it('validates negated string matches against the negated operator', () => {
+  const cases = [
+    ['contains', 'doesNotContain', '$contains(a, b)', 'field'],
+    ['beginsWith', 'doesNotBeginWith', '$substring(a, 0, $length(b)) = b', 'field'],
+    ['endsWith', 'doesNotEndWith', '$substring(a, $length(a) - $length(b)) = b', 'field'],
+    ['contains', 'doesNotContain', '$contains(a, "b")', 'value'],
+    ['beginsWith', 'doesNotBeginWith', '$contains(a, /^b/)', 'value'],
+    ['=', '!=', '$contains(a, /^b$/)', 'value'],
+  ] as const;
+  for (const [positive, negative, jsonata, valueSource] of cases) {
+    for (const allowed of [positive, negative]) {
+      const options = {
+        fields: [
+          { name: 'a', label: 'a' },
+          { name: 'b', label: 'b' },
+        ],
+        getValueSources: (_f: string, op: string): ValueSources =>
+          op === allowed ? ['field', 'value'] : [valueSource === 'field' ? 'value' : 'field'],
+      };
+      for (const operator of [positive, negative]) {
+        const input = operator === positive ? jsonata : `$not(${jsonata})`;
+        const rule: DefaultRuleType = { field: 'a', operator, value: 'b' };
+        if (valueSource === 'field') rule.valueSource = 'field';
+        expectParseJSONata(input, wrapRule(operator === allowed ? rule : undefined), options);
+      }
+    }
+  }
+  for (const [operator, jsonata] of [
+    ['matches', '$contains(a, /b+/)'],
+    ['doesNotMatch', '$not($contains(a, /b+/))'],
+  ] as const) {
+    for (const allowed of ['matches', 'doesNotMatch']) {
+      expectParseJSONata(
+        jsonata,
+        wrapRule(operator === allowed ? { field: 'a', operator, value: 'b+' } : undefined),
+        {
+          parseRegex: true,
+          fields: [{ name: 'a', label: 'a' }],
+          getValueSources: (_f, op) => (op === allowed ? ['value'] : ['field']),
+        }
+      );
+    }
+  }
+});
+
+it('requires matching paths in field-to-field beginsWith/endsWith', () => {
+  for (const jsonata of [
+    '$substring(a, 0, $length(`b.c`)) = b.c',
+    '$substring(a, 0, $length(b.c)) = `b.c`',
+    '$substring(a.b, $length(`a.b`) - $length(c)) = c',
+  ]) {
+    expectParseJSONata(jsonata, wrapRule());
+    expectParseJSONata(`$not(${jsonata})`, wrapRule());
+  }
+});
+
 it('handles date values', () => {
   expectParseJSONata(
     'birthDate = $toMillis("1954-10-03")',

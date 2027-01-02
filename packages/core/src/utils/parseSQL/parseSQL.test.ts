@@ -233,6 +233,13 @@ is a ''bad'' guy!`,
     expect(parseSQL('a IN (1, NULL) AND b = 1').rules).toHaveLength(2);
   });
 
+  it('scans deeply nested expressions for NULL without overflowing the stack', () => {
+    const sum = Array.from({ length: 100_000 }).fill('1').join('+');
+    expect(parseSQL(`b = 1 AND NOT (a = f(${sum}))`)).toEqual(
+      wrapRule({ field: 'b', operator: '=', value: 1 })
+    );
+  });
+
   it('imports hexadecimal literals as numbers', () => {
     for (const preset of [undefined, 'ansi', 'mysql', 'mssql', 'oracle', 'postgresql'] as const) {
       expect(parseSQL('f = 0x1F', { preset })).toEqual(
