@@ -14,7 +14,12 @@ import { lc } from '../misc';
 import { getOption, toFlatOptionArray, toFullOptionList } from '../optGroupUtils';
 import { parseNumber } from '../parseNumber';
 import { transformQuery } from '../transformQuery';
-import { getLikeWildcards, isRegexRuleInvalid, shouldRenderAsNumber } from './utils';
+import {
+  getLikeWildcards,
+  isRegexRuleInvalid,
+  shouldRenderAsNumber,
+  stringifyFinite,
+} from './utils';
 
 // Internal helpers (not re-exported).
 
@@ -27,30 +32,24 @@ export const normalizeCombinator = (combinator: string): string =>
   /^(?:and|or)$/i.test(combinator) ? lc(combinator) : combinator;
 
 /**
- * Tracks match mode rules omitted by the rule processor (unsupported or invalid) and groups with
- * nothing else in them. A fallback expression for such a group would match everything, e.g.
- * `a OR (1 = 1)`, so it should be omitted too. Originally empty groups keep the fallback.
+ * Whether a group had no rules or groups to begin with, as opposed to one emptied by omitting
+ * invalid, muted, placeholder, or unsupported ones. Only the former is negated if `not`.
  *
  * @internal
  */
-export const trackOmissions = (root: RuleGroupTypeAny, subqueryDepth?: number) => {
-  const omitted = new Set<unknown>();
-  return {
-    /** Records a rule processor's result */
-    rule: (rule: RuleType, result: unknown): void => {
-      if (!result && rule.match?.mode) omitted.add(rule);
-    },
-    /**
-     * Whether a group w/o processed rules should be omitted. The outermost group isn't, unless it's
-     * a subquery.
-     */
-    group: (rg: RuleGroupTypeAny, rules: readonly unknown[] = rg.rules): boolean => {
-      if ((rg === root && !subqueryDepth) || !rules.some(r => omitted.has(r))) return false;
-      omitted.add(rg);
-      return true;
-    },
-  };
-};
+export const isEmptyGroup = (rg: RuleGroupTypeAny): boolean =>
+  rg.rules.every(r => typeof r === 'string');
+
+const combinatorRank = (c: string) => (/^(?:or|\|\|)$/i.test(c) ? 0 : /^xor$/i.test(c) ? 1 : 2);
+
+/**
+ * Combines the independent combinators on either side of an omitted rule or group. The one that
+ * binds loosest is kept, e.g. `a or [omitted] and b` is `a or b`.
+ *
+ * @internal
+ */
+export const mergeCombinators = (previous: string, next: string): string =>
+  previous && combinatorRank(previous) < combinatorRank(next) ? previous : next;
 
 /**
  * Returns a function that finds the configuration of a field within a subquery: the parent field's
@@ -287,14 +286,18 @@ export const getNonFiniteLiteral = (
 };
 
 /**
- * Whether a rule processor result contains a `NaN`/`±Infinity` number at any depth.
+ * Whether a value would be serialized w/ `NaN`/`±Infinity` (see {@link stringifyFinite}). `false`
+ * if it can't be serialized, e.g. circular references.
  *
  * @internal
  */
-export const containsNonFinite = (v: unknown): boolean =>
-  typeof v === 'number'
-    ? !Number.isFinite(v)
-    : !!v && typeof v === 'object' && Object.values(v).some(x => containsNonFinite(x));
+export const containsNonFinite = (v: unknown): boolean => {
+  try {
+    return stringifyFinite(v) === '';
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Returns the ` escape '\'` clause for `LIKE` expressions when `escapeLikeWildcards` is set and

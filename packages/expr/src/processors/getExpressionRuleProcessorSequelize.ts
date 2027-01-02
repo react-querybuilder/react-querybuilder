@@ -10,6 +10,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultSQLSerializers } from '../functions/sql';
 import { getRuleExpressions } from '../registry';
 import type { SQLSerializerRegistry } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import { serializeSQL } from '../utils/serializeSQL';
 import { validateExpression } from '../utils/validateExpression';
 
@@ -126,7 +127,10 @@ export const getExpressionRuleProcessorSequelize =
       const likeOp = negate ? Op.notLike : Op.like;
       if (expr.rhs) {
         // Expression RHS: build the pattern in SQL via concatenation inside a literal.
-        const frag = serializeSQL(expr.rhs, serial, opts);
+        const text = getStringLiteral(expr.rhs, rule);
+        const frag = text
+          ? serializeSQL(text, serial, { ...opts, parseNumbers: false })
+          : serializeSQL(expr.rhs, serial, opts);
         const pattern =
           kind === 'contains'
             ? `'%' || ${frag} || '%'`

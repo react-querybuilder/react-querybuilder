@@ -12,6 +12,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultSQLSerializers } from '../functions/sql';
 import { getRuleExpressions } from '../registry';
 import type { SQLSerializerRegistry } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import { serializeSQL } from '../utils/serializeSQL';
 import { validateExpression } from '../utils/validateExpression';
 
@@ -80,9 +81,17 @@ export const getExpressionRuleProcessorSQL =
     // An expression RHS needs its `LIKE` wildcards concatenated in SQL (the fragment is an
     // expression, not a literal); a plain value/field RHS is handled by the stock value
     // processor, which already wildcard-wraps for `LIKE`.
+    const isLike = LIKE_OPERATORS.has(operator);
+    const literal = isLike && expr.rhs ? getStringLiteral(expr.rhs, rule) : undefined;
     const rhs = expr.rhs
-      ? LIKE_OPERATORS.has(operator)
-        ? wrapLikeFragment(serializeSQL(expr.rhs, serial, opts), lc(rule.operator), opts)
+      ? isLike
+        ? wrapLikeFragment(
+            literal
+              ? serializeSQL(literal, serial, { ...opts, parseNumbers: false })
+              : serializeSQL(expr.rhs, serial, opts),
+            lc(rule.operator),
+            opts
+          )
         : serializeSQL(expr.rhs, serial, opts)
       : (opts.valueProcessor ?? defaultValueProcessorByRule)(rule, opts);
     return `${lhs} ${operator} ${rhs}`.trim();

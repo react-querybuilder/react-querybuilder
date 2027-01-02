@@ -207,7 +207,7 @@ describe('format-specific groups (#1236)', () => {
     const f = [...fields, { name: 'list', label: 'list' }];
     const sub = rule('list');
     const match = { ...sub, match: { mode: 'some' }, value: and(rule('a')) };
-    const cel = 'list.exists(i, i.a == 1 && i.z == 1)';
+    const cel = 'list.exists(i, i.a == 1 && i.z == f(""))';
     expect(parseCEL(cel, { fields: f })).toEqual(and(match));
     expect(parseCEL(`!!${cel}`, { fields: f })).toEqual(and(match));
     expect(parseCEL(`!${cel}`, { fields: f })).toEqual(empty);
@@ -434,13 +434,16 @@ describe('format-specific groups (#1236)', () => {
     for (const logic of [
       { in: [{ var: 'b' }, [' a', 'b ']] },
       { '<=': [' a', { var: 'b' }, 'b'] },
-      { '<=': ['a', { var: 'b' }, ' '] },
     ]) {
       const q2 = logic as unknown as RQBJsonLogic;
       expect(
         formatQuery(parseJsonLogic(q2), { format: 'jsonlogic', preserveValueOrder: true })
       ).toEqual({ and: [q2] });
     }
+    // Reversed bounds are split
+    expect(parseJsonLogic({ '<=': ['a', { var: 'b' }, ' '] })).toEqual(
+      and(rule('b', 'a', '>='), rule('b', ' ', '<='))
+    );
     const inBlank = { in: [{ var: 'b' }, ['']] } as unknown as RQBJsonLogic;
     expect(formatQuery(parseJsonLogic(inBlank), 'jsonlogic')).toEqual({ and: [inBlank] });
     for (const bounds of [
@@ -448,11 +451,12 @@ describe('format-specific groups (#1236)', () => {
       ['', 'z'],
     ]) {
       const between = { '<=': [bounds[0], { var: 'b' }, bounds[1]] };
-      expect(parseJsonLogic(q(between))).toEqual(empty);
-      expect(parseJsonLogic(q(between), { listsAsArrays: true }).rules).toEqual([
-        rule('a'),
-        rule('b', bounds, 'between'),
-      ]);
+      for (const listsAsArrays of [false, true]) {
+        expect(parseJsonLogic(q(between), { listsAsArrays }).rules).toEqual([
+          rule('a'),
+          and(rule('b', bounds[0], '>='), rule('b', bounds[1], '<=')),
+        ]);
+      }
     }
   });
 

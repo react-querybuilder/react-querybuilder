@@ -4,7 +4,7 @@ import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
-import { getFieldData } from './internalUtils';
+import { getFieldData, isEmptyGroup } from './internalUtils';
 
 /**
  * Minimal structural shape of Drizzle's `Operators` object. Declared locally so the public type
@@ -105,7 +105,7 @@ export const defaultRuleGroupProcessorDrizzle: RuleGroupProcessor<DrizzleWhereCa
         .filter(Boolean);
 
       if (processedRules.length === 0) {
-        return undefined;
+        return rg.not && isEmptyGroup(rg) ? drizzleOperators.sql`1 = 0` : undefined;
       }
 
       const ruleGroupSQL: SQL | undefined =

@@ -10,6 +10,8 @@ import {
   applyBigIntOnOverflow,
   decodeStringEscapes,
   filterRulesByFields,
+  isMergeableRange,
+  splitRange,
   shouldParseRegex,
 } from '../parserUtils';
 
@@ -106,8 +108,14 @@ const parseGremlinTraversal = (
         continue;
       }
 
+      // Matches nothing
+      if (stepName === 'not' && /^(?:__\s*\.\s*)?identity\(\s*\)$/.test(rawArgs[0].trim())) {
+        rules.push({ combinator: 'and', not: true, rules: [] });
+        continue;
+      }
+
       const parsedArgs = rawArgs.map(arg => parseGremlinTraversal(arg, options, true));
-      const groups = parsedArgs.map(p => p.group).filter(g => g.rules.length > 0);
+      const groups = parsedArgs.map(p => p.group).filter(g => g.not || g.rules.length > 0);
       if (groups.length < parsedArgs.length || parsedArgs.some(p => !p.complete)) {
         complete = false;
         // Omitting part of an or() or not() would exclude valid results
@@ -252,7 +260,7 @@ const parseGremlinPredicate = (
   prop: string,
   rawValue: string,
   options: ParseGremlinOptions
-): DefaultRuleType | null => {
+): DefaultRuleType | DefaultRuleGroupType | null => {
   // TextP.regex()/notRegex() (`TextP.` optional); find semantics w/ optional inline flags
   const regexMatch = rawValue.match(/^(?:TextP\.)?(regex|notRegex)\('((?:[^'\\]|\\[\s\S])*)'\)$/);
   if (regexMatch) {
@@ -291,6 +299,16 @@ const parseGremlinPredicate = (
     // Composed predicates, traversals, function calls, etc. can't be represented
     if (!rawArgs.every(isGremlinLiteral)) return null;
     const values = rawArgs.map(arg => parseGremlinLiteral(arg, options.bigIntOnOverflow));
+    if (isRange && !isMergeableRange(values[0], values[1])) {
+      return splitRange(
+        operator,
+        prop,
+        values,
+        op => filterRulesByFields([{ field: prop, operator: op, value: '' }], options).length > 0,
+        // `between` excludes its upper bound
+        '<'
+      );
+    }
     return { field: prop, operator, value: multi ? values : values[0] };
   }
 

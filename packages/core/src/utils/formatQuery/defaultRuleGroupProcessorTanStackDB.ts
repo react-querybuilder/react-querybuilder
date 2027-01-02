@@ -4,7 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { isEmptyGroup } from './internalUtils';
 import type { TanStackDbWhereCallback, TsDbExpression, TsDbOperators } from './tanStackDbTypes.ts';
 
 /**
@@ -46,7 +46,6 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
     if (refKeys.length === 0) return fallback;
 
     const query = convertFromIC(ruleGroup);
-    const omissions = trackOmissions(query);
 
     const processRuleGroup = (rg: RuleGroupType): TsDbExpression | undefined => {
       if (
@@ -76,7 +75,7 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
             return undefined;
           }
           const fieldData = getOption(fields, rule.field);
-          const processedRule = ruleProcessor(rule, {
+          return ruleProcessor(rule, {
             ...options,
             parseNumbers: getParseNumberBoolean(fieldData?.inputType),
             fieldData,
@@ -86,13 +85,13 @@ export const defaultRuleGroupProcessorTanStackDB: RuleGroupProcessor<TanStackDbW
               _tanstackDbPrimaryRef: refKeys[0],
             },
           });
-          omissions.rule(rule, processedRule);
-          return processedRule;
         })
         .filter(Boolean);
 
       if (processedRules.length === 0) {
-        return omissions.group(rg) ? undefined : fallback;
+        // A fallback for an emptied group would widen the query, so omit it instead
+        if (!isEmptyGroup(rg) && rg !== query) return undefined;
+        return rg.not && isEmptyGroup(rg) ? not(fallback) : fallback;
       }
 
       // Single expression: no wrapper needed

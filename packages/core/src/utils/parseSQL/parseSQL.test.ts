@@ -229,8 +229,8 @@ is a ''bad'' guy!`,
     expect(parseSQL(`age NOT BETWEEN 12 AND 14`)).toEqual(
       wrapRule({ field: 'age', operator: 'notBetween', value: '12, 14' })
     );
-    expect(parseSQL(`age BETWEEN 'this, that' AND 'the other'`)).toEqual(
-      wrapRule({ field: 'age', operator: 'between', value: String.raw`this\, that, the other` })
+    expect(parseSQL(`age BETWEEN 'the other' AND 'this, that'`)).toEqual(
+      wrapRule({ field: 'age', operator: 'between', value: String.raw`the other, this\, that` })
     );
   });
 });

@@ -99,7 +99,7 @@ describe('operators', () => {
       { operator: 'Not', operands: [{ operator: 'Like', path: p, valueText: '*a' }] },
     ],
     ['contains empty', { field: 'f', operator: 'contains', value: '' }, undefined],
-    ['contains non-string', { field: 'f', operator: 'contains', value: 1 }, undefined],
+    ['contains object', { field: 'f', operator: 'contains', value: {} }, undefined],
     [
       'in text',
       { field: 'f', operator: 'in', value: 'a, b' },

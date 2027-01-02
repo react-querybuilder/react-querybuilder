@@ -11,6 +11,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultPrismaORMSerializers } from '../functions/prismaORM';
 import { getRuleExpressions } from '../registry';
 import type { PrismaORMRawTag, PrismaORMSerializerRegistry } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import { serializePrismaORM } from '../utils/serializePrismaORM';
 import { validateExpression } from '../utils/validateExpression';
 
@@ -138,19 +139,24 @@ export const getExpressionRuleProcessorPrismaORM =
         : raw`${lhs} between ${from} and ${to}`;
     }
 
-    const rhs = expr.rhs
-      ? serializePrismaORM(expr.rhs, serial, ctx, opts)
-      : rule.valueSource === 'field'
-        ? model[rule.value]
-        : opts.escapeLikeWildcards && LIKE_OPERATORS.has(operator)
-          ? `${rule.value}`.replaceAll(/[\\%_]/g, String.raw`\$&`)
-          : bindValue(
-              shouldRenderAsNumber(rule.value, opts.parseNumbers)
-                ? parseNumberForFormat(rule.value, {
-                    parseNumbers: opts.parseNumbers,
-                    bigIntOnOverflow: opts.bigIntOnOverflow,
-                  })
-                : rule.value
-            );
+    const literal = LIKE_OPERATORS.has(operator) ? getStringLiteral(expr.rhs, rule) : undefined;
+    const escape = !!opts.escapeLikeWildcards && LIKE_OPERATORS.has(operator);
+    const rhs =
+      literal && (expr.rhs || !escape)
+        ? literal.value
+        : expr.rhs
+          ? serializePrismaORM(expr.rhs, serial, ctx, opts)
+          : rule.valueSource === 'field'
+            ? model[rule.value]
+            : escape
+              ? `${rule.value}`.replaceAll(/[\\%_]/g, String.raw`\$&`)
+              : bindValue(
+                  shouldRenderAsNumber(rule.value, opts.parseNumbers)
+                    ? parseNumberForFormat(rule.value, {
+                        parseNumbers: opts.parseNumbers,
+                        bigIntOnOverflow: opts.bigIntOnOverflow,
+                      })
+                    : rule.value
+                );
     return compare(raw, lhs, rhs);
   };

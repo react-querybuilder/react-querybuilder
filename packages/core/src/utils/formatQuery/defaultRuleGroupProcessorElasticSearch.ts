@@ -2,7 +2,7 @@ import type { RuleGroupProcessor, RuleGroupType } from '../../types';
 import { convertFromIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
-import { getFieldData } from './internalUtils';
+import { getFieldData, isEmptyGroup } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "elasticsearch" format.
@@ -62,7 +62,7 @@ export const defaultRuleGroupProcessorElasticSearch: RuleGroupProcessor<Record<s
       .filter(Boolean);
 
     if (processedRules.length === 0) {
-      return false;
+      return rg.not && isEmptyGroup(rg) ? { match_none: {} } : false;
     }
 
     return {

@@ -4,7 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { isEmptyGroup } from './internalUtils';
 
 const isBracketed = (str: string) => str.startsWith('{') && str.endsWith('}');
 
@@ -33,7 +33,6 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
   } = options;
 
   const query = convertFromIC(ruleGroup);
-  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -44,7 +43,7 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
         ]
       )
     ) {
-      return outermost ? fallbackExpression : '';
+      return outermost && !options.subqueryDepth ? fallbackExpression : '';
     }
 
     const combinator = `"$${lc(rg.combinator)}"`;
@@ -72,7 +71,7 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
           return '';
         }
         const fieldData = getOption(fields, rule.field);
-        const result = ruleProcessor(
+        return ruleProcessor(
           rule,
           {
             ...options,
@@ -81,19 +80,19 @@ export const defaultRuleGroupProcessorMongoDB: RuleGroupProcessor<string> = (
           },
           meta
         );
-        omissions.rule(rule, result);
-        return result;
       })
       .filter(Boolean);
 
-    if (expressions.length === 0 && omissions.group(rg)) return '';
+    if (expressions.length === 0) {
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== query || options.subqueryDepth)) return '';
+      return rg.not && isEmptyGroup(rg) ? '"$nor":[{"$and":[{"$expr":true}]}]' : fallbackExpression;
+    }
 
     const result =
-      expressions.length > 0
-        ? expressions.length === 1 && !hasChildRules
-          ? expressions[0]
-          : `${combinator}:[${expressions.join(',')}]`
-        : fallbackExpression;
+      expressions.length === 1 && !hasChildRules
+        ? expressions[0]
+        : `${combinator}:[${expressions.join(',')}]`;
 
     return rg.not ? `"$nor":[${isBracketed(result) ? result : `{${result}}`}]` : result;
   };

@@ -11,6 +11,7 @@ import {
 import { defaultFunctionMeta } from '../functions/meta';
 import { getRuleExpressions } from '../registry';
 import type { SQLSerializerRegistry } from '../types';
+import { getStringLiteral } from './leafValue';
 import type { InfixDialect } from './serializeInfix';
 import { serializeInfix } from './serializeInfix';
 import { validateExpression } from './validateExpression';
@@ -133,11 +134,14 @@ export const makeStringExprProcessor =
       return config.renderIn(lhs, items, operator === 'notin');
     }
 
-    const rhs = expr.rhs
-      ? ser(expr.rhs)
-      : rule.valueSource === 'field'
-        ? dialect.renderField(`${rule.value}`, opts)
-        : dialect.renderLeaf({ kind: 'value', value: rule.value }, opts);
+    const literal = stringMatch && getStringLiteral(expr.rhs, rule);
+    const rhs = literal
+      ? dialect.renderLeaf(literal, { ...opts, parseNumbers: false })
+      : expr.rhs
+        ? ser(expr.rhs)
+        : rule.valueSource === 'field'
+          ? dialect.renderField(`${rule.value}`, opts)
+          : dialect.renderLeaf({ kind: 'value', value: rule.value }, opts);
     if (stringMatch) {
       return config.renderStringMatch(stringMatch.kind, stringMatch.negate, lhs, rhs);
     }

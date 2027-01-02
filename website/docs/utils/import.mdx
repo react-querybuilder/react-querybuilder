@@ -173,21 +173,21 @@ Output (`RuleGroupType`):
 
 ### Custom operators
 
-`parseMongoDB` identifies and processes custom operators with the `additionalOperators` option. This option maps operators to their processing functions. Functions receive the operator, associated value, and other options, then should return `RuleType` or `RuleGroupType`. (Don't return `RuleGroupTypeIC`, even with [independent combinators](../components/querybuilder#independent-combinators). If `independentCombinators` is `true`, `parseMongoDB` converts the final query to `RuleGroupTypeIC` before returning.)
+`parseMongoDB` identifies and processes custom operators with the `additionalOperators` option. This option maps operators to their processing functions. Only operators nested under a field name are processed (top-level custom operators aren't supported). Functions receive the field name, operator, associated value, and other options, then should return `RuleType` or `RuleGroupType`. (Don't return `RuleGroupTypeIC`, even with [independent combinators](../components/querybuilder#independent-combinators). If `independentCombinators` is `true`, `parseMongoDB` converts the final query to `RuleGroupTypeIC` before returning.)
 
 Example:
 
 ```ts
 parseMongoDB(
   {
-    $myCustomOp: ['Vai', 'Vaughan'],
+    lastName: { $myCustomOp: ['Vai', 'Vaughan'] },
   },
   {
     additionalOperators: {
-      $myCustomOp: (_op, val) => ({
-        field: 'lastName',
+      $myCustomOp: (field, _operator, value) => ({
+        field,
         operator: 'in',
-        value: val,
+        value,
       }),
     },
   }
@@ -442,7 +442,13 @@ Output (`RuleGroupType`):
 }
 ```
 
+If a `!` outside of the expression passed to the handler negates it, as in `!(x.isValid())`, or `!x.matches("y")` when [regular expressions](#regular-expressions) aren't enabled, the result is wrapped in a group with `not: true`. A `!` within the expression passed to the handler is left for the handler to process.
+
 To assist with processing the AST fragments, all types, type guard functions, and other utilities used internally by `parseCEL` are exported.
+
+### Subqueries
+
+`all` and `exists` are imported as rules with a [match mode](../components/querybuilder#getmatchmodes). Only the outer field is checked against `fields`, since field names within the subquery are relative to it. Rules which refer to the variable of an outer `all` or `exists`, or access the current variable with brackets, are ignored. Also for the same reason, `matches` within a subquery is only imported if [`parseRegex`](#regular-expressions) is `true`; otherwise it's passed to `customExpressionHandler`.
 
 ### Expressions
 
@@ -685,9 +691,23 @@ Output:
 }
 ```
 
+### Ranges
+
+Some parsers combine a pair of bounds (like MongoDB's `$gte` and `$lte`) or a native range (like SQL's `BETWEEN`) into a "between" or "notBetween" rule. This only happens when both bounds are non-`null`, non-empty, of the same type, and in ascending order. Numeric strings must be in order both as text and as numbers, so `'9'` and `'10'` aren't combined. Otherwise, the bounds are imported as two separate rules, since `formatQuery` could change the meaning of the range. (Gremlin's `between` excludes its upper bound, so it's split into `>=` and `<` rules.) (Ranges with field name, parameter, or expression bounds are not checked.)
+
+```ts
+parseSQL(`SELECT * FROM t WHERE age NOT BETWEEN 5 AND 1`);
+// { combinator: 'or', rules: [
+//   { field: 'age', operator: '<', value: 5 },
+//   { field: 'age', operator: '>', value: 1 },
+// ] }
+```
+
+`parseMongoDB` never keeps half of a `$gte`/`$lte` range: if either operator is disallowed for the field and the range can't be imported as "between", both bounds are ignored (unless a [custom operator](#custom-operators) handles either one). Likewise, other parsers ignore both bounds of a native range (SQL and SpEL `between`, Gremlin `between` and `outside`, and three-argument JsonLogic `<` and `<=`) if it has to be split and either operator is disallowed. Bounds written as separate conditions, like `age >= 5 AND age <= 1`, are validated individually.
+
 ### Empty groups
 
-`formatQuery` replaces empty groups with a condition that matches everything, like `(1 = 1)` or `1 == 1`. `parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, `parseSPARQL`, and `parseCypher`/`parseGQL` import a comparison of the number 1 with itself as an empty group, and `parseMongoDB` does the same for conditions like `{ $expr: true }` within `$or`, `$not`, and `$nor`. Negated match-all conditions are imported as a negated group _containing_ an empty group, since `formatQuery` ignores `not` on an empty group itself.
+`formatQuery` replaces empty groups with a condition that matches everything, like `(1 = 1)` or `1 == 1`. `parseSQL`, `parseCEL`, `parseSpEL`, `parseJSONata`, `parseSPARQL`, and `parseCypher`/`parseGQL` import a comparison of the number 1 with itself as an empty group, and `parseMongoDB` does the same for conditions like `{ $expr: true }` within `$or`, `$not`, and `$nor`. Negated match-all conditions are imported as a negated group _containing_ an empty group.
 
 ```ts
 parseSQL('a = 1 or 1 = 1');

@@ -226,7 +226,7 @@ describe('quote/escape-aware parsing (#1135)', () => {
 
   it('round-trips values w/ special chars', () => {
     for (const operator of ['in', 'notIn', 'between']) {
-      const value = operator === 'between' ? tricky.slice(0, 2) : tricky;
+      const value = operator === 'between' ? ['a)', 'a,b'] : tricky;
       const query = { combinator: 'and', rules: [{ field: 's', operator, value }] };
       expect(parseGremlin(formatQuery(query, 'gremlin'))).toEqual(query);
     }
@@ -315,6 +315,20 @@ describe('compound steps', () => {
       "not(__.and(__.has('a', 1), __.out('knows')))",
     ]) {
       expect(parseGremlin(`.has('c', 3).${step}`)).toEqual({ combinator: 'and', rules: [c] });
+    }
+  });
+
+  it('imports negated empty groups (#1256)', () => {
+    const none = { combinator: 'and', not: true, rules: [] };
+    const fields = [{ name: 'a', label: 'a' }];
+    for (const query of [
+      none,
+      { combinator: 'or', rules: [a, none] },
+      { combinator: 'and', rules: [a, none] },
+    ]) {
+      const gremlin = formatQuery(query, { format: 'gremlin', parseNumbers: true });
+      expect(parseGremlin(gremlin)).toEqual(query);
+      expect(parseGremlin(gremlin, { fields })).toEqual(query);
     }
   });
 

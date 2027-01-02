@@ -88,9 +88,8 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
   } else if (matchEval) {
     const { mode, threshold } = matchEval;
     const condition = processSubquery(rule, options);
-    // Every subquery rule was omitted (or there are none). A `false` condition would make `none`
-    // match everything.
-    if (!condition) return false;
+    // Every subquery rule was omitted (or there are none)
+    if (condition === undefined) return false;
 
     switch (mode) {
       case 'all':
@@ -127,12 +126,16 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
   }
 
   const operatorLC = lc(operator);
-  // Operand of string operators. Numbers are kept since "contains" also checks array membership.
-  const stringOperand = () => {
-    if (!Array.isArray(value)) return fieldOrNumberRenderer(value);
-    const joined = toStringOperand(value);
+  // Operand of string operators. Parsing would change what they match, except "contains" also
+  // checks array membership, so canonical numeric strings are parsed there.
+  const stringOperand = (parseCanonical?: boolean) => {
+    const operand = Array.isArray(value) ? toStringOperand(value) : value;
+    if (valueIsField) return fieldOrNumberRenderer(operand);
     // Don't parse joined items as one number, e.g. `['1', '234']` as `1,234`
-    return value.length > 1 && !valueIsField ? joined : fieldOrNumberRenderer(joined);
+    if (!parseCanonical || (Array.isArray(value) && value.length > 1)) return operand;
+    const parsed = fieldOrNumberRenderer(operand);
+    // Unchanged objects may not be stringifiable
+    return parsed === operand || String(parsed) === String(operand) ? parsed : operand;
   };
 
   if (operatorLC === 'matches' || operatorLC === 'doesnotmatch') {
@@ -218,7 +221,7 @@ export const defaultRuleProcessorJsonLogic: RuleProcessor = (rule, options = {})
     case 'contains':
     case 'doesnotcontain': {
       const jsonRule: RQBJsonLogic = {
-        in: [stringOperand(), fieldObject],
+        in: [stringOperand(true), fieldObject],
       };
       return negateIfNotOp(operatorLC, jsonRule);
     }

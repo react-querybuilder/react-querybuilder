@@ -537,7 +537,7 @@ Generate objects for JsonLogic `apply` function (see https://jsonlogic.com/):
 formatQuery(query, 'jsonlogic');
 ```
 
-For the "contains", "beginsWith", and "endsWith" operators and their negations, arrays containing only strings, numbers, booleans, and `bigint`s are joined with commas. Arrays containing `null`, `undefined`, objects, or arrays are not joined, except with `valueSource: "field"`, where the value is always converted to a string. With `parseNumbers`, a single-element array is parsed like its element would be as a string (e.g. `['12']` is exported as `12`).
+For the "contains", "beginsWith", and "endsWith" operators and their negations, arrays containing only strings, numbers, booleans, and `bigint`s are joined with commas. Arrays containing `null`, `undefined`, objects, or arrays are not joined, except with `valueSource: "field"`, where the value is always converted to a string. With `parseNumbers`, "beginsWith" and "endsWith" strings (and their negations) are never parsed. "contains" and "doesNotContain" strings, which also test array membership, are parsed only if the number prints the same as the string: `'12'` and `['12']` are exported as `12`, while `'007'` stays a string. The "natural_language" format applies the same rules to string values (but always quotes arrays).
 
 Output (JSON object):
 
@@ -621,7 +621,7 @@ Common behavior:
 - Object formats return `{}` when no rules can be expressed (or the query is invalid); omit the filter param in that case. "milvus" returns `""`.
 - "pinecone" and "chroma" have no group-level negation, so `not` groups are rewritten with De Morgan's laws (e.g. `NOT (a = 1 AND b > 2)` → `a != 1 OR b <= 2`). Records missing a field may match differently than with a true `NOT`.
 - Field names aren't escaped. Object formats emit them as plain keys/values (inert data), and "milvus" emits them verbatim. Whitelist field names either way.
-- `bigint` values are converted to `number` (precision loss beyond `Number.MAX_SAFE_INTEGER`), except in "milvus" which emits them as-is.
+- "milvus" emits large integers exactly. The object formats convert `bigint` values to `number`s (precision loss beyond `Number.MAX_SAFE_INTEGER`) unless [`bigIntOnOverflow`](#large-integers) is `true`.
 - Fields with `valueEditorType` `"checkbox"`/`"switch"` emit boolean values.
 - Dates: "qdrant" and "weaviate" emit RFC 3339 strings for `date`/`datetime-local` fields. This requires field metadata via the `fields` option (e.g. `formatQuery(query, { format: "qdrant", fields: [{ name: "createdAt", label: "Created", inputType: "date" }] })`); without it, Qdrant skips non-numeric range rules and Weaviate emits `valueText` instead of `valueDate`. "pinecone", "chroma", and "milvus" have no date type; store dates as epoch milliseconds and use the `datetimeRuleProcessor<Format>` processors from [`@react-querybuilder/datetime`](../datetime), which convert date values (including relative dates) to epoch ms.
 
@@ -702,7 +702,7 @@ Rules Qdrant can't express are skipped. Inspect `formatCapabilities.qdrant` at r
 Notes:
 
 - Field names are emitted verbatim as `key` (Qdrant supports `a.b` and `a[].b` paths). No escaping is applied, so whitelist field names.
-- `bigint` values are converted to `number` (precision loss beyond `Number.MAX_SAFE_INTEGER`).
+- `bigint` values are converted to `number` (precision loss beyond `Number.MAX_SAFE_INTEGER`) unless [`bigIntOnOverflow`](#large-integers) is `true`.
 - Fields with `valueEditorType` `"checkbox"`/`"switch"` emit boolean values.
 
 #### Weaviate
@@ -1223,7 +1223,7 @@ formatQuery(query, { format: 'parameterized', parseNumbers: true, bigIntOnOverfl
 
 The option only affects values that are parsed as numbers (see above; "between"/"notBetween" values are parsed by default in some formats). E notation (like "1e20") and strings too large for a `number` (which become `±Infinity`) are unaffected. Text formats like "sql" don't round integers either way. In `@react-querybuilder/expr` expressions, "sql" and "sequelize" don't either, but the other text formats (like "cel", "spel", and "cypher") require the option.
 
-The "jsonlogic" expression rule processor doesn't apply the option to strings in function arguments, which remain (rounded) `number`s, since JsonLogic arithmetic throws on a mix of `bigint`s and `number`s. Actual `bigint` values are passed through. "mongodb_query" still converts integers too large for 64 bits to `number`s. Vector database formats like "qdrant" and "milvus" are unaffected.
+The "jsonlogic" expression rule processor doesn't apply the option to strings in function arguments, which remain (rounded) `number`s, since JsonLogic arithmetic throws on a mix of `bigint`s and `number`s. Actual `bigint` values are passed through. "mongodb_query" still converts integers too large for 64 bits to `number`s. Vector database formats like "qdrant" also generate `bigint`s for integers outside the safe range, except "milvus", which writes them exactly with or without the option.
 
 `JSON.stringify` throws an error on objects containing `bigint`s, so use `stringifyWithBigInts` if necessary. The "json" and "json_without_ids" formats write them as `{"$bigint":"9007199254740993"}`.
 
@@ -1269,7 +1269,7 @@ This can create conditions that always evaluate to false. SQL's `X BETWEEN Y AND
 | `json`, `json_without_ids`             | `null` (JSON has no representation)                                     |
 | `mongodb`, `elasticsearch`, vector DBs | Rule is skipped. (`mongodb_query` passes the JavaScript value through.) |
 
-The [`diagnostics` format](#diagnostics) reports these values with a `NON_FINITE_VALUE` warning. Vector database formats always parse the operands of `<`, `<=`, `>`, `>=`, `between`, and `notBetween` as numbers, so when `diagnosticsTargetFormat` is one of those formats, strings that overflow are reported for these operators even if `parseNumbers` is not set. The same applies to all comparison and list operators on numeric fields when the target is "weaviate". For `between` and `notBetween` only, it also applies to "mongodb", and to "elasticsearch" unless `parseNumbers` is `false`. Overflowing `bigint` values are reported when the target is "mongodb" or a vector database format other than "milvus", and objects containing non-finite numbers are reported when the target is "mongodb" or "elasticsearch". Operands of string-matching operators like `contains` and `beginsWith` are never parsed by any of these formats, so strings that overflow are not reported.
+The [`diagnostics` format](#diagnostics) reports these values with a `NON_FINITE_VALUE` warning. Vector database formats always parse the operands of `<`, `<=`, `>`, `>=`, `between`, and `notBetween` as numbers, so when `diagnosticsTargetFormat` is one of those formats, strings that overflow are reported for these operators even if `parseNumbers` is not set. The same applies to all comparison and list operators on numeric fields when the target is "weaviate". For `between` and `notBetween` only, it also applies to "mongodb", and to "elasticsearch" unless `parseNumbers` is `false`. Overflowing `bigint` values are reported when the target is "mongodb" or a vector database format other than "milvus" (without `bigIntOnOverflow`), and objects containing non-finite numbers are reported when the target is "mongodb" or "elasticsearch". Operands of string-matching operators like `contains` and `beginsWith` are never parsed by any of these formats, so strings that overflow are not reported.
 
 :::caution
 
@@ -1807,6 +1807,26 @@ formatQuery(query, { format: 'sql', preset: 'mssql' });
 | `'prisma_orm'`          | `fns.and()`                   |
 | `'sequelize'`           | `{}`                          |
 | `'tanstack_db'`         | `eq(1, 1)`                    |
+
+Groups that have no rules, and aren't negated, use the fallback expression (formats with an empty or `undefined` fallback, "jsonlogic", "elasticsearch", "sequelize", and "prisma_orm" omit them if they're nested). Two related cases don't:
+
+- Nested groups in which every rule is ignored (because it's invalid or muted, for example) are omitted, as are rules with a match mode if nothing is left of the subquery. If nothing is left of the entire query, the fallback expression is used.
+- Groups that have no rules and are negated (`not: true`) match nothing, so they're exported as an expression that is always false, like `NOT (1 = 1)` in the "sql" format. This doesn't apply to the vector database formats, which omit them.
+
+```ts
+const rule = { field: 'firstName', operator: '=', value: 'Steve' };
+const invalid = { field: 'lastName', operator: 'in', value: [] };
+
+formatQuery({ combinator: 'or', rules: [rule, { combinator: 'and', rules: [] }] }, 'sql');
+// "(firstName = 'Steve' or (1 = 1))"
+formatQuery({ combinator: 'or', rules: [rule, { combinator: 'and', rules: [invalid] }] }, 'sql');
+// "(firstName = 'Steve')"
+formatQuery(
+  { combinator: 'or', rules: [rule, { combinator: 'and', not: true, rules: [] }] },
+  'sql'
+);
+// "(firstName = 'Steve' or NOT (1 = 1))"
+```
 
 ### Value sources
 

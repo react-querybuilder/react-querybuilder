@@ -290,7 +290,7 @@ it('honors top-level combinator and not', () => {
   expect(formatQuery({ combinator: 'or', rules: [] }, 'gremlin')).toBe('');
 });
 
-it('drops invalid IC rules w/ their preceding combinator before grouping', () => {
+it('drops invalid IC rules before grouping', () => {
   const a = { field: 'a', operator: '=', value: 'x' };
   const b = { field: 'b', operator: '=', value: 'y' };
   const c = { field: 'c', operator: '=', value: 'z' };
@@ -301,11 +301,11 @@ it('drops invalid IC rules w/ their preceding combinator before grouping', () =>
     { name: 'c', label: 'c' },
   ];
   expect(formatQuery({ rules }, { format: 'gremlin', fields })).toBe(
-    `.and(__.has('a', 'x'), __.has('c', 'z'))`
+    `.or(__.has('a', 'x'), __.has('c', 'z'))`
   );
   expect(
     formatQuery({ rules: [{ rules: [b] }, 'or', ...rules] }, { format: 'gremlin', fields })
-  ).toBe(`.and(__.has('a', 'x'), __.has('c', 'z'))`);
+  ).toBe(`.or(__.has('a', 'x'), __.has('c', 'z'))`);
   expect(formatQuery({ rules: [a, 'OR', b, 'and', c] }, 'gremlin')).toBe(
     `.or(__.has('a', 'x'), __.and(__.has('b', 'y'), __.has('c', 'z')))`
   );

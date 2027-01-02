@@ -14,10 +14,13 @@ import type {
 import type { ParserCommonOptions } from '../../types/import';
 import type { Except } from '../../types/typeUtils';
 import { joinWith } from '../arrayUtils';
+import { convertToIC } from '../convertQuery';
 import { isRuleGroup } from '../isRuleGroup';
 import {
   combineConstants,
   createOmissionTracker,
+  isMergeableRange,
+  splitRange,
   emptyGroup,
   evalNumberComparison,
   fieldIsValidUtil,
@@ -306,14 +309,16 @@ function parseSpEL(spel: string, options: ParseSpELOptions = {}): DefaultRuleGro
         values = [left.identifier, right.identifier];
         valueSource = 'field';
       }
+      if (field && !valueSource && !isMergeableRange(values[0], values[1])) {
+        const group = splitRange('between', field, values, op => fieldIsValid(field, op));
+        return group && ic ? convertToIC(group) : group;
+      }
       // v8 ignore else
       if (
         field &&
         values.every(v => fieldIsValid(field, 'between', valueSource === 'field' ? v : undefined))
       ) {
-        const valueArray =
-          values[0] < values[1] || valueSource === 'field' ? values : [values[1], values[0]];
-        const value = listsAsArrays ? valueArray : joinWith(valueArray, ',');
+        const value = listsAsArrays ? values : joinWith(values, ',');
         return valueSource
           ? { field, operator: 'between', value, valueSource }
           : { field, operator: 'between', value };

@@ -333,7 +333,7 @@ it('renders with composition', () => {
   expect(
     screen
       .getAllByRole('button')
-      .map(b => [...b.classList]) // oxlint-disable-line no-map-spread
+      .map(b => [...b.classList])
       .some(el => el.some(c => c.startsWith('ant-')))
   ).toBe(true);
 });

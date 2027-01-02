@@ -227,10 +227,11 @@ export const defaultRuleGroupProcessorDiagnostics: RuleGroupProcessor<Diagnostic
   };
 
   // Actual `NaN`/`±Infinity` are reported for any target if the operator uses the value.
-  // "mongodb" and vector formats except Milvus convert `bigint` operands w/ `Number()`, which can
-  // overflow. "mongodb" and "elasticsearch" skip objects/arrays containing non-finite numbers.
+  // "mongodb" and vector formats except Milvus (w/o `bigIntOnOverflow`) convert `bigint` operands
+  // w/ `Number()`, which can overflow. "mongodb" and "elasticsearch" skip objects/arrays containing non-finite numbers.
   // Neither conversion nor object checks apply to string-match operands.
-  const convertsBigInt = target === 'mongodb' || (!!targetCaps && target !== 'milvus');
+  const convertsBigInt =
+    target === 'mongodb' || (!!targetCaps && target !== 'milvus' && !options.bigIntOnOverflow);
   const checksObjects = target === 'mongodb' || target === 'elasticsearch';
   const hasNonFiniteOperand: NonFiniteChecker = (rule, fieldDef) => {
     const parseNumbers = getParseNumbers(rule, fieldDef);

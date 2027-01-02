@@ -10,6 +10,7 @@ import { defaultFunctionMeta } from '../functions/meta';
 import { defaultPainlessSerializers } from '../functions/painless';
 import { getRuleExpressions } from '../registry';
 import type { SQLSerializerRegistry } from '../types';
+import { getStringLiteral } from '../utils/leafValue';
 import type { InfixDialect } from '../utils/serializeInfix';
 import { quoteLeaf, serializeInfix } from '../utils/serializeInfix';
 import { validateExpression } from '../utils/validateExpression';
@@ -101,11 +102,14 @@ export const getExpressionRuleProcessorElasticSearch =
       return wrapScript(operator === 'notbetween' ? `!(${script})` : script);
     }
 
-    const rhs = expr.rhs
-      ? ser(expr.rhs)
-      : rule.valueSource === 'field'
-        ? dialect.renderField(`${rule.value}`, opts)
-        : dialect.renderLeaf({ kind: 'value', value: rule.value }, opts);
+    const literal = stringMatch && getStringLiteral(expr.rhs, rule);
+    const rhs = literal
+      ? dialect.renderLeaf(literal, { ...opts, parseNumbers: false })
+      : expr.rhs
+        ? ser(expr.rhs)
+        : rule.valueSource === 'field'
+          ? dialect.renderField(`${rule.value}`, opts)
+          : dialect.renderLeaf({ kind: 'value', value: rule.value }, opts);
     if (stringMatch) {
       const script = `${lhs}.${stringMatch.method}(${rhs})`;
       return wrapScript(stringMatch.negate ? `!(${script})` : script);

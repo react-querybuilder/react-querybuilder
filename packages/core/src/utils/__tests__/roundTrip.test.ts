@@ -344,7 +344,6 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
   ],
   cel: [
     stringifiedNonStrings,
-    skippedLists,
     skippedRanges,
     sortedBounds,
     numericBounds,

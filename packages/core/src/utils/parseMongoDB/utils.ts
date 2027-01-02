@@ -1,5 +1,6 @@
 import type { DefaultOperatorName } from '../../types';
 import { isPojo } from '../misc';
+import { objectKeys } from '../objectUtils';
 import type { MongoDbSupportedOperators } from './types';
 
 export const getRegExStr = (re: string | RegExp): string =>
@@ -94,3 +95,28 @@ export const mongoDbFieldPair = (operands: unknown): [string, string] | null =>
   Array.isArray(operands) && operands.length === 2 && operands.every(isMongoDbFieldPath)
     ? [operands[0].slice(1), operands[1].slice(1)]
     : null;
+
+/** Field comparisons of a two-clause `$and`/`$or`, w/ or w/o `$expr` */
+export const mergeExprClauses = (clauses: Record<string, unknown>[]): Record<string, unknown> => ({
+  ...(clauses[0].$expr ?? clauses[0]),
+  ...(clauses[1].$expr ?? clauses[1]),
+});
+
+export const isSingleKeyPair = (clauses: Record<string, unknown>[]): boolean =>
+  clauses.length === 2 && clauses.every(c => objectKeys(c).length === 1);
+
+/** Reads a `$gte`/`$lte` comparison of a field in `$expr` form */
+export function getComparisonBound(
+  op: string,
+  operands: unknown
+): { field: string; op: '$gte' | '$lte'; other: unknown } | null {
+  if ((op !== '$gte' && op !== '$lte') || !Array.isArray(operands) || operands.length !== 2) {
+    return null;
+  }
+  // Expression on the left
+  const flip = isPojo(operands[0]);
+  const [ref, other] = flip ? [operands[1], operands[0]] : operands;
+  if (!isMongoDbFieldPath(ref)) return null;
+  const boundOp: '$gte' | '$lte' = flip ? (op === '$gte' ? '$lte' : '$gte') : op;
+  return { field: ref.slice(1), op: boundOp, other };
+}

@@ -97,6 +97,7 @@
         "jsx-no-new-array-as-prop": "off",
         "jsx-no-new-function-as-prop": "off",
         "jsx-no-new-object-as-prop": "off",
+        "oxc/no-map-spread": "off",
         // "react/*": "off",
         "react/globals": "off",
         "react/hooks": "off",

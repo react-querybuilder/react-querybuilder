@@ -2,7 +2,7 @@ import type { DefaultCombinatorName, RuleGroupProcessor, RuleGroupTypeAny } from
 import { isRuleGroup, isRuleGroupType } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { getOption } from '../optGroupUtils';
-import { normalizeCombinator, trackOmissions } from './internalUtils';
+import { isEmptyGroup, mergeCombinators, normalizeCombinator } from './internalUtils';
 import { celCombinatorMap } from './utils';
 
 /**
@@ -25,8 +25,6 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
     validationMap,
   } = options;
 
-  const omissions = trackOmissions(ruleGroup, options.subqueryDepth);
-
   const processRuleGroup = (rg: RuleGroupTypeAny, outermost?: boolean): string => {
     if (
       !isRuleOrGroupValid(
@@ -36,7 +34,7 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
         ]
       )
     ) {
-      return outermost ? fallbackExpression : '';
+      return outermost && !options.subqueryDepth ? fallbackExpression : '';
     }
 
     const processedRules = [];
@@ -46,7 +44,10 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
     for (const rule of rg.rules) {
       // Independent combinators
       if (typeof rule === 'string') {
-        precedingCombinator = celCombinatorMap[normalizeCombinator(rule) as DefaultCombinatorName];
+        precedingCombinator = mergeCombinators(
+          precedingCombinator,
+          celCombinatorMap[normalizeCombinator(rule) as DefaultCombinatorName]
+        );
         continue;
       }
 
@@ -56,8 +57,8 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
         if (processedGroup) {
           if (!firstRule && precedingCombinator) {
             processedRules.push(precedingCombinator);
-            precedingCombinator = '';
           }
+          precedingCombinator = '';
           firstRule = false;
           processedRules.push(processedGroup);
         }
@@ -85,19 +86,15 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
         fieldData,
       });
 
-      omissions.rule(rule, processedRule);
-
       if (processedRule) {
         if (!firstRule && precedingCombinator) {
           processedRules.push(precedingCombinator);
-          precedingCombinator = '';
         }
+        precedingCombinator = '';
         firstRule = false;
         processedRules.push(processedRule);
       }
     }
-
-    if (processedRules.length === 0 && omissions.group(rg)) return '';
 
     const expression = processedRules.join(
       isRuleGroupType(rg)
@@ -105,9 +102,15 @@ export const defaultRuleGroupProcessorSPARQL: RuleGroupProcessor<string> = (rule
         : ' '
     );
 
+    if (!expression) {
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== ruleGroup || options.subqueryDepth)) return '';
+      return rg.not && isEmptyGroup(rg) ? '!(1 = 1)' : fallbackExpression;
+    }
+
     const [prefix, suffix] = rg.not || !outermost ? [`${rg.not ? '!' : ''}(`, ')'] : ['', ''];
 
-    return expression ? `${prefix}${expression}${suffix}` : fallbackExpression;
+    return `${prefix}${expression}${suffix}`;
   };
 
   return processRuleGroup(ruleGroup, true);

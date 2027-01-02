@@ -17,6 +17,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import {
   combineConstants,
   createOmissionTracker,
+  isMergeableRange,
   emptyGroup,
   evalNumberComparison,
   fieldIsValidUtil,
@@ -119,6 +120,27 @@ export interface ParseJSONataOptions extends ParserCommonOptions {
     ctx: ParseJSONataExpressionContext
   ) => ExpressionNode | null;
 }
+
+/** Combines two comparisons of a field into a "between"/"notBetween" rule, if equivalent */
+const mergeRange = (combinator: string, a: unknown, b: unknown): DefaultRuleType | null => {
+  const [first, second] = [a, b] as (DefaultRuleType | DefaultRuleGroupType)[];
+  if (isRuleGroup(first) || isRuleGroup(second) || first.field !== second.field) return null;
+  // Merging would lose the left-hand expressions
+  if (first.lhs || second.lhs) return null;
+  const valueSource = first.valueSource ?? 'value';
+  if (valueSource !== (second.valueSource ?? 'value')) return null;
+  const [lowerOp, upperOp] = combinator === 'and' ? ['>=', '<='] : ['<', '>'];
+  const lower = [first, second].find(r => r.operator === lowerOp);
+  const upper = [first, second].find(r => r.operator === upperOp);
+  if (!lower || !upper) return null;
+  if (valueSource === 'value' && !isMergeableRange(lower.value, upper.value)) return null;
+  return {
+    field: first.field,
+    operator: combinator === 'and' ? 'between' : 'notBetween',
+    value: [lower.value, upper.value],
+    ...(first.valueSource ? { valueSource: first.valueSource } : null),
+  };
+};
 
 /**
  * Converts a JSONata string expression into a query suitable for the
@@ -226,31 +248,9 @@ function parseJSONata(
         }
 
         // Reduce this group to a single between/notBetween rule if possible
-        if (
-          ((rs: unknown[]): rs is [DefaultRuleType, DefaultCombinatorName, DefaultRuleType] =>
-            rs.length === 3 &&
-            (rs[1] === 'and' || rs[1] === 'or') &&
-            !isRuleGroup(rs[0]) &&
-            !isRuleGroup(rs[2]))(rules) &&
-          rules[0].field === rules[2].field &&
-          (rules[0].valueSource ?? 'value') === (rules[2].valueSource ?? 'value') &&
-          ((rules[1] === 'and' &&
-            ((rules[0].operator === '>=' && rules[2].operator === '<=') ||
-              (rules[0].operator === '<=' && rules[2].operator === '>='))) ||
-            (rules[1] === 'or' &&
-              ((rules[0].operator === '>' && rules[2].operator === '<') ||
-                (rules[0].operator === '<' && rules[2].operator === '>'))))
-        ) {
-          return {
-            field: rules[0].field,
-            operator: rules[1] === 'and' ? 'between' : 'notBetween',
-            value:
-              (rules[1] === 'and' && rules[0].operator === '<=') ||
-              (rules[1] === 'or' && rules[0].operator === '>')
-                ? [rules[2].value, rules[0].value]
-                : [rules[0].value, rules[2].value],
-            ...(rules[0].valueSource ? { valueSource: rules[0].valueSource } : null),
-          };
+        if (rules.length === 3 && (rules[1] === 'and' || rules[1] === 'or')) {
+          const range = mergeRange(rules[1], rules[0], rules[2]);
+          if (range) return range;
         }
 
         return {
@@ -283,28 +283,9 @@ function parseJSONata(
       ) as DefaultRuleGroupArray;
 
       // Reduce this group to a single between/notBetween rule if possible
-      if (
-        ((rs: unknown[]): rs is [DefaultRuleType, DefaultRuleType] =>
-          rs.length === 2 && !isRuleGroup(rs[0]) && !isRuleGroup(rs[1]))(rules) &&
-        rules[0].field === rules[1].field &&
-        (rules[0].valueSource ?? 'value') === (rules[1].valueSource ?? 'value') &&
-        ((combinator === 'and' &&
-          ((rules[0].operator === '>=' && rules[1].operator === '<=') ||
-            (rules[0].operator === '<=' && rules[1].operator === '>='))) ||
-          (combinator === 'or' &&
-            ((rules[0].operator === '>' && rules[1].operator === '<') ||
-              (rules[0].operator === '<' && rules[1].operator === '>'))))
-      ) {
-        return {
-          field: rules[0].field,
-          operator: combinator === 'and' ? 'between' : 'notBetween',
-          value:
-            (combinator === 'and' && rules[0].operator === '<=') ||
-            (combinator === 'or' && rules[0].operator === '>')
-              ? [rules[1].value, rules[0].value]
-              : [rules[0].value, rules[1].value],
-          ...(rules[0].valueSource ? { valueSource: rules[0].valueSource } : null),
-        };
+      if (rules.length === 2) {
+        const range = mergeRange(combinator, rules[0], rules[1]);
+        if (range) return range;
       }
 
       if (rules.length > 0) {

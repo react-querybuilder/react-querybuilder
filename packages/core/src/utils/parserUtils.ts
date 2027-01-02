@@ -18,6 +18,7 @@ import {
   toFullOption,
   toFullOptionList,
 } from './optGroupUtils';
+import { parseNumber } from './parseNumber';
 
 /** Flattens/normalizes parser `fields` (array, option groups, or map) to `FullField`s. */
 export const getFieldsArray = (fields?: ParserCommonOptions['fields']): FullField[] => {
@@ -147,12 +148,56 @@ export const isEmptyGroup = (
 
 /**
  * Negates a group. Already-negated groups are wrapped so neither negation is lost, as are empty
- * groups since `formatQuery` ignores `not` on them.
+ * groups, so the match-all condition they were imported from is kept.
  */
 export const negateGroup = <RG extends DefaultRuleGroupTypeAny>(group: RG): RG =>
   (group.not || group.rules.length === 0
     ? { ...('combinator' in group && { combinator: 'and' }), not: true, rules: [group] }
     : { ...group, not: true }) as RG;
+
+const boundType = (v: unknown) => (typeof v === 'bigint' ? 'number' : typeof v);
+
+/**
+ * Whether bounds can be merged into "between"/"notBetween" w/o changing meaning: `formatQuery`
+ * ignores empty bounds, trims comma-separated ones, and may swap numeric ones. Strings must be
+ * non-blank and in order before and after trimming, and numeric ones also as numbers.
+ */
+export const isMergeableRange = (lower: unknown, upper: unknown): boolean => {
+  if ([lower, upper].some(v => v === null || v === undefined || v === '')) return false;
+  if (boundType(lower) !== boundType(upper) || !((lower as string) <= (upper as string)))
+    return false;
+  if (typeof lower !== 'string') return true;
+  const [a, b] = [lower, upper as string].map(s => s.trim());
+  if (!a || !b || a > b) return false;
+  const [from, to] = [a, b].map(s =>
+    parseNumber(s, { parseNumbers: 'strict', bigIntOnOverflow: true })
+  );
+  return typeof from === 'string' || typeof to === 'string' || from <= to;
+};
+
+/**
+ * Imports a native range that fails {@link isMergeableRange} as two comparisons. Returns `null` if
+ * either is invalid, since keeping half of a range could change the query's meaning. Pass "<" as
+ * `betweenUpperOp` if the native "between" excludes its upper bound.
+ */
+export const splitRange = (
+  operator: 'between' | 'notBetween',
+  field: string,
+  [lower, upper]: readonly unknown[],
+  isValid: (operator: DefaultOperatorName) => boolean,
+  betweenUpperOp: '<=' | '<' = '<='
+): DefaultRuleGroupType | null => {
+  const between = operator === 'between';
+  const [lowerOp, upperOp] = between ? (['>=', betweenUpperOp] as const) : (['<', '>'] as const);
+  if (!isValid(lowerOp) || !isValid(upperOp)) return null;
+  return {
+    combinator: between ? 'and' : 'or',
+    rules: [
+      { field, operator: lowerOp, value: lower },
+      { field, operator: upperOp, value: upper },
+    ],
+  };
+};
 
 type RuleOrGroupNoIC = DefaultRuleType | DefaultRuleGroupType;
 

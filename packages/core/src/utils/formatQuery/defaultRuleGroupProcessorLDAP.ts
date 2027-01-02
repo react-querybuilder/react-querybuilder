@@ -4,7 +4,7 @@ import { isRuleGroup } from '../isRuleGroup';
 import { isRuleOrGroupValid } from '../isRuleOrGroupValid';
 import { lc } from '../misc';
 import { getOption } from '../optGroupUtils';
-import { trackOmissions } from './internalUtils';
+import { isEmptyGroup } from './internalUtils';
 
 /**
  * Rule group processor used by {@link formatQuery} for "ldap" format.
@@ -25,7 +25,6 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
   } = options;
 
   const query = convertFromIC(ruleGroup);
-  const omissions = trackOmissions(query, options.subqueryDepth);
 
   const processRuleGroup = (rg: RuleGroupType, outermost?: boolean) => {
     if (
@@ -36,7 +35,7 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
         ]
       )
     ) {
-      return outermost ? fallbackExpression : '';
+      return outermost && !options.subqueryDepth ? fallbackExpression : '';
     }
 
     const rules: string[] = rg.rules
@@ -55,20 +54,22 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
           return '';
         }
         const fieldData = getOption(fields, rule.field);
-        const result = ruleProcessor(rule, {
+        return ruleProcessor(rule, {
           ...options,
           parseNumbers: getParseNumberBoolean(fieldData?.inputType),
           escapeQuotes: (rule.valueSource ?? 'value') === 'value',
           fieldData,
         });
-        omissions.rule(rule, result);
-        return result;
       })
       .filter(Boolean);
 
     const expression = rules.join('');
 
-    if (!expression && omissions.group(rg)) return '';
+    if (!expression) {
+      // A fallback for an emptied group would widen the query, so omit it instead
+      if (!isEmptyGroup(rg) && (rg !== query || options.subqueryDepth)) return '';
+      return rg.not && isEmptyGroup(rg) ? '(!(objectClass=*))' : fallbackExpression;
+    }
 
     const [notPrefix, notSuffix] = rg.not ? ['(!', ')'] : ['', ''];
     const [prefix, suffix] =
@@ -76,7 +77,7 @@ export const defaultRuleGroupProcessorLDAP: RuleGroupProcessor<string> = (ruleGr
         ? [`${notPrefix}(${lc(rg.combinator) === 'or' ? '|' : '&'}`, `)${notSuffix}`]
         : [notPrefix, notSuffix];
 
-    return expression ? `${prefix}${expression}${suffix}` : fallbackExpression;
+    return `${prefix}${expression}${suffix}`;
   };
 
   return processRuleGroup(query, true);
