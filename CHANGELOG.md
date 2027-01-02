@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- [#1258] `parseSQL` drops `IN`/`NOT IN` conditions with lists that mix literals and field names, or contain anything else (function calls, arithmetic, unresolved parameters), instead of silently removing list items. `NOT IN` lists containing `NULL` are also dropped, as are negated or "xor" conditions with `NULL` in an `IN` list.
+- [#1259] `parseSQL` imports hexadecimal literals as numbers instead of strings.
+- [#1272] `parseSQL` no longer drops the negation of `NOT LIKE` between two fields.
+- [#1274] `parseJSONata` no longer ignores path predicates, grouping, variable bindings, `[]`, or extra function arguments. Conditions containing them are now ignored, also by `expressionParserJSONata`.
+- [#1293] `parseJSONata` imports field-to-field "beginsWith", "endsWith", and their negations, as exported by `formatQuery`.
+- [#1310] `parseSQL` is no longer slow with very long number literals.
 - [#1260] `parseCEL` no longer validates fields within subqueries against the top-level `fields`. `matches` within a subquery is only imported if `parseRegex` is `true`. Negated method calls on the alias's properties, like `!i.name.contains("x")`, are no longer imported with a leading `.` in the field name. Aliases are also removed within lists, maps, conditionals, and function and method arguments. Subquery rules referring to an outer alias, or using bracket notation on the current alias, are ignored.
 - [#1261] `parseCEL` imports identifier keys of maps used with `in` as fields (`valueSource: 'field'`), subject to validation, instead of as literal strings. Maps with both literal and identifier keys are ignored.
 - [#1273] `parseCEL` no longer drops the negation of expressions handled by `customExpressionHandler`, including handler results with operators beginning with `doesNot`.
@@ -3002,6 +3008,12 @@ _TL;DR: These are probably not breaking changes._
 [#1261]: https://github.com/react-querybuilder/react-querybuilder/issues/1261
 [#1273]: https://github.com/react-querybuilder/react-querybuilder/issues/1273
 [#1275]: https://github.com/react-querybuilder/react-querybuilder/issues/1275
+[#1258]: https://github.com/react-querybuilder/react-querybuilder/issues/1258
+[#1259]: https://github.com/react-querybuilder/react-querybuilder/issues/1259
+[#1272]: https://github.com/react-querybuilder/react-querybuilder/issues/1272
+[#1274]: https://github.com/react-querybuilder/react-querybuilder/issues/1274
+[#1293]: https://github.com/react-querybuilder/react-querybuilder/issues/1293
+[#1310]: https://github.com/react-querybuilder/react-querybuilder/issues/1310
 [#1255]: https://github.com/react-querybuilder/react-querybuilder/issues/1255
 [#1256]: https://github.com/react-querybuilder/react-querybuilder/issues/1256
 [#1257]: https://github.com/react-querybuilder/react-querybuilder/issues/1257

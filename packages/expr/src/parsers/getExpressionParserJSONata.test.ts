@@ -109,6 +109,22 @@ describe('parseJSONata with expressionParserJSONata', () => {
     expect(parseJSONata('x > $abs(unknownField)', opt).rules).toEqual([]);
   });
 
+  it('drops operands with predicates or grouping', () => {
+    for (const operand of [
+      '$abs(a)[0]',
+      '(cost * 2)[0]',
+      '(cost * 2){"k": 1}',
+      '$abs(cost[0])',
+      '$abs($abs(a)[0])',
+      '$min([a, b][0])',
+      'cost * 2[0]',
+      '$abs[0](cost)',
+      '$abs{"k": 1}(cost)',
+    ]) {
+      expect(parseJSONata(`price > ${operand}`, opt).rules).toEqual([]);
+    }
+  });
+
   it('ignores expression operands when getExpression is omitted', () => {
     expect(parseJSONata('price > cost * 2', { fields }).rules).toEqual([]);
   });

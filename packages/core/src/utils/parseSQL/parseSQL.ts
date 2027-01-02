@@ -323,6 +323,15 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
 
   const { members, whole } = createOmissionTracker();
 
+  // `IN (..., NULL)` may be unknown instead of false, which matters under `NOT` and `XOR`
+  let nullSensitive = 0;
+  const withNullSensitivity = <T>(sensitive: boolean, parse: () => T): T => {
+    if (sensitive) nullSensitive++;
+    const result = parse();
+    if (sensitive) nullSensitive--;
+    return result;
+  };
+
   const makeRegexRule = (
     left: SQLWhereObjectAny | undefined,
     right: SQLWhereObjectAny | undefined,
@@ -378,14 +387,16 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
 
   const processMixedList = (list: MixedAndXorOrList): DefaultRuleGroupType | null => {
     const { combinator } = list;
-    const rules = members(
-      combinator,
-      list.expressions,
-      e =>
-        'combinator' in e
-          ? processMixedList(e as MixedAndXorOrList)
-          : (processSQLExpression(e) as DefaultRuleType | DefaultRuleGroupType | null),
-      getConstant
+    const rules = withNullSensitivity(combinator === 'xor', () =>
+      members(
+        combinator,
+        list.expressions,
+        e =>
+          'combinator' in e
+            ? processMixedList(e as MixedAndXorOrList)
+            : (processSQLExpression(e) as DefaultRuleType | DefaultRuleGroupType | null),
+        getConstant
+      )
     ) as DefaultRuleGroupArray;
     return rules.length > 0 ? { combinator, rules } : null;
   };
@@ -399,7 +410,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         const val =
           expr.value.type === 'SimpleExprParentheses' ? expr.value.value.value[0] : expr.value;
         if (val.type === 'FunctionCall') return processRegexpLike(val, true);
-        const rule = whole(() => processSQLExpression(val));
+        const rule = withNullSensitivity(true, () => whole(() => processSQLExpression(val)));
         /* instanbul ignore else */
         if (rule) {
           if (isRuleGroup(rule)) {
@@ -430,12 +441,10 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
       case 'XorExpression': {
         if (ic) {
           const andOrList = generateFlatAndOrList(expr);
-          const rules = andOrList.map(v => {
-            if (typeof v === 'string') {
-              return v;
-            }
-            return processSQLExpression(v);
-          });
+          const rules = withNullSensitivity(
+            andOrList.some(v => typeof v === 'string' && v === 'xor'),
+            () => andOrList.map(v => (typeof v === 'string' ? v : processSQLExpression(v)))
+          );
           // Bail out completely if any rules in the list were invalid
           // so as not to return an incorrect and/or sequence
           if (rules.includes(null)) {
@@ -553,30 +562,27 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         /* v8 ignore else -- @preserve */
         if (isSQLIdentifier(expr.left)) {
           const f = getFieldName(expr.left);
-          const valueArray = expr.right.value
-            .filter(v => isSQLLiteralOrSignedNumberValue(v))
-            .map(v => evalSQLLiteralValue(v, { bigIntOnOverflow, preset }));
           const operator = expr.hasNot ? 'notIn' : 'in';
-          const fieldArray = expr.right.value
-            .filter(v => isSQLIdentifier(v))
-            .map(v => getFieldName(v));
-          if (valueArray.length > 0) {
+          const items: SQLWhereObjectAny[] = expr.right.value;
+          const list = items.filter(v => v.type !== 'Null');
+          // `NULL` never matches w/ `IN`, but means `NOT IN` never matches
+          const hasNull = list.length < items.length;
+          if (list.length === 0 || (hasNull && (expr.hasNot || nullSensitive > 0))) return null;
+          // A partial list could change the query's meaning
+          if (list.every(v => isSQLLiteralOrSignedNumberValue(v))) {
             if (fieldIsValid(f, operator)) {
+              const valueArray = list.map(v =>
+                evalSQLLiteralValue(v, { bigIntOnOverflow, preset })
+              );
               const value = options?.listsAsArrays ? valueArray : joinWith(valueArray, ', ');
               return { field: f, operator, value };
             }
-          } else if (
-            fieldArray.length > 0 &&
-            // A partial list could change the query's meaning
-            fieldArray.every(sf => fieldIsValid(f, operator, sf))
-          ) {
-            const value = options?.listsAsArrays ? fieldArray : joinWith(fieldArray, ', ');
-            return {
-              field: getFieldName(expr.left),
-              operator,
-              value,
-              valueSource: 'field',
-            };
+          } else if (list.every(v => isSQLIdentifier(v))) {
+            const fieldArray = list.map(v => getFieldName(v));
+            if (fieldArray.every(sf => fieldIsValid(f, operator, sf))) {
+              const value = options?.listsAsArrays ? fieldArray : joinWith(fieldArray, ', ');
+              return { field: f, operator, value, valueSource: 'field' };
+            }
           }
         }
 
@@ -722,7 +728,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         } else if (isSQLIdentifier(expr.left) && isSQLIdentifier(expr.right)) {
           const baseFieldName = getFieldName(expr.left);
           const subordinateFieldName = getFieldName(expr.right);
-          const operator: DefaultOperatorName = '=';
+          const operator: DefaultOperatorName = expr.hasNot ? '!=' : '=';
           if (fieldIsValid(baseFieldName, operator, subordinateFieldName)) {
             return {
               field: baseFieldName,

@@ -61,6 +61,8 @@ Beyond standard [configuration](#configuration) options, `parseSQL` accepts thes
 - `getExpression` (`(node, ctx) => ExpressionNode | null`): A handler that converts an arithmetic/function operand subtree into an [expression](../expr) node (`valueSource: 'expression'`, or a `lhs` when on the left of a comparison). Returning `null` drops the rule. Use [`expressionParserSQL`](../expr#import-parsing) from `@react-querybuilder/expr` for the built-in SQL inverse, or `getExpressionParserSQL` to add custom functions/operators.
 - `preset` (`SQLPreset`): The SQL dialect of the input, matching `formatQuery`'s [`preset`](./export#presets) option. Currently only `'mysql'` changes parsing: backslash escape sequences in string literals are unescaped (assumes the default `sql_mode`, not `NO_BACKSLASH_ESCAPES`), and `\` is the default `LIKE` escape character. Use it to parse output of `formatQuery(query, { preset: 'mysql' })`.
 
+`IN` and `NOT IN` lists must contain only literals or only field names, otherwise the condition is [dropped](#unsupported-conditions). `NULL` is ignored in `IN` lists, and `NOT IN` lists containing `NULL` are dropped, as are negated or "xor" conditions with `NULL` in any `IN` list. Hexadecimal literals like `0x1F` are imported as numbers.
+
 `LIKE` patterns with an `ESCAPE` clause (as emitted by `formatQuery`'s `escapeLikeWildcards` option) are unescaped, so escaped `%`/`_` are treated as literal characters. Since no string-match operator can represent an unescaped `%` or `_` anywhere other than a leading/trailing `%`, such patterns are dropped when an `ESCAPE` clause is present. Without an `ESCAPE` clause, they are kept as literal characters in the value (legacy behavior).
 
 ### Usage
@@ -802,7 +804,7 @@ Constants that don't affect the result, like `false`, `1 = 0`, or a group of the
 Some `formatQuery` output can't be read back by the corresponding parser, so an outermost "or" group containing any of these is imported as an empty group:
 
 - [Match modes](../components/querybuilder#getmatchmodes) in the "spel", "jsonata", and "cypher" formats, and "at least", "at most", and "exactly" in "cel", "jsonlogic", "mongodb", and "mongodb_query" ("all" isn't supported in the latter two either).
-- String operators with another field as the value: "contains", "begins with", "ends with", and their negations in "spel", "mongodb", and "mongodb_query", and all of those except "contains" and "does not contain" in "jsonata".
+- String operators with another field as the value: "contains", "begins with", "ends with", and their negations in "spel", "mongodb", and "mongodb_query".
 - "matches" and "does not match" in "cel" and "jsonlogic", unless [regular expressions](#regular-expressions) are enabled.
 - "in" and "not in" with an empty array in "cel".
 

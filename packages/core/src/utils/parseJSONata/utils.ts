@@ -33,8 +33,21 @@ type Any = any;
 export const isJSONataExprNode = (expr: Any): expr is JSONataExprNode => {
   return expr && typeof expr === 'object' && typeof expr.type === 'string';
 };
+/** Node has no predicate (`x[0]`), grouping (`x{...}`), or `x[]` */
+export const isUnmodifiedJSONataNode = (expr: Any): boolean =>
+  !expr.predicate && !expr.group && !expr.keepArray;
+const isJSONataNode = (expr: Any): expr is JSONataExprNode =>
+  isJSONataExprNode(expr) && isUnmodifiedJSONataNode(expr);
 const isJSONataBinaryNode = (expr: Any): expr is JSONataBinaryNode =>
-  isJSONataExprNode(expr) && expr.type === 'binary';
+  isJSONataNode(expr) && expr.type === 'binary';
+const isJSONataFunction = (expr: Any, name: string, arity: number): boolean =>
+  isJSONataNode(expr) &&
+  expr.type === 'function' &&
+  expr.value === '(' &&
+  expr.arguments?.length === arity &&
+  expr.procedure?.type === 'variable' &&
+  expr.procedure.value === name &&
+  isUnmodifiedJSONataNode(expr.procedure);
 
 // Identifiers
 export const isJSONataPath = (expr: Any): expr is JSONataPath =>
@@ -48,8 +61,14 @@ export const isJSONataName = (expr: Any): expr is JSONataName =>
   expr.type === 'name' &&
   typeof expr.value === 'string' &&
   expr.value.length > 0;
+const pathKeys = new Set(['type', 'steps', 'position']);
+const nameKeys = new Set(['type', 'value', 'position']);
+const hasOnlyKeys = (expr: Any, keys: Set<string>) => Object.keys(expr).every(k => keys.has(k));
+// Other keys are predicates, grouping, variable bindings, etc.
 export const isJSONataIdentifier = (expr: Any): expr is JSONataIdentifier =>
-  isJSONataPath(expr) && expr.steps.every(v => isJSONataName(v));
+  isJSONataPath(expr) &&
+  hasOnlyKeys(expr, pathKeys) &&
+  expr.steps.every(v => isJSONataName(v) && hasOnlyKeys(v, nameKeys));
 
 // Groups
 export const isJSONataBlock = (expr: Any): expr is JSONataBlock =>
@@ -61,14 +80,14 @@ export const isJSONataBlock = (expr: Any): expr is JSONataBlock =>
 
 // Values
 export const isJSONataString = (expr: Any): expr is JSONataString =>
-  isJSONataExprNode(expr) && expr.type === 'string' && typeof expr.value === 'string';
+  isJSONataNode(expr) && expr.type === 'string' && typeof expr.value === 'string';
 export const isJSONataNegative = (expr: Any): expr is JSONataNegative =>
   isJSONataExprNode(expr) &&
   expr.type === 'unary' &&
   (expr.value as unknown) === '-' &&
   Object.keys(expr).every(k => ['type', 'value', 'position', 'expression'].includes(k));
 export const isJSONataNumber = (expr: Any): expr is JSONataNumber =>
-  isJSONataExprNode(expr) &&
+  isJSONataNode(expr) &&
   expr.type === 'number' &&
   (typeof expr.value === 'number' || typeof expr.value === 'bigint');
 
@@ -93,11 +112,11 @@ export const restoreJSONataBigInts = (expr: Any, source: string): void => {
   }
 };
 export const isJSONataBoolean = (expr: Any): expr is JSONataBoolean =>
-  isJSONataExprNode(expr) && expr.type === 'value' && typeof expr.value === 'boolean';
+  isJSONataNode(expr) && expr.type === 'value' && typeof expr.value === 'boolean';
 export const isJSONataNull = (expr: Any): expr is JSONataNull =>
-  isJSONataExprNode(expr) && expr.type === 'value' && expr.value === null;
+  isJSONataNode(expr) && expr.type === 'value' && expr.value === null;
 export const isJSONataRegex = (expr: Any): expr is JSONataRegex =>
-  isJSONataExprNode(expr) && expr.type === 'regex' && expr.value instanceof RegExp;
+  isJSONataNode(expr) && expr.type === 'regex' && expr.value instanceof RegExp;
 
 // Combinators
 export const isJSONataAnd = (expr: Any): expr is JSONataAnd =>
@@ -125,39 +144,49 @@ export const isJSONataIn = (expr: Any): expr is JSONataIn =>
   isJSONataList(expr.rhs);
 
 // Functions
-export const isJSONataNot = (expr: Any): expr is JSONataNot =>
-  isJSONataExprNode(expr) &&
-  expr.type === 'function' &&
-  expr.value === '(' &&
-  Array.isArray(expr.arguments) &&
-  isJSONataExprNode(expr.arguments[0]) &&
-  isJSONataExprNode(expr.procedure) &&
-  expr.procedure.value === 'not' &&
-  expr.procedure.type === 'variable';
+export const isJSONataNot = (expr: Any): expr is JSONataNot => isJSONataFunction(expr, 'not', 1);
 export const isJSONataContains = (expr: Any): expr is JSONataContains =>
-  isJSONataExprNode(expr) &&
-  expr.type === 'function' &&
-  expr.value === '(' &&
-  Array.isArray(expr.arguments) &&
-  expr.arguments.length >= 2 &&
-  isJSONataExprNode(expr.arguments[0]) &&
-  isJSONataExprNode(expr.procedure) &&
-  expr.procedure.value === 'contains' &&
-  expr.procedure.type === 'variable';
+  isJSONataFunction(expr, 'contains', 2);
 export const isJSONataToMillis = (expr: Any): expr is JSONataToMillis =>
-  isJSONataExprNode(expr) &&
-  expr.type === 'function' &&
-  expr.value === '(' &&
-  Array.isArray(expr.arguments) &&
-  expr.arguments.length > 0 &&
-  isJSONataString(expr.arguments[0]) &&
-  isJSONataExprNode(expr.procedure) &&
-  expr.procedure.value === 'toMillis' &&
-  expr.procedure.type === 'variable';
+  // 2nd argument is the optional picture string
+  (isJSONataFunction(expr, 'toMillis', 1) || isJSONataFunction(expr, 'toMillis', 2)) &&
+  isJSONataString((expr as JSONataExprNode).arguments![0]);
+
+/** Matches `formatQuery`'s field-to-field `beginsWith`/`endsWith` comparisons */
+export const isJSONataFieldAffix = (
+  lhs: Any,
+  rhs: Any
+): { field: string; operator: 'beginsWith' | 'endsWith'; value: string } | null => {
+  if (!isJSONataIdentifier(rhs)) return null;
+  // Compare steps, not field names: `\`b.c\`` and `b.c` are different paths
+  const isSamePath = (e: Any, path: JSONataIdentifier) =>
+    isJSONataIdentifier(e) &&
+    e.steps.length === path.steps.length &&
+    e.steps.every((step, i) => step.value === path.steps[i].value);
+  const isLengthOf = (e: Any, path: JSONataIdentifier) =>
+    isJSONataFunction(e, 'length', 1) && isSamePath(e.arguments[0], path);
+  const begins = isJSONataFunction(lhs, 'substring', 3);
+  if (!begins && !isJSONataFunction(lhs, 'substring', 2)) return null;
+  const [subject, start, length] = lhs.arguments;
+  if (!isJSONataIdentifier(subject)) return null;
+  const matches = begins
+    ? isJSONataNumber(start) && start.value === 0 && isLengthOf(length, rhs)
+    : isJSONataBinaryNode(start) &&
+      (start.value as string) === '-' &&
+      isLengthOf(start.lhs, subject) &&
+      isLengthOf(start.rhs, rhs);
+  return matches
+    ? {
+        field: getFieldFromPath(subject),
+        operator: begins ? 'beginsWith' : 'endsWith',
+        value: getFieldFromPath(rhs),
+      }
+    : null;
+};
 
 // Miscellaneous
 export const isJSONataList = (expr: Any): expr is JSONataList =>
-  isJSONataExprNode(expr) &&
+  isJSONataNode(expr) &&
   expr.type === 'unary' &&
   expr.value === '[' &&
   Array.isArray(expr.expressions);
@@ -209,7 +238,7 @@ const jsonataArithmeticOperators = new Set(['+', '-', '*', '/', '%']);
  * function.
  */
 export const isJSONataExpressionOperand = (expr: Any): expr is JSONataExprNode => {
-  if (!isJSONataExprNode(expr)) return false;
+  if (!isJSONataNode(expr)) return false;
   // Unwrap parenthesized single-expression blocks (e.g. `(cost * 2)`)
   if (isJSONataBlock(expr) && expr.expressions.length === 1 && isPlainNode(expr))
     return isJSONataExpressionOperand(expr.expressions[0]);
@@ -292,16 +321,15 @@ export const normalizeOperator = (
 };
 
 export const negatedLikeOperators: Record<
-  Extract<DefaultOperatorName, 'beginsWith' | 'contains' | 'endsWith'>,
+  Extract<DefaultOperatorName, '=' | 'beginsWith' | 'contains' | 'endsWith' | 'matches'>,
   DefaultOperatorName
 > = {
+  '=': '!=',
   contains: 'doesNotContain',
   beginsWith: 'doesNotBeginWith',
   endsWith: 'doesNotEndWith',
-} satisfies Record<
-  Extract<DefaultOperatorName, 'beginsWith' | 'contains' | 'endsWith'>,
-  DefaultOperatorName
->;
+  matches: 'doesNotMatch',
+};
 
 export const generateFlatAndOrList = (
   expr: JSONataExprNode

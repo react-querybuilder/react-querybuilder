@@ -46,6 +46,7 @@ import {
   isJSONataComparison,
   isJSONataContains,
   isJSONataExpressionOperand,
+  isJSONataFieldAffix,
   isJSONataIdentifier,
   isJSONataIdentifierList,
   isJSONataIn,
@@ -93,7 +94,7 @@ const getConstant = (expr: JSONataExprNode | JSONataExprNode[]): boolean | undef
       : undefined;
   }
   if (isJSONataNot(expr)) return negateConstant(getConstant(expr.arguments[0]));
-  if (isJSONataBoolean(expr)) return isPlainNode(expr) ? expr.value : undefined;
+  if (isJSONataBoolean(expr)) return expr.value;
   if (!isJSONataComparison(expr)) return undefined;
   const lhs = unwrapNumber(expr.lhs);
   const rhs = unwrapNumber(expr.rhs);
@@ -205,10 +206,14 @@ function parseJSONata(
     expr: JSONataExprNode,
     processOpts: {
       groupOnlyIfNecessary?: boolean;
-      forwardNegation?: boolean;
+      /** Parse a string match as the operand of `$not()` */
+      negate?: boolean;
     } = {}
   ): DefaultRuleType | DefaultRuleGroupTypeAny | null => {
-    const { forwardNegation: _forwardedNegation, groupOnlyIfNecessary: _g } = processOpts;
+    const { negate, groupOnlyIfNecessary: _g } = processOpts;
+    // Validation must use the final operator
+    const maybeNegate = (operator: keyof typeof negatedLikeOperators): DefaultOperatorName =>
+      negate ? negatedLikeOperators[operator] : operator;
     if (isJSONataBlock(expr)) {
       // Only the last of multiple expressions is the result, and modifiers can change it
       if (expr.expressions.length > 1 || !isPlainNode(expr)) return null;
@@ -291,29 +296,15 @@ function parseJSONata(
         return { combinator, rules };
       }
     } else if (isJSONataNot(expr)) {
-      const negatedExpr = whole(() => parseJSONataAST(expr.arguments[0]));
+      const [arg] = expr.arguments;
+      if (
+        isJSONataContains(arg) ||
+        (isJSONataComparison(arg) && arg.value === '=' && isJSONataFieldAffix(arg.lhs, arg.rhs))
+      ) {
+        return parseJSONataAST(arg, { negate: true });
+      }
+      const negatedExpr = whole(() => parseJSONataAST(arg));
       if (negatedExpr) {
-        if (
-          !isRuleGroup(negatedExpr) &&
-          (negatedExpr.operator === 'contains' ||
-            negatedExpr.operator === 'beginsWith' ||
-            negatedExpr.operator === 'endsWith')
-        ) {
-          return {
-            ...negatedExpr,
-            operator: negatedLikeOperators[negatedExpr.operator],
-          };
-        }
-        if (!isRuleGroup(negatedExpr) && negatedExpr.operator === 'matches') {
-          return { ...negatedExpr, operator: 'doesNotMatch' };
-        }
-        if (
-          !isRuleGroup(negatedExpr) &&
-          negatedExpr.operator === '=' &&
-          isJSONataContains(expr.arguments[0])
-        ) {
-          return { ...negatedExpr, operator: '!=' };
-        }
         return ic
           ? ({ rules: [negatedExpr], not: true } as DefaultRuleGroupTypeIC)
           : ({
@@ -340,10 +331,11 @@ function parseJSONata(
             regex = getValidValue(arg2);
           } else if (isJSONataRegex(arg2) && shouldParseRegex(options, field)) {
             const regexFlags = arg2.value.flags.replaceAll('g', '');
-            if (fieldIsValid(field, 'matches')) {
+            const matchOperator = maybeNegate('matches');
+            if (fieldIsValid(field, matchOperator)) {
               return {
                 field,
-                operator: 'matches',
+                operator: matchOperator,
                 value: arg2.value.source.replaceAll(/\\(\\|\/)/g, (m, c) => (c === '/' ? c : m)),
                 ...(regexFlags ? { regexFlags } : {}),
               };
@@ -355,15 +347,16 @@ function parseJSONata(
         }
       }
 
+      const finalOperator = maybeNegate(operator);
       // v8 ignore else
       if (
         valueSource === 'field'
-          ? fieldIsValid(field, 'contains', regex)
-          : regex !== undefined && fieldIsValid(field, operator)
+          ? fieldIsValid(field, finalOperator, regex)
+          : regex !== undefined && fieldIsValid(field, finalOperator)
       ) {
         return {
           field,
-          operator,
+          operator: finalOperator,
           value: regex,
           ...(valueSource ? { valueSource } : {}),
         };
@@ -409,6 +402,16 @@ function parseJSONata(
       let flip = false;
       const lhs = foldJSONataNonFinite(expr.lhs);
       const rhs = foldJSONataNonFinite(expr.rhs);
+
+      // Field-to-field `beginsWith`/`endsWith`
+      const affix = expr.value === '=' ? isJSONataFieldAffix(lhs, rhs) : null;
+      if (affix) {
+        const { field: f, value: v } = affix;
+        const operator = maybeNegate(affix.operator);
+        return fieldIsValid(f, operator, v)
+          ? { field: f, operator, value: v, valueSource: 'field' }
+          : null;
+      }
 
       // Arithmetic/function expression operands (from `@react-querybuilder/expr`)
       if (getExpression) {

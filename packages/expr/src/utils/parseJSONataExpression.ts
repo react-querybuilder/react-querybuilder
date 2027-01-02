@@ -10,6 +10,7 @@ import {
   isJSONataNull,
   isJSONataNumber,
   isJSONataString,
+  isUnmodifiedJSONataNode,
 } from '@react-querybuilder/core/parseJSONata';
 import type { JSONataInverse } from '../functions/jsonata';
 import type { ExpressionNode } from '../types';
@@ -31,6 +32,7 @@ export const parseJSONataExpression =
   (node: JSONataExpressionOperand, ctx: ParseJSONataExpressionContext): ExpressionNode | null => {
     // oxlint-disable-next-line typescript/no-explicit-any
     const build = (n: any): ExpressionNode | null => {
+      if (n && !isUnmodifiedJSONataNode(n)) return null;
       // Unwrap parenthesized single-expression blocks (e.g. `(cost * 2)`)
       if (n?.type === 'block' && Array.isArray(n.expressions) && n.expressions.length === 1) {
         return build(n.expressions[0]);
@@ -50,6 +52,7 @@ export const parseJSONataExpression =
         return { kind: 'func', fn: fn ?? n.value, args: [left, right] };
       }
       if (n?.type === 'function' && n.procedure?.type === 'variable') {
+        if (!isUnmodifiedJSONataNode(n.procedure)) return null;
         const name: string = n.procedure.value;
         const fn = inverse.functions[name];
         const args: ExpressionNode[] = [];
