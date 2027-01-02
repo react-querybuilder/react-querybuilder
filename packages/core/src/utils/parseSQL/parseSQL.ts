@@ -186,6 +186,17 @@ const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefin
   }
 };
 
+// `IN (..., NULL)` may be unknown instead of false, which matters under `NOT` and `XOR`
+const hasNullInList = (node: unknown): boolean => {
+  if (!node || typeof node !== 'object') return false;
+  const { type, right } = node as SQLWhereObjectAny;
+  return (
+    (type === 'InExpressionListPredicate' &&
+      (right.value as SQLWhereObjectAny[]).some(v => v.type === 'Null')) ||
+    Object.values(node).some(v => hasNullInList(v))
+  );
+};
+
 /**
  * Options object for {@link parseSQL}.
  */
@@ -378,6 +389,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
 
   const processMixedList = (list: MixedAndXorOrList): DefaultRuleGroupType | null => {
     const { combinator } = list;
+    if (combinator === 'xor' && hasNullInList(list)) return null;
     const rules = members(
       combinator,
       list.expressions,
@@ -396,6 +408,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
     if (isMatchAll(expr)) return emptyGroup(ic);
     switch (expr.type) {
       case 'NotExpression': {
+        if (hasNullInList(expr)) return null;
         const val =
           expr.value.type === 'SimpleExprParentheses' ? expr.value.value.value[0] : expr.value;
         if (val.type === 'FunctionCall') return processRegexpLike(val, true);
@@ -430,6 +443,8 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
       case 'XorExpression': {
         if (ic) {
           const andOrList = generateFlatAndOrList(expr);
+          if (andOrList.some(v => typeof v === 'string' && v === 'xor') && hasNullInList(expr))
+            return null;
           const rules = andOrList.map(v => {
             if (typeof v === 'string') {
               return v;
@@ -553,30 +568,26 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         /* v8 ignore else -- @preserve */
         if (isSQLIdentifier(expr.left)) {
           const f = getFieldName(expr.left);
-          const valueArray = expr.right.value
-            .filter(v => isSQLLiteralOrSignedNumberValue(v))
-            .map(v => evalSQLLiteralValue(v, { bigIntOnOverflow, preset }));
           const operator = expr.hasNot ? 'notIn' : 'in';
-          const fieldArray = expr.right.value
-            .filter(v => isSQLIdentifier(v))
-            .map(v => getFieldName(v));
-          if (valueArray.length > 0) {
+          const items: SQLWhereObjectAny[] = expr.right.value;
+          const list = items.filter(v => v.type !== 'Null');
+          // `NULL` never matches w/ `IN`, but means `NOT IN` never matches
+          if (list.length === 0 || (expr.hasNot && list.length < items.length)) return null;
+          // A partial list could change the query's meaning
+          if (list.every(v => isSQLLiteralOrSignedNumberValue(v))) {
             if (fieldIsValid(f, operator)) {
+              const valueArray = list.map(v =>
+                evalSQLLiteralValue(v, { bigIntOnOverflow, preset })
+              );
               const value = options?.listsAsArrays ? valueArray : joinWith(valueArray, ', ');
               return { field: f, operator, value };
             }
-          } else if (
-            fieldArray.length > 0 &&
-            // A partial list could change the query's meaning
-            fieldArray.every(sf => fieldIsValid(f, operator, sf))
-          ) {
-            const value = options?.listsAsArrays ? fieldArray : joinWith(fieldArray, ', ');
-            return {
-              field: getFieldName(expr.left),
-              operator,
-              value,
-              valueSource: 'field',
-            };
+          } else if (list.every(v => isSQLIdentifier(v))) {
+            const fieldArray = list.map(v => getFieldName(v));
+            if (fieldArray.every(sf => fieldIsValid(f, operator, sf))) {
+              const value = options?.listsAsArrays ? fieldArray : joinWith(fieldArray, ', ');
+              return { field: f, operator, value, valueSource: 'field' };
+            }
           }
         }
 
@@ -722,7 +733,7 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
         } else if (isSQLIdentifier(expr.left) && isSQLIdentifier(expr.right)) {
           const baseFieldName = getFieldName(expr.left);
           const subordinateFieldName = getFieldName(expr.right);
-          const operator: DefaultOperatorName = '=';
+          const operator: DefaultOperatorName = expr.hasNot ? '!=' : '=';
           if (fieldIsValid(baseFieldName, operator, subordinateFieldName)) {
             return {
               field: baseFieldName,

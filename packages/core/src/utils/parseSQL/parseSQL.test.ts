@@ -184,15 +184,86 @@ is a ''bad'' guy!`,
   });
 
   it('in/notIn', () => {
-    expect(parseSQL(`firstName IN ('Test', 12, true, lastName)`)).toEqual(
+    expect(parseSQL(`firstName IN ('Test', 12, true)`)).toEqual(
       wrapRule({ field: 'firstName', operator: 'in', value: 'Test, 12, true' })
     );
-    expect(parseSQL(`firstName IN ('Te,st', 12, true, lastName)`)).toEqual(
+    expect(parseSQL(`firstName IN ('Te,st', 12, true)`)).toEqual(
       wrapRule({ field: 'firstName', operator: 'in', value: String.raw`Te\,st, 12, true` })
     );
-    expect(parseSQL(`firstName NOT IN ('Test', 12, true, lastName)`)).toEqual(
+    expect(parseSQL(`firstName NOT IN ('Test', 12, true)`)).toEqual(
       wrapRule({ field: 'firstName', operator: 'notIn', value: 'Test, 12, true' })
     );
+    expect(parseSQL(`firstName IN ('Test', NULL)`)).toEqual(
+      wrapRule({ field: 'firstName', operator: 'in', value: 'Test' })
+    );
+    expect(parseSQL(`firstName IN (NULL, lastName)`)).toEqual(
+      wrapRule({ field: 'firstName', operator: 'in', value: 'lastName', valueSource: 'field' })
+    );
+  });
+
+  it('drops in/notIn lists that cannot be fully represented', () => {
+    for (const list of [
+      `'Test', lastName`,
+      `lastName, 12`,
+      `1, upper('a')`,
+      `1, 1 + 1`,
+      `lastName, upper('a')`,
+      'NULL',
+    ]) {
+      for (const op of ['IN', 'NOT IN']) {
+        expect(parseSQL(`firstName ${op} (${list})`)).toEqual(wrapRule());
+      }
+    }
+    expect(parseSQL(`firstName NOT IN (1, NULL)`)).toEqual(wrapRule());
+    expect(parseSQL(`firstName NOT IN (lastName, NULL)`)).toEqual(wrapRule());
+    expect(parseSQL(`firstName IN (1, ?)`, { parseParameters: true })).toEqual(wrapRule());
+    expect(parseSQL(`a IN (1, b) OR c = 1`)).toEqual(wrapRule());
+  });
+
+  it('drops negated or "xor" conditions with NULL in an "in" list', () => {
+    for (const sql of [
+      'NOT (a IN (1, NULL))',
+      'NOT (a IN (1, NULL) AND b = 1)',
+      'NOT (a IN (1, NULL) OR a = 2)',
+      'a IN (1, NULL) XOR b = 1',
+    ]) {
+      expect(parseSQL(sql)).toEqual(wrapRule());
+      expect(parseSQL(sql, icOpts)).toEqual(wrapRuleIC());
+    }
+    expect(parseSQL('a IN (1, NULL) AND b = 1').rules).toHaveLength(2);
+  });
+
+  it('imports hexadecimal literals as numbers', () => {
+    for (const preset of [undefined, 'ansi', 'mysql', 'mssql', 'oracle', 'postgresql'] as const) {
+      expect(parseSQL('f = 0x1F', { preset })).toEqual(
+        wrapRule({ field: 'f', operator: '=', value: 31 })
+      );
+    }
+    expect(parseSQL('f = -0x5')).toEqual(wrapRule({ field: 'f', operator: '=', value: -5 }));
+    expect(parseSQL('f between +0x1 and 0xA', { listsAsArrays: true })).toEqual(
+      wrapRule({ field: 'f', operator: 'between', value: [1, 10] })
+    );
+    expect(parseSQL('f = 0x20000000000001', { bigIntOnOverflow: true })).toEqual(
+      wrapRule({ field: 'f', operator: '=', value: 9_007_199_254_740_993n })
+    );
+    expect(parseSQL('f = -0x20000000000001', { bigIntOnOverflow: true })).toEqual(
+      wrapRule({ field: 'f', operator: '=', value: -9_007_199_254_740_993n })
+    );
+  });
+
+  it('keeps negation of field-to-field "not like"', () => {
+    const rule: DefaultRuleType = { field: 'a', operator: '!=', value: 'b', valueSource: 'field' };
+    expect(parseSQL('a not like b')).toEqual(wrapRule(rule));
+    expect(parseSQL('not (a not like b)')).toEqual({ ...wrapRule(rule), not: true });
+  });
+
+  it('compares very long number literals quickly', () => {
+    const z = `1${'0'.repeat(100_000)}1`;
+    const start = performance.now();
+    expect(parseSQL(`a = 1 AND ${z} = ${z}`)).toEqual(
+      wrapRule({ field: 'a', operator: '=', value: 1 })
+    );
+    expect(performance.now() - start).toBeLessThan(2000);
   });
 
   it('like/not like', () => {

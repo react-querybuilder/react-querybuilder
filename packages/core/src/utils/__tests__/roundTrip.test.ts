@@ -386,7 +386,7 @@ const knownLossy: Record<ImportableFormat, LossyEntry[]> = {
     sortedBounds,
     quotedNullish,
     parametersAsLiterals,
-    ['The parser does not support `$substring`', ['beginsWith (field)', 'endsWith (field)']],
+
     ['The parser does not support match modes', matchModes],
   ],
   cypher: cypherLossy,

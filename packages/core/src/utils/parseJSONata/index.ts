@@ -17,4 +17,5 @@ export {
   isJSONataNull,
   isJSONataNumber,
   isJSONataString,
+  isUnmodifiedJSONataNode,
 } from './utils';

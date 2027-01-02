@@ -21,6 +21,13 @@ const normalize = (s: string) =>
       .trim()
   );
 
+/** Loop instead of `/0+$/`, which is quadratic for long runs of zeros */
+export const trimTrailingZeros = (digits: string): string => {
+  let { length } = digits;
+  while (digits[length - 1] === '0') length--;
+  return digits.slice(0, length);
+};
+
 /**
  * Whether a numeric string represents a non-integer (`1.5`, `15e-1`, `3/2`, but not `1.0` or
  * `4/2`). Checks the text since large non-integers round to integers as `number`s. Ignores the
@@ -41,9 +48,7 @@ export const isFractional = (s: string): boolean => {
   }
   const [decimals, exponent = '0'] = tail.replace('.', '').split(/e/i);
   const digits = int + decimals;
-  // Loop instead of `/0+$/`, which is quadratic for long runs of zeros
-  let significantLength = digits.length;
-  while (digits[significantLength - 1] === '0') significantLength--;
+  const significantLength = trimTrailingZeros(digits).length;
   return (
     significantLength > 0 && decimals.length - Number(exponent) > digits.length - significantLength
   );

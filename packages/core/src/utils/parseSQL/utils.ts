@@ -1,6 +1,7 @@
 import type { DefaultCombinatorNameExtended, DefaultOperatorName } from '../../types';
 import { lc } from '../misc';
 import { parseNumber } from '../parseNumber';
+import { applyBigIntOnOverflow } from '../parserUtils';
 import type { ParseSQLOptions } from './parseSQL';
 import type {
   AndOperator,
@@ -166,13 +167,16 @@ export const evalSQLLiteralValue = (
     return valueString;
   } else if (valueObj.type === 'Boolean') {
     return lc(valueObj.value) === 'true';
-  } else if (isSQLSignedNumber(valueObj)) {
-    return parseNumber(`${valueObj.prefix}${valueObj.value.value}`, {
-      parseNumbers: true,
-      bigIntOnOverflow,
-    });
   }
-  return parseNumber(valueObj.value, { parseNumbers: true, bigIntOnOverflow });
+  const signed = isSQLSignedNumber(valueObj);
+  const sign = signed ? valueObj.prefix : '';
+  const text: string = signed ? valueObj.value.value : valueObj.value;
+  // `numericQuantity` doesn't parse hex
+  if (/^0x/i.test(text)) {
+    const n = applyBigIntOnOverflow(Number(text), text, bigIntOnOverflow);
+    return sign === '-' ? -n : n;
+  }
+  return parseNumber(`${sign}${text}`, { parseNumbers: true, bigIntOnOverflow });
 };
 
 export const generateFlatAndOrList = (

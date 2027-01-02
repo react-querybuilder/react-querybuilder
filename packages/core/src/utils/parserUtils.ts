@@ -11,6 +11,7 @@ import type {
 import type { ParserCommonOptions } from '../types/import';
 import { filterFieldsByComparator } from './filterFieldsByComparator';
 import { getValueSourcesUtil } from './getValueSourcesUtil';
+import { trimTrailingZeros } from './isFractional';
 import { isRuleGroup } from './isRuleGroup';
 import {
   isFlexibleOptionArray,
@@ -125,7 +126,7 @@ export const canonicalNumber = (text: string): string => {
   if (!match) return text;
   const [, sign, int, frac = '', exp = 0] = match;
   const digits = `${int}${frac}`.replace(/^0+/, '');
-  const significant = digits.replace(/0+$/, '');
+  const significant = trimTrailingZeros(digits);
   if (!significant) return '0';
   const exponent = Number(exp) - frac.length + digits.length - significant.length;
   return `${sign.replace('+', '')}${significant}e${exponent}`;

@@ -46,6 +46,7 @@ import {
   isJSONataComparison,
   isJSONataContains,
   isJSONataExpressionOperand,
+  isJSONataFieldAffix,
   isJSONataIdentifier,
   isJSONataIdentifierList,
   isJSONataIn,
@@ -93,7 +94,7 @@ const getConstant = (expr: JSONataExprNode | JSONataExprNode[]): boolean | undef
       : undefined;
   }
   if (isJSONataNot(expr)) return negateConstant(getConstant(expr.arguments[0]));
-  if (isJSONataBoolean(expr)) return isPlainNode(expr) ? expr.value : undefined;
+  if (isJSONataBoolean(expr)) return expr.value;
   if (!isJSONataComparison(expr)) return undefined;
   const lhs = unwrapNumber(expr.lhs);
   const rhs = unwrapNumber(expr.rhs);
@@ -409,6 +410,15 @@ function parseJSONata(
       let flip = false;
       const lhs = foldJSONataNonFinite(expr.lhs);
       const rhs = foldJSONataNonFinite(expr.rhs);
+
+      // Field-to-field `beginsWith`/`endsWith`
+      const affix = expr.value === '=' ? isJSONataFieldAffix(lhs, rhs) : null;
+      if (affix) {
+        const { field: f, operator, value: v } = affix;
+        return fieldIsValid(f, operator, v)
+          ? { field: f, operator, value: v, valueSource: 'field' }
+          : null;
+      }
 
       // Arithmetic/function expression operands (from `@react-querybuilder/expr`)
       if (getExpression) {

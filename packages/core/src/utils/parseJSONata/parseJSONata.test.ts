@@ -196,6 +196,82 @@ it('round-trips formatQuery "jsonata" string-match output', () => {
   }
 });
 
+it('ignores path predicates, blocks, and other modifiers', () => {
+  for (const jsonata of [
+    'b[c = 1].d = 2',
+    '(a = 1; b = 2)',
+    'a{"x": y} = 1',
+    'a#$i.b = 1',
+    'a@$i.b = 1',
+    'a[] = 1',
+    'a.b[] = 1',
+    'a^(b) = 1',
+    'a = 1[0]',
+    'a = "x"[0]',
+    'a = true[0]',
+    'a = null[0]',
+    'a = (1/0)[0]',
+    'a = $toMillis(b)',
+    'a = $toMillis[0]("2000-01-01")',
+    '$not[1](a = 1)',
+    '$not{"k": 1}(a = 1)',
+    '$contains[1](a, "b")',
+    '$substring[1](a, 0, $length(b)) = b',
+    '$substring(a, 0, $length[0](b)) = b',
+    'a = $toMillis("2000-01-01")[0]',
+    'a = 1 {"k": 1}',
+    'a in [1, 2][0]',
+    'a in [1, 2]{"k": 1}',
+    'a in [1[0]]',
+    '$not(a = 1)[0]',
+    '$not(a = 1){"k": 1}',
+    '$not(a = 1, b = 2)',
+    '$contains(a, "b")[0]',
+    '$contains(a, "b"){"k": 1}',
+    '$contains(a, "b", "c")',
+  ]) {
+    expectParseJSONata(jsonata, wrapRule());
+    expectParseJSONata(`${jsonata} or z = 1`, wrapRule());
+  }
+});
+
+it('imports field-to-field beginsWith/endsWith', () => {
+  for (const operator of [
+    'beginsWith',
+    'endsWith',
+    'doesNotBeginWith',
+    'doesNotEndWith',
+  ] as const) {
+    const rule: DefaultRuleType = { field: 'a.c', operator, value: 'b', valueSource: 'field' };
+    const jsonata = formatQuery(wrapRule(rule), 'jsonata');
+    expectParseJSONata(
+      jsonata,
+      operator.startsWith('doesNot')
+        ? wrapRule(rule)
+        : wrapRule({ field: 'a.c', operator, value: 'b', valueSource: 'field' })
+    );
+    expectParseJSONata(jsonata, wrapRule(), { fields: [{ name: 'a.c', label: 'A' }] });
+    expectParseJSONata(jsonata, wrapRule(rule), {
+      fields: [
+        { name: 'a.c', label: 'A', valueSources: ['field'] },
+        { name: 'b', label: 'B' },
+      ],
+    });
+  }
+  for (const jsonata of [
+    '$substring(a, 1, $length(b)) = b',
+    '$substring("a", 0, $length(b)) = b',
+    '$substring(a, 0, $length(b)) = c',
+    '$substring(a, 0, $length(b)) != b',
+    '$substring(a, 0, $length(b)) = "b"',
+    '$substring(a, $length(c) - $length(b)) = b',
+    '$substring(a, $length(a) + $length(b)) = b',
+    '$substring(a, 0, $length(b))[0] = b',
+  ]) {
+    expectParseJSONata(jsonata, wrapRule());
+  }
+});
+
 it('handles date values', () => {
   expectParseJSONata(
     'birthDate = $toMillis("1954-10-03")',
