@@ -186,25 +186,6 @@ const getConstant = (expr: SQLExpression | MixedAndXorOrList): boolean | undefin
   }
 };
 
-// `IN (..., NULL)` may be unknown instead of false, which matters under `NOT` and `XOR`
-const hasNullInList = (root: unknown): boolean => {
-  // Iterative since long arithmetic chains nest deeply
-  const stack = [root];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (!node || typeof node !== 'object') continue;
-    const { type, right } = node as SQLWhereObjectAny;
-    if (
-      type === 'InExpressionListPredicate' &&
-      (right.value as SQLWhereObjectAny[]).some(v => v.type === 'Null')
-    ) {
-      return true;
-    }
-    for (const child of Object.values(node)) stack.push(child);
-  }
-  return false;
-};
-
 /**
  * Options object for {@link parseSQL}.
  */
@@ -342,6 +323,15 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
 
   const { members, whole } = createOmissionTracker();
 
+  // `IN (..., NULL)` may be unknown instead of false, which matters under `NOT` and `XOR`
+  let nullSensitive = 0;
+  const withNullSensitivity = <T>(sensitive: boolean, parse: () => T): T => {
+    if (sensitive) nullSensitive++;
+    const result = parse();
+    if (sensitive) nullSensitive--;
+    return result;
+  };
+
   const makeRegexRule = (
     left: SQLWhereObjectAny | undefined,
     right: SQLWhereObjectAny | undefined,
@@ -397,15 +387,16 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
 
   const processMixedList = (list: MixedAndXorOrList): DefaultRuleGroupType | null => {
     const { combinator } = list;
-    if (combinator === 'xor' && hasNullInList(list)) return null;
-    const rules = members(
-      combinator,
-      list.expressions,
-      e =>
-        'combinator' in e
-          ? processMixedList(e as MixedAndXorOrList)
-          : (processSQLExpression(e) as DefaultRuleType | DefaultRuleGroupType | null),
-      getConstant
+    const rules = withNullSensitivity(combinator === 'xor', () =>
+      members(
+        combinator,
+        list.expressions,
+        e =>
+          'combinator' in e
+            ? processMixedList(e as MixedAndXorOrList)
+            : (processSQLExpression(e) as DefaultRuleType | DefaultRuleGroupType | null),
+        getConstant
+      )
     ) as DefaultRuleGroupArray;
     return rules.length > 0 ? { combinator, rules } : null;
   };
@@ -416,11 +407,10 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
     if (isMatchAll(expr)) return emptyGroup(ic);
     switch (expr.type) {
       case 'NotExpression': {
-        if (hasNullInList(expr)) return null;
         const val =
           expr.value.type === 'SimpleExprParentheses' ? expr.value.value.value[0] : expr.value;
         if (val.type === 'FunctionCall') return processRegexpLike(val, true);
-        const rule = whole(() => processSQLExpression(val));
+        const rule = withNullSensitivity(true, () => whole(() => processSQLExpression(val)));
         /* instanbul ignore else */
         if (rule) {
           if (isRuleGroup(rule)) {
@@ -451,14 +441,10 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
       case 'XorExpression': {
         if (ic) {
           const andOrList = generateFlatAndOrList(expr);
-          if (andOrList.some(v => typeof v === 'string' && v === 'xor') && hasNullInList(expr))
-            return null;
-          const rules = andOrList.map(v => {
-            if (typeof v === 'string') {
-              return v;
-            }
-            return processSQLExpression(v);
-          });
+          const rules = withNullSensitivity(
+            andOrList.some(v => typeof v === 'string' && v === 'xor'),
+            () => andOrList.map(v => (typeof v === 'string' ? v : processSQLExpression(v)))
+          );
           // Bail out completely if any rules in the list were invalid
           // so as not to return an incorrect and/or sequence
           if (rules.includes(null)) {
@@ -580,7 +566,8 @@ function parseSQL(sql: string, options: ParseSQLOptions = {}): DefaultRuleGroupT
           const items: SQLWhereObjectAny[] = expr.right.value;
           const list = items.filter(v => v.type !== 'Null');
           // `NULL` never matches w/ `IN`, but means `NOT IN` never matches
-          if (list.length === 0 || (expr.hasNot && list.length < items.length)) return null;
+          const hasNull = list.length < items.length;
+          if (list.length === 0 || (hasNull && (expr.hasNot || nullSensitive > 0))) return null;
           // A partial list could change the query's meaning
           if (list.every(v => isSQLLiteralOrSignedNumberValue(v))) {
             if (fieldIsValid(f, operator)) {
